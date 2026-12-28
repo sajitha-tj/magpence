@@ -272,13 +272,22 @@ String signedAmount(BuildContext context, EntryType type, int amount) {
 
 /// One record in a list.
 class EntryTile extends StatelessWidget {
-  const EntryTile(this.entry, {super.key, this.onTap, this.trailing});
+  const EntryTile(
+    this.entry, {
+    super.key,
+    this.onTap,
+    this.trailing,
+    this.date,
+  });
 
   final Entry entry;
   final VoidCallback? onTap;
 
   /// Shown in place of the amount, which then moves to the second line.
   final Widget? trailing;
+
+  /// Said on the second line when the list does not group by date.
+  final String? date;
 
   @override
   Widget build(BuildContext context) {
@@ -289,6 +298,7 @@ class EntryTile extends StatelessWidget {
     final amount = signedAmount(context, e.type, e.amount);
     final details = [
       if (trailing != null) amount,
+      ?date,
       if (e.type == EntryType.transfer)
         '$account to ${store.account(e.toAccountId)?.name ?? ''}'
       else ...[

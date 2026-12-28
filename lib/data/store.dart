@@ -4,8 +4,10 @@ import 'package:clock/clock.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
+import '../domain/budget.dart';
 import '../domain/currencies.dart';
 import '../domain/entry.dart';
+import '../domain/recurring.dart';
 import 'database.dart';
 
 /// How long a deleted record can still be brought back.
@@ -34,6 +36,15 @@ class AppStore extends ChangeNotifier {
   /// Records, newest first.
   List<Entry> entries = const [];
 
+  /// Records that wait for approval, the oldest first.
+  List<Entry> pending = const [];
+
+  /// Bills and income that repeat, by name.
+  List<Recurring> recurring = const [];
+
+  /// Budgets to start a month from, by name.
+  List<Budget> templates = const [];
+
   /// Deleted records, the most recently deleted first.
   List<Entry> trash = const [];
 
@@ -42,12 +53,39 @@ class AppStore extends ChangeNotifier {
   Map<String, AccountRow> _accountById = const {};
   Map<String, CategoryRow> _categoryById = const {};
   Map<String, TagRow> _tagById = const {};
+  Map<String, Budget> _budgets = const {};
 
   Future<void> load() async {
     final limit = clock.now().subtract(const Duration(days: trashDays));
     await (_db.delete(
       _db.entries,
     )..where((e) => e.deletedAt.isSmallerThanValue(limit))).go();
+    await _refresh();
+    await catchUp();
+  }
+
+  /// Adds the recurring records that are due, and starts a new month with the
+  /// automatic budget. The app calls this whenever it is opened.
+  Future<void> catchUp() async {
+    final now = clock.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final due = recurring.where(
+      (r) => !r.paused && (r.addedUntil?.isBefore(today) ?? true),
+    );
+    final month = budgetId(now);
+    final template = _settings['budgetMonth'] == month
+        ? null
+        : templates.where((t) => t.automatic).firstOrNull;
+    if (due.isEmpty && template == null) return;
+    await _db.transaction(() async {
+      for (final r in due) {
+        await _addDue(r, today);
+      }
+      if (template != null) {
+        if (budget(month) == null) await _putBudget(template.forMonth(month));
+        await _put('budgetMonth', month);
+      }
+    });
     await _refresh();
   }
 
@@ -68,6 +106,9 @@ class AppStore extends ChangeNotifier {
     for (final t in await _db.select(_db.entryTags).get()) {
       (tagIds[t.entryId] ??= []).add(t.tagId);
     }
+    for (final t in await _db.select(_db.recurringTags).get()) {
+      (tagIds[t.recurringId] ??= []).add(t.tagId);
+    }
     final all = [
       for (final r in await _db.select(_db.entries).get())
         Entry(
@@ -81,20 +122,70 @@ class AppStore extends ChangeNotifier {
           note: r.note,
           tagIds: tagIds[r.id] ?? const [],
           source: r.source,
+          pending: r.pending,
           deletedAt: r.deletedAt,
         ),
     ];
-    entries = all.where((e) => e.deletedAt == null).toList()
+    entries = all.where((e) => e.deletedAt == null && !e.pending).toList()
       ..sort((a, b) {
         final byTime = b.when.compareTo(a.when);
         return byTime != 0 ? byTime : b.id.compareTo(a.id);
       });
+    pending = all.where((e) => e.deletedAt == null && e.pending).toList()
+      ..sort((a, b) => a.when.compareTo(b.when));
     trash = all.where((e) => e.deletedAt != null).toList()
       ..sort((a, b) => b.deletedAt!.compareTo(a.deletedAt!));
 
     _accountById = {for (final a in accounts) a.id: a};
     _categoryById = {for (final c in categories) c.id: c};
     _tagById = {for (final t in tags) t.id: t};
+    recurring =
+        [
+          for (final r in await _db.select(_db.recurringItems).get())
+            Recurring(
+              id: r.id,
+              type: r.type,
+              amount: r.amount,
+              accountId: r.accountId,
+              categoryId: r.categoryId,
+              note: r.note,
+              tagIds: tagIds[r.id] ?? const [],
+              start: DateTime.parse(r.startDate),
+              repeat: r.repeat,
+              every: r.every,
+              end: r.endDate == null ? null : DateTime.parse(r.endDate!),
+              asks: r.asks,
+              paused: r.paused,
+              addedUntil: r.addedUntil == null
+                  ? null
+                  : DateTime.parse(r.addedUntil!),
+            ),
+        ]..sort(
+          (a, b) => nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase()),
+        );
+
+    final limits = <String, Map<String, int?>>{};
+    for (final c in await _db.select(_db.budgetCategories).get()) {
+      (limits[c.budgetId] ??= {})[c.categoryId] = c.spendingLimit;
+    }
+    final budgets = [
+      for (final b in await _db.select(_db.budgets).get())
+        Budget(
+          id: b.id,
+          name: b.name,
+          limit: b.spendingLimit,
+          categories: limits[b.id] ?? const {},
+          setAside: b.setAside,
+          automatic: b.automatic,
+        ),
+    ];
+    templates = budgets.where((b) => b.isTemplate).toList()
+      ..sort((a, b) => a.name!.toLowerCase().compareTo(b.name!.toLowerCase()));
+    _budgets = {
+      for (final b in budgets)
+        if (!b.isTemplate) b.id: b,
+    };
+
     final balances = {for (final a in accounts) a.id: a.openingBalance};
     for (final e in entries) {
       balances[e.accountId] =
@@ -113,6 +204,30 @@ class AppStore extends ChangeNotifier {
   AccountRow? account(String? id) => _accountById[id];
   CategoryRow? category(String? id) => _categoryById[id];
   TagRow? tag(String id) => _tagById[id];
+
+  /// The budget of a month, from an ID that [budgetId] made.
+  Budget? budget(String month) => _budgets[month];
+
+  /// How the month that [date] is in is going, or null without a budget.
+  BudgetStatus? budgetStatus(DateTime date) {
+    final b = budget(budgetId(date));
+    return b == null ? null : statusOf(b, date);
+  }
+
+  BudgetStatus statusOf(Budget b, DateTime month) => BudgetStatus(
+    b,
+    year: month.year,
+    month: month.month,
+    now: clock.now(),
+    entries: entries,
+    pending: pending,
+    recurring: recurring,
+  );
+
+  /// What a recurring record is called: its note, or else its category.
+  String nameOf(Recurring r) =>
+      r.note.isNotEmpty ? r.note : category(r.categoryId)?.name ?? '';
+
   int balanceOf(String accountId) => _balances[accountId] ?? 0;
 
   List<AccountRow> get activeAccounts =>
@@ -132,33 +247,51 @@ class AppStore extends ChangeNotifier {
 
   Future<void> saveEntry(Entry e) async {
     await _db.transaction(() async {
-      await _db
-          .into(_db.entries)
-          .insertOnConflictUpdate(
-            EntriesCompanion.insert(
-              id: e.id,
-              type: e.type,
-              amount: e.amount,
-              accountId: e.accountId,
-              toAccountId: Value(e.toAccountId),
-              categoryId: Value(e.categoryId),
-              localTime: _localTime(e.when),
-              note: Value(e.note),
-              source: Value(e.source),
-              updatedAt: clock.now(),
-              deletedAt: Value(e.deletedAt),
-            ),
-          );
-      await (_db.delete(
-        _db.entryTags,
-      )..where((t) => t.entryId.equals(e.id))).go();
-      for (final tagId in e.tagIds.toSet()) {
-        await _db
-            .into(_db.entryTags)
-            .insert(EntryTagsCompanion.insert(entryId: e.id, tagId: tagId));
-      }
+      await _putEntry(e);
       await _put('lastAccount', e.accountId);
     });
+    await _refresh();
+  }
+
+  Future<void> _putEntry(Entry e) async {
+    await _db
+        .into(_db.entries)
+        .insertOnConflictUpdate(
+          EntriesCompanion.insert(
+            id: e.id,
+            type: e.type,
+            amount: e.amount,
+            accountId: e.accountId,
+            toAccountId: Value(e.toAccountId),
+            categoryId: Value(e.categoryId),
+            localTime: _localTime(e.when),
+            note: Value(e.note),
+            source: Value(e.source),
+            updatedAt: clock.now(),
+            deletedAt: Value(e.deletedAt),
+            pending: Value(e.pending),
+          ),
+        );
+    await (_db.delete(
+      _db.entryTags,
+    )..where((t) => t.entryId.equals(e.id))).go();
+    for (final tagId in e.tagIds.toSet()) {
+      await _db
+          .into(_db.entryTags)
+          .insert(EntryTagsCompanion.insert(entryId: e.id, tagId: tagId));
+    }
+  }
+
+  /// Counts a record that waited for approval.
+  Future<void> approve(String entryId) => _setPending(entryId, false);
+
+  /// Takes the approval back.
+  Future<void> unapprove(String entryId) => _setPending(entryId, true);
+
+  Future<void> _setPending(String entryId, bool pending) async {
+    await (_db.update(_db.entries)..where((e) => e.id.equals(entryId))).write(
+      EntriesCompanion(pending: Value(pending), updatedAt: Value(clock.now())),
+    );
     await _refresh();
   }
 
@@ -220,11 +353,13 @@ class AppStore extends ChangeNotifier {
     await _refresh();
   }
 
-  /// Whether any record, in the trash or not, uses this account.
-  bool accountInUse(String id) => [
-    ...entries,
-    ...trash,
-  ].any((e) => e.accountId == id || e.toAccountId == id);
+  /// Whether any record uses this account, deleted and recurring ones too.
+  bool accountInUse(String id) =>
+      _all.any((e) => e.accountId == id || e.toAccountId == id) ||
+      recurring.any((r) => r.accountId == id);
+
+  /// Every record there is: the ones that count, wait or are in the trash.
+  Iterable<Entry> get _all => entries.followedBy(pending).followedBy(trash);
 
   /// Removes an account that no record uses.
   Future<void> removeAccount(String id) async {
@@ -288,11 +423,14 @@ class AppStore extends ChangeNotifier {
   }
 
   /// How many records use this category, the ones in the trash included.
-  int categoryUses(String id) =>
-      [...entries, ...trash].where((e) => e.categoryId == id).length;
+  int categoryUses(String id) => _all.where((e) => e.categoryId == id).length;
+
+  /// How many recurring records use this category.
+  int categoryRepeats(String id) =>
+      recurring.where((r) => r.categoryId == id).length;
 
   /// Removes a category. Its records go to [moveTo], which must be given when
-  /// there are some.
+  /// there are some, and budgets that covered it cover that one from then on.
   Future<void> removeCategory(String id, {String? moveTo}) async {
     await _db.transaction(() async {
       if (moveTo != null) {
@@ -302,6 +440,18 @@ class AppStore extends ChangeNotifier {
           EntriesCompanion(
             categoryId: Value(moveTo),
             updatedAt: Value(clock.now()),
+          ),
+        );
+        for (final r in recurring.where((r) => r.categoryId == id)) {
+          await _putRecurring(r.copyWith(categoryId: moveTo));
+        }
+      }
+      for (final b in [..._budgets.values, ...templates]) {
+        if (!b.categories.containsKey(id)) continue;
+        await _putBudget(
+          b.copyWith(
+            categories: {?moveTo: b.categories[id], ...b.categories}
+              ..remove(id),
           ),
         );
       }
@@ -343,19 +493,186 @@ class AppStore extends ChangeNotifier {
   /// Removes a tag, and takes it off every record that has it.
   Future<void> removeTag(String id) async {
     final tagged = [
-      for (final e in [...entries, ...trash])
+      for (final e in _all)
         if (e.tagIds.contains(id)) e.id,
     ];
     await _db.transaction(() async {
       await (_db.update(_db.entries)..where((e) => e.id.isIn(tagged))).write(
         EntriesCompanion(updatedAt: Value(clock.now())),
       );
+      for (final r in recurring.where((r) => r.tagIds.contains(id))) {
+        await _putRecurring(r);
+      }
       await (_db.delete(_db.tags)..where((t) => t.id.equals(id))).go();
     });
     await _refresh();
   }
 
   int tagUses(String id) => entries.where((e) => e.tagIds.contains(id)).length;
+
+  // Recurring records
+
+  /// Saves a recurring record, and adds the records that are due already.
+  /// Records it added before stay as they are.
+  Future<void> saveRecurring(Recurring r) async {
+    final now = clock.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final old = recurring.where((o) => o.id == r.id).firstOrNull;
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    // With new dates, today can be one of them.
+    final again = old?.addedUntil != null && !r.sameDatesAs(old!);
+    final next = again ? r.copyWith(addedUntil: yesterday) : r;
+    await _db.transaction(() async {
+      await _putRecurring(next);
+      if (!next.paused) await _addDue(next, today);
+    });
+    await _refresh();
+  }
+
+  /// Stops a recurring record for a while. What it misses is not added later.
+  Future<void> setRecurringPaused(String id, bool paused) async {
+    final now = clock.now();
+    final r = recurring.firstWhere((r) => r.id == id);
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final missed = r.addedUntil?.isBefore(yesterday) ?? true;
+    await _db.transaction(() async {
+      await _putRecurring(
+        r.copyWith(
+          paused: paused,
+          addedUntil: !paused && missed ? yesterday : null,
+        ),
+      );
+    });
+    await _refresh();
+    await catchUp();
+  }
+
+  /// Removes a recurring record. The records it added stay.
+  Future<void> removeRecurring(String id) async {
+    await (_db.delete(_db.recurringItems)..where((r) => r.id.equals(id))).go();
+    await _refresh();
+  }
+
+  /// Adds a record for each date up to [today] that has none.
+  Future<void> _addDue(Recurring r, DateTime today) async {
+    for (final date in r.dates(after: r.addedUntil, until: today)) {
+      // The same on every phone and every time, so a date is never added twice.
+      final id = '${r.id}-${_localDate(date)}';
+      final added = await (_db.select(
+        _db.entries,
+      )..where((e) => e.id.equals(id))).getSingleOrNull();
+      if (added != null) continue;
+      await _putEntry(
+        Entry(
+          id: id,
+          type: r.type,
+          amount: r.amount,
+          accountId: r.accountId,
+          categoryId: r.categoryId,
+          when: date,
+          note: r.note,
+          tagIds: r.tagIds,
+          source: 'recurring',
+          pending: r.asks,
+        ),
+      );
+    }
+    await (_db.update(
+      _db.recurringItems,
+    )..where((t) => t.id.equals(r.id))).write(
+      RecurringItemsCompanion(
+        addedUntil: Value(_localDate(today)),
+        updatedAt: Value(clock.now()),
+      ),
+    );
+  }
+
+  Future<void> _putRecurring(Recurring r) async {
+    await _db
+        .into(_db.recurringItems)
+        .insertOnConflictUpdate(
+          RecurringItemsCompanion.insert(
+            id: r.id,
+            type: r.type,
+            amount: r.amount,
+            accountId: r.accountId,
+            categoryId: r.categoryId,
+            note: Value(r.note),
+            startDate: _localDate(r.start),
+            repeat: r.repeat,
+            every: Value(r.every),
+            endDate: Value(r.end == null ? null : _localDate(r.end!)),
+            asks: Value(r.asks),
+            paused: Value(r.paused),
+            addedUntil: Value(
+              r.addedUntil == null ? null : _localDate(r.addedUntil!),
+            ),
+            updatedAt: clock.now(),
+          ),
+        );
+    await (_db.delete(
+      _db.recurringTags,
+    )..where((t) => t.recurringId.equals(r.id))).go();
+    for (final tagId in r.tagIds.toSet()) {
+      await _db
+          .into(_db.recurringTags)
+          .insert(
+            RecurringTagsCompanion.insert(recurringId: r.id, tagId: tagId),
+          );
+    }
+  }
+
+  // Budgets
+
+  /// Saves the budget of a month, or a template.
+  Future<void> saveBudget(Budget b) async {
+    await _db.transaction(() async {
+      if (b.automatic) {
+        for (final t in templates) {
+          if (t.automatic && t.id != b.id) {
+            await _putBudget(t.copyWith(automatic: false));
+          }
+        }
+      }
+      await _putBudget(b);
+    });
+    await _refresh();
+    await catchUp();
+  }
+
+  Future<void> removeBudget(String id) async {
+    await (_db.delete(_db.budgets)..where((b) => b.id.equals(id))).go();
+    await _refresh();
+  }
+
+  Future<void> _putBudget(Budget b) async {
+    await _db
+        .into(_db.budgets)
+        .insertOnConflictUpdate(
+          BudgetsCompanion.insert(
+            id: b.id,
+            name: Value(b.name),
+            spendingLimit: b.limit,
+            setAside: Value(b.setAside),
+            automatic: Value(b.automatic),
+            updatedAt: clock.now(),
+          ),
+        );
+    await (_db.delete(
+      _db.budgetCategories,
+    )..where((c) => c.budgetId.equals(b.id))).go();
+    for (final MapEntry(key: id, value: limit) in b.categories.entries) {
+      await _db
+          .into(_db.budgetCategories)
+          .insert(
+            BudgetCategoriesCompanion.insert(
+              budgetId: b.id,
+              categoryId: id,
+              spendingLimit: Value(limit),
+            ),
+          );
+    }
+  }
 
   // Settings
 
@@ -389,9 +706,8 @@ class AppStore extends ChangeNotifier {
   int _nextPosition(Iterable<int> positions) =>
       positions.fold(-1, (a, b) => max(a, b)) + 1;
 
-  String _localTime(DateTime d) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    return '${d.year.toString().padLeft(4, '0')}-${two(d.month)}-${two(d.day)}'
-        'T${two(d.hour)}:${two(d.minute)}';
-  }
+  String _localDate(DateTime d) => '${budgetId(d)}-${_two(d.day)}';
+  String _localTime(DateTime d) =>
+      '${_localDate(d)}T${_two(d.hour)}:${_two(d.minute)}';
+  String _two(int n) => n.toString().padLeft(2, '0');
 }

@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/app.dart';
 import 'package:magpence/data/database.dart';
 import 'package:magpence/data/store.dart';
+import 'package:magpence/domain/budget.dart';
 import 'package:magpence/domain/entry.dart';
+import 'package:magpence/domain/recurring.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The moment every app test happens at, unless it says otherwise.
@@ -55,6 +57,55 @@ Entry record(
   tagIds: tags,
   when: when ?? testNow,
   source: source,
+);
+
+/// A bill in rupees, for food and from cash, each month from today unless told
+/// otherwise.
+Recurring bill(
+  num rupees, {
+  String? id,
+  String note = '',
+  EntryType type = EntryType.expense,
+  String? category,
+  String account = cash,
+  List<String> tags = const [],
+  DateTime? start,
+  Repeat repeat = Repeat.month,
+  int every = 1,
+  DateTime? end,
+  bool asks = false,
+  bool paused = false,
+}) => Recurring(
+  id: id ?? newId(),
+  type: type,
+  amount: (rupees * 1000).round(),
+  accountId: account,
+  categoryId: category ?? (type == EntryType.income ? salary : food),
+  note: note,
+  tagIds: tags,
+  start: start ?? DateTime(testNow.year, testNow.month, testNow.day),
+  repeat: repeat,
+  every: every,
+  end: end,
+  asks: asks,
+  paused: paused,
+);
+
+/// A budget in rupees for December 2026, or a template when it has a [name].
+Budget budgetOf(
+  num rupees, {
+  String id = '2026-12',
+  String? name,
+  Map<String, int?> categories = const {food: null, transport: null},
+  bool setAside = false,
+  bool automatic = false,
+}) => Budget(
+  id: id,
+  name: name,
+  limit: (rupees * 1000).round(),
+  categories: categories,
+  setAside: setAside,
+  automatic: automatic,
 );
 
 /// Tests the whole app at a fixed time, on a phone of a fixed size.

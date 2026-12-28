@@ -14,6 +14,7 @@ class Entry {
     this.note = '',
     this.tagIds = const [],
     this.source = 'manual',
+    this.pending = false,
     this.deletedAt,
   });
 
@@ -35,8 +36,11 @@ class Entry {
   final String note;
   final List<String> tagIds;
 
-  /// Where the record came from. Everything is `manual` for now.
+  /// Where the record came from: `manual` or `recurring`.
   final String source;
+
+  /// Whether it waits for approval. Until then it is in no list or total.
+  final bool pending;
 
   /// Set while the record is in the trash.
   final DateTime? deletedAt;

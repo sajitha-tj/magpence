@@ -8,8 +8,12 @@ import '../domain/entry.dart';
 import '../domain/entry_filter.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
+import 'budget_card.dart';
+import 'budget_screen.dart';
+import 'budget_status.dart';
 import 'entry_screen.dart';
 import 'icons.dart';
+import 'recurring_screen.dart';
 import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -28,6 +32,7 @@ class HomeScreen extends StatelessWidget {
         .where((e) => month.contains(e.when))
         .toList();
     final year = month.withMode(PeriodMode.year);
+    final budget = store.budgetStatus(now);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
       children: [
@@ -58,7 +63,19 @@ class HomeScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
         ],
-        _SpendingCard(thisMonth, now),
+        ..._waiting(context),
+        if (budget != null)
+          BudgetCard(
+            budget,
+            now,
+            onOpen: () => _open(context, const BudgetScreen()),
+          )
+        else
+          _SpendingCard(
+            thisMonth,
+            now,
+            onBudget: () => _open(context, const BudgetScreen()),
+          ),
         const SizedBox(height: 12),
         _MonthCard(Totals.of(thisMonth)),
         const SizedBox(height: 12),
@@ -70,10 +87,102 @@ class HomeScreen extends StatelessWidget {
         _TotalsCard('All time', Totals.of(store.entries)),
         const SizedBox(height: 12),
         _AccountsCard(store),
+        ..._upcoming(context, now),
         ..._categories(context, thisMonth),
         ..._recent(context),
       ],
     );
+  }
+
+  void _open(BuildContext context, Widget screen) =>
+      Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
+
+  /// Records that wait for a yes.
+  List<Widget> _waiting(BuildContext context) {
+    final store = context.store;
+    if (store.pending.isEmpty) return const [];
+    Future<void> approve(Entry e) async {
+      final messenger = ScaffoldMessenger.of(context);
+      final before = store.budgetStatus(e.when);
+      await store.approve(e.id);
+      say(
+        messenger,
+        'Approved${budgetAlert(store, e.when, before)}',
+        onUndo: () => store.unapprove(e.id),
+      );
+    }
+
+    Future<void> skip(Entry e) async {
+      final messenger = ScaffoldMessenger.of(context);
+      await store.moveToTrash(e.id);
+      say(messenger, 'Skipped', onUndo: () => store.restore(e.id));
+    }
+
+    final now = clock.now();
+    return [
+      Panel(
+        gap: 0,
+        padding: const EdgeInsets.fromLTRB(16, 16, 4, 8),
+        children: [
+          Text('Waiting for approval', style: context.title),
+          for (final e in store.pending)
+            EntryTile(
+              e,
+              date: shortDate(e.when, now),
+              onTap: () => openEntryScreen(context, entry: e),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconTap(
+                    'check',
+                    'Approve',
+                    () => approve(e),
+                    color: context.colors.income,
+                  ),
+                  IconTap('close', 'Skip', () => skip(e)),
+                ],
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+    ];
+  }
+
+  /// What repeats in the next seven days.
+  List<Widget> _upcoming(BuildContext context, DateTime now) {
+    final store = context.store;
+    final today = DateTime(now.year, now.month, now.day);
+    final until = DateTime(now.year, now.month, now.day + 7);
+    final coming = [
+      for (final r in store.recurring)
+        if (!r.paused)
+          for (final date in r.dates(after: today, until: until)) (date, r),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    if (coming.isEmpty) return const [];
+    return [
+      const SizedBox(height: 12),
+      Panel(
+        gap: 0,
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        children: [
+          Text('Next 7 days', style: context.title),
+          for (final (date, r) in coming)
+            LinkRow(
+              leading: CategoryBadge(r.categoryId),
+              title: store.nameOf(r),
+              subtitle: shortDate(date, now),
+              trailing: Text(
+                signedAmount(context, r.type, r.amount),
+                style: context.amount.copyWith(
+                  color: colorOfType(context, r.type),
+                ),
+              ),
+              onTap: () => _open(context, const RecurringScreen()),
+            ),
+        ],
+      ),
+    ];
   }
 
   List<Widget> _categories(BuildContext context, List<Entry> thisMonth) {
@@ -167,10 +276,11 @@ String _netWord(int net) => net < 0 ? 'lost' : 'saved';
 /// The card that stands out: what was spent this month, with a bar for each
 /// day.
 class _SpendingCard extends StatelessWidget {
-  const _SpendingCard(this.thisMonth, this.now);
+  const _SpendingCard(this.thisMonth, this.now, {required this.onBudget});
 
   final List<Entry> thisMonth;
   final DateTime now;
+  final VoidCallback onBudget;
 
   @override
   Widget build(BuildContext context) {
@@ -186,9 +296,20 @@ class _SpendingCard extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       gap: 14,
       children: [
-        Text(
-          '$month spending',
-          style: context.title.copyWith(color: c.heroInk),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              '$month spending',
+              style: context.title.copyWith(color: c.heroInk),
+            ),
+            TextButton(
+              onPressed: onBudget,
+              style: TextButton.styleFrom(foregroundColor: c.heroInk),
+              child: const Text('Set a budget'),
+            ),
+          ],
         ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,

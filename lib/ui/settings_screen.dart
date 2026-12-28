@@ -1,9 +1,14 @@
+import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/store.dart';
+import '../domain/budget.dart';
+import '../domain/money.dart';
+import 'budget_screen.dart';
 import 'categories_screen.dart';
 import 'currency_screen.dart';
 import 'icons.dart';
+import 'recurring_screen.dart';
 import 'scope.dart';
 import 'tags_screen.dart';
 import 'theme.dart';
@@ -23,6 +28,7 @@ class SettingsScreen extends StatelessWidget {
     String count(int n, String one, String many) =>
         n == 1 ? '1 $one' : '$n $many';
     final categories = store.categories.where((c) => !c.archived).length;
+    final budget = store.budget(budgetId(clock.now()));
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
       children: [
@@ -32,6 +38,22 @@ class SettingsScreen extends StatelessWidget {
           gap: 0,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           children: [
+            LinkRow(
+              leading: const MagIcon('gauge'),
+              title: 'Budget and templates',
+              subtitle: budget == null
+                  ? 'No budget this month'
+                  : '${formatMoney(budget.limit, store.currency)} this month',
+              onTap: () => open(const BudgetScreen()),
+            ),
+            LinkRow(
+              leading: const MagIcon('repeat'),
+              title: 'Recurring',
+              subtitle: store.recurring.isEmpty
+                  ? 'Rent, bills and salary that repeat'
+                  : '${store.recurring.length} repeating',
+              onTap: () => open(const RecurringScreen()),
+            ),
             LinkRow(
               leading: const MagIcon('bag'),
               title: 'Categories',

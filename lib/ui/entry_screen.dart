@@ -9,7 +9,8 @@ import '../domain/calculator.dart';
 import '../domain/entry.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
-import 'icons.dart';
+import 'budget_status.dart';
+import 'pickers.dart';
 import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -150,6 +151,7 @@ class _EntryScreenState extends State<EntryScreen>
       tagIds: _tags,
       source: old?.source ?? 'manual',
     );
+    final before = _store.budgetStatus(entry.when);
     try {
       await _store.saveEntry(entry);
     } catch (_) {
@@ -164,11 +166,17 @@ class _EntryScreenState extends State<EntryScreen>
     if (old == null) {
       say(
         messenger,
-        'Saved ${formatMoney(amount, _store.currency)}',
+        'Saved ${formatMoney(amount, _store.currency)}'
+        '${budgetAlert(_store, entry.when, before)}',
         onUndo: () => _store.deleteForever(entry.id),
       );
     } else {
-      say(messenger, 'Changes saved', onUndo: () => _store.saveEntry(old));
+      say(
+        messenger,
+        '${old.pending ? 'Approved' : 'Changes saved'}'
+        '${budgetAlert(_store, entry.when, before)}',
+        onUndo: () => _store.saveEntry(old),
+      );
     }
   }
 
@@ -178,7 +186,11 @@ class _EntryScreenState extends State<EntryScreen>
     final id = _old!.id;
     await _store.moveToTrash(id);
     navigator.pop();
-    say(messenger, 'Moved to trash', onUndo: () => _store.restore(id));
+    say(
+      messenger,
+      _old!.pending ? 'Skipped' : 'Moved to trash',
+      onUndo: () => _store.restore(id),
+    );
   }
 
   Future<void> _pickDate() async {
@@ -212,49 +224,15 @@ class _EntryScreenState extends State<EntryScreen>
   }
 
   Future<void> _pickCategory() async {
-    final current = _categories[_type];
-    final picked = await showPanel<String>(
-      context,
-      title: 'Choose a category',
-      builder: (context) => ListView(
-        shrinkWrap: true,
-        children: [
-          for (final c in context.store.categories)
-            if (c.type == _type && (!c.archived || c.id == current))
-              _SheetChoice(
-                leading: CategoryBadge(c.id),
-                label: c.name,
-                selected: c.id == current,
-                onTap: () => Navigator.pop(context, c.id),
-              ),
-        ],
-      ),
-    );
+    final picked = await pickCategory(context, _type, _categories[_type]);
     if (picked != null) setState(() => _categories[_type] = picked);
   }
 
   Future<void> _pickAccount({required bool to}) async {
-    final current = to ? _toAccount : _account;
-    final picked = await showPanel<String>(
+    final picked = await pickAccount(
       context,
+      to ? _toAccount : _account,
       title: to ? 'To account' : 'Choose an account',
-      builder: (context) {
-        final store = context.store;
-        return ListView(
-          shrinkWrap: true,
-          children: [
-            for (final a in store.accounts)
-              if (!a.archived || a.id == current)
-                _SheetChoice(
-                  leading: IconBadge(a.icon, context.colors.link),
-                  label: a.name,
-                  detail: formatMoney(store.balanceOf(a.id), store.currency),
-                  selected: a.id == current,
-                  onTap: () => Navigator.pop(context, a.id),
-                ),
-          ],
-        );
-      },
     );
     if (picked == null) return;
     setState(() {
@@ -269,16 +247,11 @@ class _EntryScreenState extends State<EntryScreen>
     });
   }
 
-  Future<void> _pickTags() async {
-    await showPanel<void>(
-      context,
-      title: 'Choose tags',
-      builder: (_) => _TagSheet(
-        selected: _tags,
-        onChanged: (tags) => setState(() => _tags = tags),
-      ),
-    );
-  }
+  Future<void> _pickTags() => pickTags(
+    context,
+    _tags,
+    onChanged: (tags) => setState(() => _tags = tags),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -324,7 +297,7 @@ class _EntryScreenState extends State<EntryScreen>
           spacing: 8,
           children: [
             Expanded(
-              child: _Field(
+              child: FieldBox(
                 height: fieldHeight,
                 label: 'Date',
                 text: sameDay(_when, clock.now())
@@ -334,7 +307,7 @@ class _EntryScreenState extends State<EntryScreen>
               ),
             ),
             Expanded(
-              child: _Field(
+              child: FieldBox(
                 height: fieldHeight,
                 label: 'Time',
                 text: TimeOfDay.fromDateTime(_when).format(context),
@@ -376,14 +349,14 @@ class _EntryScreenState extends State<EntryScreen>
         ),
         const Spacer(),
         if (transfer)
-          _Field(
+          FieldBox(
             height: fieldHeight,
             label: 'To account (not counted as spending)',
             text: store.account(_toAccount)?.name ?? 'Choose an account',
             onTap: () => _pickAccount(to: true),
           )
         else
-          _Field(
+          FieldBox(
             height: fieldHeight,
             label: 'Category',
             text: category?.name ?? 'Choose a category',
@@ -394,7 +367,7 @@ class _EntryScreenState extends State<EntryScreen>
           spacing: 8,
           children: [
             Expanded(
-              child: _Field(
+              child: FieldBox(
                 height: fieldHeight,
                 label: transfer ? 'From account' : 'Account',
                 text: store.account(_account)?.name ?? '',
@@ -402,7 +375,7 @@ class _EntryScreenState extends State<EntryScreen>
               ),
             ),
             Expanded(
-              child: _Field(
+              child: FieldBox(
                 height: fieldHeight,
                 label: 'Tags',
                 text: tags.isEmpty ? 'None' : tags.map((t) => '#$t').join(' '),
@@ -430,14 +403,18 @@ class _EntryScreenState extends State<EntryScreen>
         leading: IconTap('close', 'Close', () => Navigator.maybePop(context)),
         titleSpacing: 0,
         title: Text(
-          _old == null ? 'Add transaction' : 'Edit transaction',
+          _old == null
+              ? 'Add transaction'
+              : _old!.pending
+              ? 'Check transaction'
+              : 'Edit transaction',
           style: context.title.copyWith(fontSize: 18),
         ),
         actions: [
           if (_old != null)
             IconTap(
               'trash',
-              'Delete transaction',
+              _old!.pending ? 'Skip transaction' : 'Delete transaction',
               () => once(_delete),
               color: context.colors.expense,
             ),
@@ -469,75 +446,14 @@ class _EntryScreenState extends State<EntryScreen>
                   ),
                 ),
                 onPressed: () => once(_save),
-                child: Text(_old == null ? 'Save' : 'Save changes'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A box that shows a choice and opens it when tapped.
-class _Field extends StatelessWidget {
-  const _Field({
-    required this.height,
-    required this.label,
-    required this.text,
-    required this.onTap,
-    this.leading,
-  });
-
-  final double height;
-  final String label;
-  final String text;
-  final Widget? leading;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Material(
-      color: c.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: c.line),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          constraints: BoxConstraints(minHeight: height),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Row(
-            spacing: 10,
-            children: [
-              ?leading,
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.muted.copyWith(fontSize: 12),
-                    ),
-                    Text(
-                      text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  _old == null
+                      ? 'Save'
+                      : _old!.pending
+                      ? 'Approve'
+                      : 'Save changes',
                 ),
               ),
-              MagIcon('down', size: 18, color: c.mute),
             ],
           ),
         ),
@@ -613,137 +529,3 @@ class _Keypad extends StatelessWidget {
     );
   }
 }
-
-class _SheetChoice extends StatelessWidget {
-  const _SheetChoice({
-    this.leading,
-    required this.label,
-    this.detail,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final Widget? leading;
-  final String label;
-  final String? detail;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      selected: selected,
-      selectedTileColor: c.tint,
-      selectedColor: c.ink,
-      leading: leading,
-      title: Text(
-        label,
-        style: TextStyle(
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-        ),
-      ),
-      subtitle: detail == null ? null : Text(detail!, style: context.muted),
-      trailing: selected ? MagIcon('check', color: c.link) : null,
-      onTap: onTap,
-    );
-  }
-}
-
-class _TagSheet extends StatefulWidget {
-  const _TagSheet({required this.selected, required this.onChanged});
-
-  final List<String> selected;
-  final ValueChanged<List<String>> onChanged;
-
-  @override
-  State<_TagSheet> createState() => _TagSheetState();
-}
-
-class _TagSheetState extends State<_TagSheet> {
-  late List<String> _selected = widget.selected;
-  final _name = TextEditingController();
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _change(List<String> tags) {
-    if (mounted) setState(() => _selected = tags);
-    widget.onChanged(tags);
-  }
-
-  Future<void> _add() async {
-    final name = cleanTagName(_name.text);
-    if (name.isEmpty) return;
-    _name.clear();
-    final id = await context.readStore.addTag(name);
-    if (!_selected.contains(id)) _change([..._selected, id]);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tags = context.store.tags;
-    return LayoutBuilder(
-      builder: (context, box) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: [
-          if (tags.isEmpty)
-            Text('You have no tags yet. Type one below.', style: context.muted),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final t in tags)
-                  _SheetChoice(
-                    label: '#${t.name}',
-                    selected: _selected.contains(t.id),
-                    onTap: () => _change(
-                      _selected.contains(t.id)
-                          ? _selected.where((id) => id != t.id).toList()
-                          : [..._selected, t.id],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Row(
-            spacing: 8,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _name,
-                  maxLength: 30,
-                  decoration: const InputDecoration(
-                    hintText: 'New tag',
-                    counterText: '',
-                  ),
-                  onSubmitted: (_) => unawaited(_add()),
-                ),
-              ),
-              TextButton(onPressed: _add, child: const Text('Add')),
-            ],
-          ),
-          // On a phone on its side the keyboard leaves no room for this one.
-          if (box.maxHeight > 180)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: FilledButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Done'),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Tags are shown with a `#` that is not part of the name.
-String cleanTagName(String text) => text.replaceAll(RegExp(r'[#,]'), '').trim();

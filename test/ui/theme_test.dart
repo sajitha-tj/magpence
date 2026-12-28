@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:magpence/ui/budget_card.dart';
 import 'package:magpence/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -24,6 +25,16 @@ void main() {
         ]) {
           expect(_contrast(text, behind), greaterThan(4.5), reason: what);
         }
+      });
+
+      test('$name in $mode is easy to read when the budget runs low', () {
+        for (final strain in [0.25, 0.5, 0.75, 1.0]) {
+          final card = strainedHero(p, strain);
+          expect(card, isNot(p.hero));
+          expect(_contrast(p.heroInk, card), greaterThan(4.5));
+          expect(_contrast(p.heroMute, card), greaterThan(4.5));
+        }
+        expect(strainedHero(p, 0), p.hero);
       });
 
       test('$name in $mode has a red that is not orange or pink', () {

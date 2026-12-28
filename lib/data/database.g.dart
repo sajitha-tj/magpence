@@ -1351,6 +1351,21 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, EntryRow> {
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _pendingMeta = const VerificationMeta(
+    'pending',
+  );
+  @override
+  late final GeneratedColumn<bool> pending = GeneratedColumn<bool>(
+    'pending',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("pending" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1364,6 +1379,7 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, EntryRow> {
     source,
     updatedAt,
     deletedAt,
+    pending,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1447,6 +1463,12 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, EntryRow> {
         deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
       );
     }
+    if (data.containsKey('pending')) {
+      context.handle(
+        _pendingMeta,
+        pending.isAcceptableOrUnknown(data['pending']!, _pendingMeta),
+      );
+    }
     return context;
   }
 
@@ -1502,6 +1524,10 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, EntryRow> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}deleted_at'],
       ),
+      pending: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}pending'],
+      )!,
     );
   }
 
@@ -1529,6 +1555,9 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
   final String source;
   final DateTime updatedAt;
   final DateTime? deletedAt;
+
+  /// Waits for approval. Added in version 2.
+  final bool pending;
   const EntryRow({
     required this.id,
     required this.type,
@@ -1541,6 +1570,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     required this.source,
     required this.updatedAt,
     this.deletedAt,
+    required this.pending,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1564,6 +1594,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     if (!nullToAbsent || deletedAt != null) {
       map['deleted_at'] = Variable<DateTime>(deletedAt);
     }
+    map['pending'] = Variable<bool>(pending);
     return map;
   }
 
@@ -1586,6 +1617,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       deletedAt: deletedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(deletedAt),
+      pending: Value(pending),
     );
   }
 
@@ -1608,6 +1640,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       source: serializer.fromJson<String>(json['source']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      pending: serializer.fromJson<bool>(json['pending']),
     );
   }
   @override
@@ -1627,6 +1660,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       'source': serializer.toJson<String>(source),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'pending': serializer.toJson<bool>(pending),
     };
   }
 
@@ -1642,6 +1676,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     String? source,
     DateTime? updatedAt,
     Value<DateTime?> deletedAt = const Value.absent(),
+    bool? pending,
   }) => EntryRow(
     id: id ?? this.id,
     type: type ?? this.type,
@@ -1654,6 +1689,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     source: source ?? this.source,
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    pending: pending ?? this.pending,
   );
   EntryRow copyWithCompanion(EntriesCompanion data) {
     return EntryRow(
@@ -1672,6 +1708,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       source: data.source.present ? data.source.value : this.source,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      pending: data.pending.present ? data.pending.value : this.pending,
     );
   }
 
@@ -1688,7 +1725,8 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
           ..write('note: $note, ')
           ..write('source: $source, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('deletedAt: $deletedAt')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('pending: $pending')
           ..write(')'))
         .toString();
   }
@@ -1706,6 +1744,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     source,
     updatedAt,
     deletedAt,
+    pending,
   );
   @override
   bool operator ==(Object other) =>
@@ -1721,7 +1760,8 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
           other.note == this.note &&
           other.source == this.source &&
           other.updatedAt == this.updatedAt &&
-          other.deletedAt == this.deletedAt);
+          other.deletedAt == this.deletedAt &&
+          other.pending == this.pending);
 }
 
 class EntriesCompanion extends UpdateCompanion<EntryRow> {
@@ -1736,6 +1776,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
   final Value<String> source;
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
+  final Value<bool> pending;
   final Value<int> rowid;
   const EntriesCompanion({
     this.id = const Value.absent(),
@@ -1749,6 +1790,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     this.source = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
+    this.pending = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   EntriesCompanion.insert({
@@ -1763,6 +1805,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     this.source = const Value.absent(),
     required DateTime updatedAt,
     this.deletedAt = const Value.absent(),
+    this.pending = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        type = Value(type),
@@ -1782,6 +1825,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     Expression<String>? source,
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
+    Expression<bool>? pending,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1796,6 +1840,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
       if (source != null) 'source': source,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
+      if (pending != null) 'pending': pending,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1812,6 +1857,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     Value<String>? source,
     Value<DateTime>? updatedAt,
     Value<DateTime?>? deletedAt,
+    Value<bool>? pending,
     Value<int>? rowid,
   }) {
     return EntriesCompanion(
@@ -1826,6 +1872,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
       source: source ?? this.source,
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
+      pending: pending ?? this.pending,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1868,6 +1915,9 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     if (deletedAt.present) {
       map['deleted_at'] = Variable<DateTime>(deletedAt.value);
     }
+    if (pending.present) {
+      map['pending'] = Variable<bool>(pending.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1888,6 +1938,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
           ..write('source: $source, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
+          ..write('pending: $pending, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2110,6 +2161,1743 @@ class EntryTagsCompanion extends UpdateCompanion<EntryTagRow> {
   }
 }
 
+class $BudgetsTable extends Budgets with TableInfo<$BudgetsTable, BudgetRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BudgetsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _spendingLimitMeta = const VerificationMeta(
+    'spendingLimit',
+  );
+  @override
+  late final GeneratedColumn<int> spendingLimit = GeneratedColumn<int>(
+    'spending_limit',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _setAsideMeta = const VerificationMeta(
+    'setAside',
+  );
+  @override
+  late final GeneratedColumn<bool> setAside = GeneratedColumn<bool>(
+    'set_aside',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("set_aside" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _automaticMeta = const VerificationMeta(
+    'automatic',
+  );
+  @override
+  late final GeneratedColumn<bool> automatic = GeneratedColumn<bool>(
+    'automatic',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("automatic" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    spendingLimit,
+    setAside,
+    automatic,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'budgets';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BudgetRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    }
+    if (data.containsKey('spending_limit')) {
+      context.handle(
+        _spendingLimitMeta,
+        spendingLimit.isAcceptableOrUnknown(
+          data['spending_limit']!,
+          _spendingLimitMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_spendingLimitMeta);
+    }
+    if (data.containsKey('set_aside')) {
+      context.handle(
+        _setAsideMeta,
+        setAside.isAcceptableOrUnknown(data['set_aside']!, _setAsideMeta),
+      );
+    }
+    if (data.containsKey('automatic')) {
+      context.handle(
+        _automaticMeta,
+        automatic.isAcceptableOrUnknown(data['automatic']!, _automaticMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  BudgetRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BudgetRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      ),
+      spendingLimit: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}spending_limit'],
+      )!,
+      setAside: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}set_aside'],
+      )!,
+      automatic: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}automatic'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $BudgetsTable createAlias(String alias) {
+    return $BudgetsTable(attachedDatabase, alias);
+  }
+}
+
+class BudgetRow extends DataClass implements Insertable<BudgetRow> {
+  final String id;
+
+  /// Set for templates only.
+  final String? name;
+  final int spendingLimit;
+  final bool setAside;
+  final bool automatic;
+  final DateTime updatedAt;
+  const BudgetRow({
+    required this.id,
+    this.name,
+    required this.spendingLimit,
+    required this.setAside,
+    required this.automatic,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    if (!nullToAbsent || name != null) {
+      map['name'] = Variable<String>(name);
+    }
+    map['spending_limit'] = Variable<int>(spendingLimit);
+    map['set_aside'] = Variable<bool>(setAside);
+    map['automatic'] = Variable<bool>(automatic);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  BudgetsCompanion toCompanion(bool nullToAbsent) {
+    return BudgetsCompanion(
+      id: Value(id),
+      name: name == null && nullToAbsent ? const Value.absent() : Value(name),
+      spendingLimit: Value(spendingLimit),
+      setAside: Value(setAside),
+      automatic: Value(automatic),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory BudgetRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BudgetRow(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String?>(json['name']),
+      spendingLimit: serializer.fromJson<int>(json['spendingLimit']),
+      setAside: serializer.fromJson<bool>(json['setAside']),
+      automatic: serializer.fromJson<bool>(json['automatic']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String?>(name),
+      'spendingLimit': serializer.toJson<int>(spendingLimit),
+      'setAside': serializer.toJson<bool>(setAside),
+      'automatic': serializer.toJson<bool>(automatic),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  BudgetRow copyWith({
+    String? id,
+    Value<String?> name = const Value.absent(),
+    int? spendingLimit,
+    bool? setAside,
+    bool? automatic,
+    DateTime? updatedAt,
+  }) => BudgetRow(
+    id: id ?? this.id,
+    name: name.present ? name.value : this.name,
+    spendingLimit: spendingLimit ?? this.spendingLimit,
+    setAside: setAside ?? this.setAside,
+    automatic: automatic ?? this.automatic,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  BudgetRow copyWithCompanion(BudgetsCompanion data) {
+    return BudgetRow(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      spendingLimit: data.spendingLimit.present
+          ? data.spendingLimit.value
+          : this.spendingLimit,
+      setAside: data.setAside.present ? data.setAside.value : this.setAside,
+      automatic: data.automatic.present ? data.automatic.value : this.automatic,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BudgetRow(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('spendingLimit: $spendingLimit, ')
+          ..write('setAside: $setAside, ')
+          ..write('automatic: $automatic, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, name, spendingLimit, setAside, automatic, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BudgetRow &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.spendingLimit == this.spendingLimit &&
+          other.setAside == this.setAside &&
+          other.automatic == this.automatic &&
+          other.updatedAt == this.updatedAt);
+}
+
+class BudgetsCompanion extends UpdateCompanion<BudgetRow> {
+  final Value<String> id;
+  final Value<String?> name;
+  final Value<int> spendingLimit;
+  final Value<bool> setAside;
+  final Value<bool> automatic;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const BudgetsCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.spendingLimit = const Value.absent(),
+    this.setAside = const Value.absent(),
+    this.automatic = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  BudgetsCompanion.insert({
+    required String id,
+    this.name = const Value.absent(),
+    required int spendingLimit,
+    this.setAside = const Value.absent(),
+    this.automatic = const Value.absent(),
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       spendingLimit = Value(spendingLimit),
+       updatedAt = Value(updatedAt);
+  static Insertable<BudgetRow> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<int>? spendingLimit,
+    Expression<bool>? setAside,
+    Expression<bool>? automatic,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (spendingLimit != null) 'spending_limit': spendingLimit,
+      if (setAside != null) 'set_aside': setAside,
+      if (automatic != null) 'automatic': automatic,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  BudgetsCompanion copyWith({
+    Value<String>? id,
+    Value<String?>? name,
+    Value<int>? spendingLimit,
+    Value<bool>? setAside,
+    Value<bool>? automatic,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return BudgetsCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      spendingLimit: spendingLimit ?? this.spendingLimit,
+      setAside: setAside ?? this.setAside,
+      automatic: automatic ?? this.automatic,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (spendingLimit.present) {
+      map['spending_limit'] = Variable<int>(spendingLimit.value);
+    }
+    if (setAside.present) {
+      map['set_aside'] = Variable<bool>(setAside.value);
+    }
+    if (automatic.present) {
+      map['automatic'] = Variable<bool>(automatic.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BudgetsCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('spendingLimit: $spendingLimit, ')
+          ..write('setAside: $setAside, ')
+          ..write('automatic: $automatic, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $BudgetCategoriesTable extends BudgetCategories
+    with TableInfo<$BudgetCategoriesTable, BudgetCategoryRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BudgetCategoriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _budgetIdMeta = const VerificationMeta(
+    'budgetId',
+  );
+  @override
+  late final GeneratedColumn<String> budgetId = GeneratedColumn<String>(
+    'budget_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES budgets (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _categoryIdMeta = const VerificationMeta(
+    'categoryId',
+  );
+  @override
+  late final GeneratedColumn<String> categoryId = GeneratedColumn<String>(
+    'category_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES categories (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _spendingLimitMeta = const VerificationMeta(
+    'spendingLimit',
+  );
+  @override
+  late final GeneratedColumn<int> spendingLimit = GeneratedColumn<int>(
+    'spending_limit',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [budgetId, categoryId, spendingLimit];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'budget_categories';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BudgetCategoryRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('budget_id')) {
+      context.handle(
+        _budgetIdMeta,
+        budgetId.isAcceptableOrUnknown(data['budget_id']!, _budgetIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_budgetIdMeta);
+    }
+    if (data.containsKey('category_id')) {
+      context.handle(
+        _categoryIdMeta,
+        categoryId.isAcceptableOrUnknown(data['category_id']!, _categoryIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_categoryIdMeta);
+    }
+    if (data.containsKey('spending_limit')) {
+      context.handle(
+        _spendingLimitMeta,
+        spendingLimit.isAcceptableOrUnknown(
+          data['spending_limit']!,
+          _spendingLimitMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {budgetId, categoryId};
+  @override
+  BudgetCategoryRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BudgetCategoryRow(
+      budgetId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}budget_id'],
+      )!,
+      categoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category_id'],
+      )!,
+      spendingLimit: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}spending_limit'],
+      ),
+    );
+  }
+
+  @override
+  $BudgetCategoriesTable createAlias(String alias) {
+    return $BudgetCategoriesTable(attachedDatabase, alias);
+  }
+}
+
+class BudgetCategoryRow extends DataClass
+    implements Insertable<BudgetCategoryRow> {
+  final String budgetId;
+  final String categoryId;
+  final int? spendingLimit;
+  const BudgetCategoryRow({
+    required this.budgetId,
+    required this.categoryId,
+    this.spendingLimit,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['budget_id'] = Variable<String>(budgetId);
+    map['category_id'] = Variable<String>(categoryId);
+    if (!nullToAbsent || spendingLimit != null) {
+      map['spending_limit'] = Variable<int>(spendingLimit);
+    }
+    return map;
+  }
+
+  BudgetCategoriesCompanion toCompanion(bool nullToAbsent) {
+    return BudgetCategoriesCompanion(
+      budgetId: Value(budgetId),
+      categoryId: Value(categoryId),
+      spendingLimit: spendingLimit == null && nullToAbsent
+          ? const Value.absent()
+          : Value(spendingLimit),
+    );
+  }
+
+  factory BudgetCategoryRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BudgetCategoryRow(
+      budgetId: serializer.fromJson<String>(json['budgetId']),
+      categoryId: serializer.fromJson<String>(json['categoryId']),
+      spendingLimit: serializer.fromJson<int?>(json['spendingLimit']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'budgetId': serializer.toJson<String>(budgetId),
+      'categoryId': serializer.toJson<String>(categoryId),
+      'spendingLimit': serializer.toJson<int?>(spendingLimit),
+    };
+  }
+
+  BudgetCategoryRow copyWith({
+    String? budgetId,
+    String? categoryId,
+    Value<int?> spendingLimit = const Value.absent(),
+  }) => BudgetCategoryRow(
+    budgetId: budgetId ?? this.budgetId,
+    categoryId: categoryId ?? this.categoryId,
+    spendingLimit: spendingLimit.present
+        ? spendingLimit.value
+        : this.spendingLimit,
+  );
+  BudgetCategoryRow copyWithCompanion(BudgetCategoriesCompanion data) {
+    return BudgetCategoryRow(
+      budgetId: data.budgetId.present ? data.budgetId.value : this.budgetId,
+      categoryId: data.categoryId.present
+          ? data.categoryId.value
+          : this.categoryId,
+      spendingLimit: data.spendingLimit.present
+          ? data.spendingLimit.value
+          : this.spendingLimit,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BudgetCategoryRow(')
+          ..write('budgetId: $budgetId, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('spendingLimit: $spendingLimit')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(budgetId, categoryId, spendingLimit);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BudgetCategoryRow &&
+          other.budgetId == this.budgetId &&
+          other.categoryId == this.categoryId &&
+          other.spendingLimit == this.spendingLimit);
+}
+
+class BudgetCategoriesCompanion extends UpdateCompanion<BudgetCategoryRow> {
+  final Value<String> budgetId;
+  final Value<String> categoryId;
+  final Value<int?> spendingLimit;
+  final Value<int> rowid;
+  const BudgetCategoriesCompanion({
+    this.budgetId = const Value.absent(),
+    this.categoryId = const Value.absent(),
+    this.spendingLimit = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  BudgetCategoriesCompanion.insert({
+    required String budgetId,
+    required String categoryId,
+    this.spendingLimit = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : budgetId = Value(budgetId),
+       categoryId = Value(categoryId);
+  static Insertable<BudgetCategoryRow> custom({
+    Expression<String>? budgetId,
+    Expression<String>? categoryId,
+    Expression<int>? spendingLimit,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (budgetId != null) 'budget_id': budgetId,
+      if (categoryId != null) 'category_id': categoryId,
+      if (spendingLimit != null) 'spending_limit': spendingLimit,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  BudgetCategoriesCompanion copyWith({
+    Value<String>? budgetId,
+    Value<String>? categoryId,
+    Value<int?>? spendingLimit,
+    Value<int>? rowid,
+  }) {
+    return BudgetCategoriesCompanion(
+      budgetId: budgetId ?? this.budgetId,
+      categoryId: categoryId ?? this.categoryId,
+      spendingLimit: spendingLimit ?? this.spendingLimit,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (budgetId.present) {
+      map['budget_id'] = Variable<String>(budgetId.value);
+    }
+    if (categoryId.present) {
+      map['category_id'] = Variable<String>(categoryId.value);
+    }
+    if (spendingLimit.present) {
+      map['spending_limit'] = Variable<int>(spendingLimit.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BudgetCategoriesCompanion(')
+          ..write('budgetId: $budgetId, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('spendingLimit: $spendingLimit, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $RecurringItemsTable extends RecurringItems
+    with TableInfo<$RecurringItemsTable, RecurringRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RecurringItemsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<EntryType, String> type =
+      GeneratedColumn<String>(
+        'type',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<EntryType>($RecurringItemsTable.$convertertype);
+  static const VerificationMeta _amountMeta = const VerificationMeta('amount');
+  @override
+  late final GeneratedColumn<int> amount = GeneratedColumn<int>(
+    'amount',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _accountIdMeta = const VerificationMeta(
+    'accountId',
+  );
+  @override
+  late final GeneratedColumn<String> accountId = GeneratedColumn<String>(
+    'account_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES accounts (id)',
+    ),
+  );
+  static const VerificationMeta _categoryIdMeta = const VerificationMeta(
+    'categoryId',
+  );
+  @override
+  late final GeneratedColumn<String> categoryId = GeneratedColumn<String>(
+    'category_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES categories (id)',
+    ),
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _startDateMeta = const VerificationMeta(
+    'startDate',
+  );
+  @override
+  late final GeneratedColumn<String> startDate = GeneratedColumn<String>(
+    'start_date',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<Repeat, String> repeat =
+      GeneratedColumn<String>(
+        'repeat',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<Repeat>($RecurringItemsTable.$converterrepeat);
+  static const VerificationMeta _everyMeta = const VerificationMeta('every');
+  @override
+  late final GeneratedColumn<int> every = GeneratedColumn<int>(
+    'every',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _endDateMeta = const VerificationMeta(
+    'endDate',
+  );
+  @override
+  late final GeneratedColumn<String> endDate = GeneratedColumn<String>(
+    'end_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _asksMeta = const VerificationMeta('asks');
+  @override
+  late final GeneratedColumn<bool> asks = GeneratedColumn<bool>(
+    'asks',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("asks" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _pausedMeta = const VerificationMeta('paused');
+  @override
+  late final GeneratedColumn<bool> paused = GeneratedColumn<bool>(
+    'paused',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("paused" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _addedUntilMeta = const VerificationMeta(
+    'addedUntil',
+  );
+  @override
+  late final GeneratedColumn<String> addedUntil = GeneratedColumn<String>(
+    'added_until',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    type,
+    amount,
+    accountId,
+    categoryId,
+    note,
+    startDate,
+    repeat,
+    every,
+    endDate,
+    asks,
+    paused,
+    addedUntil,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'recurring_items';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RecurringRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('amount')) {
+      context.handle(
+        _amountMeta,
+        amount.isAcceptableOrUnknown(data['amount']!, _amountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_amountMeta);
+    }
+    if (data.containsKey('account_id')) {
+      context.handle(
+        _accountIdMeta,
+        accountId.isAcceptableOrUnknown(data['account_id']!, _accountIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_accountIdMeta);
+    }
+    if (data.containsKey('category_id')) {
+      context.handle(
+        _categoryIdMeta,
+        categoryId.isAcceptableOrUnknown(data['category_id']!, _categoryIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_categoryIdMeta);
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    if (data.containsKey('start_date')) {
+      context.handle(
+        _startDateMeta,
+        startDate.isAcceptableOrUnknown(data['start_date']!, _startDateMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startDateMeta);
+    }
+    if (data.containsKey('every')) {
+      context.handle(
+        _everyMeta,
+        every.isAcceptableOrUnknown(data['every']!, _everyMeta),
+      );
+    }
+    if (data.containsKey('end_date')) {
+      context.handle(
+        _endDateMeta,
+        endDate.isAcceptableOrUnknown(data['end_date']!, _endDateMeta),
+      );
+    }
+    if (data.containsKey('asks')) {
+      context.handle(
+        _asksMeta,
+        asks.isAcceptableOrUnknown(data['asks']!, _asksMeta),
+      );
+    }
+    if (data.containsKey('paused')) {
+      context.handle(
+        _pausedMeta,
+        paused.isAcceptableOrUnknown(data['paused']!, _pausedMeta),
+      );
+    }
+    if (data.containsKey('added_until')) {
+      context.handle(
+        _addedUntilMeta,
+        addedUntil.isAcceptableOrUnknown(data['added_until']!, _addedUntilMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  RecurringRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RecurringRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      type: $RecurringItemsTable.$convertertype.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}type'],
+        )!,
+      ),
+      amount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}amount'],
+      )!,
+      accountId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}account_id'],
+      )!,
+      categoryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category_id'],
+      )!,
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      )!,
+      startDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}start_date'],
+      )!,
+      repeat: $RecurringItemsTable.$converterrepeat.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}repeat'],
+        )!,
+      ),
+      every: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}every'],
+      )!,
+      endDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}end_date'],
+      ),
+      asks: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}asks'],
+      )!,
+      paused: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}paused'],
+      )!,
+      addedUntil: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}added_until'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $RecurringItemsTable createAlias(String alias) {
+    return $RecurringItemsTable(attachedDatabase, alias);
+  }
+
+  static JsonTypeConverter2<EntryType, String, String> $convertertype =
+      const EnumNameConverter<EntryType>(EntryType.values);
+  static JsonTypeConverter2<Repeat, String, String> $converterrepeat =
+      const EnumNameConverter<Repeat>(Repeat.values);
+}
+
+class RecurringRow extends DataClass implements Insertable<RecurringRow> {
+  final String id;
+  final EntryType type;
+  final int amount;
+  final String accountId;
+  final String categoryId;
+  final String note;
+  final String startDate;
+  final Repeat repeat;
+  final int every;
+  final String? endDate;
+  final bool asks;
+  final bool paused;
+  final String? addedUntil;
+  final DateTime updatedAt;
+  const RecurringRow({
+    required this.id,
+    required this.type,
+    required this.amount,
+    required this.accountId,
+    required this.categoryId,
+    required this.note,
+    required this.startDate,
+    required this.repeat,
+    required this.every,
+    this.endDate,
+    required this.asks,
+    required this.paused,
+    this.addedUntil,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    {
+      map['type'] = Variable<String>(
+        $RecurringItemsTable.$convertertype.toSql(type),
+      );
+    }
+    map['amount'] = Variable<int>(amount);
+    map['account_id'] = Variable<String>(accountId);
+    map['category_id'] = Variable<String>(categoryId);
+    map['note'] = Variable<String>(note);
+    map['start_date'] = Variable<String>(startDate);
+    {
+      map['repeat'] = Variable<String>(
+        $RecurringItemsTable.$converterrepeat.toSql(repeat),
+      );
+    }
+    map['every'] = Variable<int>(every);
+    if (!nullToAbsent || endDate != null) {
+      map['end_date'] = Variable<String>(endDate);
+    }
+    map['asks'] = Variable<bool>(asks);
+    map['paused'] = Variable<bool>(paused);
+    if (!nullToAbsent || addedUntil != null) {
+      map['added_until'] = Variable<String>(addedUntil);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  RecurringItemsCompanion toCompanion(bool nullToAbsent) {
+    return RecurringItemsCompanion(
+      id: Value(id),
+      type: Value(type),
+      amount: Value(amount),
+      accountId: Value(accountId),
+      categoryId: Value(categoryId),
+      note: Value(note),
+      startDate: Value(startDate),
+      repeat: Value(repeat),
+      every: Value(every),
+      endDate: endDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(endDate),
+      asks: Value(asks),
+      paused: Value(paused),
+      addedUntil: addedUntil == null && nullToAbsent
+          ? const Value.absent()
+          : Value(addedUntil),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory RecurringRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RecurringRow(
+      id: serializer.fromJson<String>(json['id']),
+      type: $RecurringItemsTable.$convertertype.fromJson(
+        serializer.fromJson<String>(json['type']),
+      ),
+      amount: serializer.fromJson<int>(json['amount']),
+      accountId: serializer.fromJson<String>(json['accountId']),
+      categoryId: serializer.fromJson<String>(json['categoryId']),
+      note: serializer.fromJson<String>(json['note']),
+      startDate: serializer.fromJson<String>(json['startDate']),
+      repeat: $RecurringItemsTable.$converterrepeat.fromJson(
+        serializer.fromJson<String>(json['repeat']),
+      ),
+      every: serializer.fromJson<int>(json['every']),
+      endDate: serializer.fromJson<String?>(json['endDate']),
+      asks: serializer.fromJson<bool>(json['asks']),
+      paused: serializer.fromJson<bool>(json['paused']),
+      addedUntil: serializer.fromJson<String?>(json['addedUntil']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'type': serializer.toJson<String>(
+        $RecurringItemsTable.$convertertype.toJson(type),
+      ),
+      'amount': serializer.toJson<int>(amount),
+      'accountId': serializer.toJson<String>(accountId),
+      'categoryId': serializer.toJson<String>(categoryId),
+      'note': serializer.toJson<String>(note),
+      'startDate': serializer.toJson<String>(startDate),
+      'repeat': serializer.toJson<String>(
+        $RecurringItemsTable.$converterrepeat.toJson(repeat),
+      ),
+      'every': serializer.toJson<int>(every),
+      'endDate': serializer.toJson<String?>(endDate),
+      'asks': serializer.toJson<bool>(asks),
+      'paused': serializer.toJson<bool>(paused),
+      'addedUntil': serializer.toJson<String?>(addedUntil),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  RecurringRow copyWith({
+    String? id,
+    EntryType? type,
+    int? amount,
+    String? accountId,
+    String? categoryId,
+    String? note,
+    String? startDate,
+    Repeat? repeat,
+    int? every,
+    Value<String?> endDate = const Value.absent(),
+    bool? asks,
+    bool? paused,
+    Value<String?> addedUntil = const Value.absent(),
+    DateTime? updatedAt,
+  }) => RecurringRow(
+    id: id ?? this.id,
+    type: type ?? this.type,
+    amount: amount ?? this.amount,
+    accountId: accountId ?? this.accountId,
+    categoryId: categoryId ?? this.categoryId,
+    note: note ?? this.note,
+    startDate: startDate ?? this.startDate,
+    repeat: repeat ?? this.repeat,
+    every: every ?? this.every,
+    endDate: endDate.present ? endDate.value : this.endDate,
+    asks: asks ?? this.asks,
+    paused: paused ?? this.paused,
+    addedUntil: addedUntil.present ? addedUntil.value : this.addedUntil,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  RecurringRow copyWithCompanion(RecurringItemsCompanion data) {
+    return RecurringRow(
+      id: data.id.present ? data.id.value : this.id,
+      type: data.type.present ? data.type.value : this.type,
+      amount: data.amount.present ? data.amount.value : this.amount,
+      accountId: data.accountId.present ? data.accountId.value : this.accountId,
+      categoryId: data.categoryId.present
+          ? data.categoryId.value
+          : this.categoryId,
+      note: data.note.present ? data.note.value : this.note,
+      startDate: data.startDate.present ? data.startDate.value : this.startDate,
+      repeat: data.repeat.present ? data.repeat.value : this.repeat,
+      every: data.every.present ? data.every.value : this.every,
+      endDate: data.endDate.present ? data.endDate.value : this.endDate,
+      asks: data.asks.present ? data.asks.value : this.asks,
+      paused: data.paused.present ? data.paused.value : this.paused,
+      addedUntil: data.addedUntil.present
+          ? data.addedUntil.value
+          : this.addedUntil,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecurringRow(')
+          ..write('id: $id, ')
+          ..write('type: $type, ')
+          ..write('amount: $amount, ')
+          ..write('accountId: $accountId, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('note: $note, ')
+          ..write('startDate: $startDate, ')
+          ..write('repeat: $repeat, ')
+          ..write('every: $every, ')
+          ..write('endDate: $endDate, ')
+          ..write('asks: $asks, ')
+          ..write('paused: $paused, ')
+          ..write('addedUntil: $addedUntil, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    type,
+    amount,
+    accountId,
+    categoryId,
+    note,
+    startDate,
+    repeat,
+    every,
+    endDate,
+    asks,
+    paused,
+    addedUntil,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RecurringRow &&
+          other.id == this.id &&
+          other.type == this.type &&
+          other.amount == this.amount &&
+          other.accountId == this.accountId &&
+          other.categoryId == this.categoryId &&
+          other.note == this.note &&
+          other.startDate == this.startDate &&
+          other.repeat == this.repeat &&
+          other.every == this.every &&
+          other.endDate == this.endDate &&
+          other.asks == this.asks &&
+          other.paused == this.paused &&
+          other.addedUntil == this.addedUntil &&
+          other.updatedAt == this.updatedAt);
+}
+
+class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
+  final Value<String> id;
+  final Value<EntryType> type;
+  final Value<int> amount;
+  final Value<String> accountId;
+  final Value<String> categoryId;
+  final Value<String> note;
+  final Value<String> startDate;
+  final Value<Repeat> repeat;
+  final Value<int> every;
+  final Value<String?> endDate;
+  final Value<bool> asks;
+  final Value<bool> paused;
+  final Value<String?> addedUntil;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const RecurringItemsCompanion({
+    this.id = const Value.absent(),
+    this.type = const Value.absent(),
+    this.amount = const Value.absent(),
+    this.accountId = const Value.absent(),
+    this.categoryId = const Value.absent(),
+    this.note = const Value.absent(),
+    this.startDate = const Value.absent(),
+    this.repeat = const Value.absent(),
+    this.every = const Value.absent(),
+    this.endDate = const Value.absent(),
+    this.asks = const Value.absent(),
+    this.paused = const Value.absent(),
+    this.addedUntil = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RecurringItemsCompanion.insert({
+    required String id,
+    required EntryType type,
+    required int amount,
+    required String accountId,
+    required String categoryId,
+    this.note = const Value.absent(),
+    required String startDate,
+    required Repeat repeat,
+    this.every = const Value.absent(),
+    this.endDate = const Value.absent(),
+    this.asks = const Value.absent(),
+    this.paused = const Value.absent(),
+    this.addedUntil = const Value.absent(),
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       type = Value(type),
+       amount = Value(amount),
+       accountId = Value(accountId),
+       categoryId = Value(categoryId),
+       startDate = Value(startDate),
+       repeat = Value(repeat),
+       updatedAt = Value(updatedAt);
+  static Insertable<RecurringRow> custom({
+    Expression<String>? id,
+    Expression<String>? type,
+    Expression<int>? amount,
+    Expression<String>? accountId,
+    Expression<String>? categoryId,
+    Expression<String>? note,
+    Expression<String>? startDate,
+    Expression<String>? repeat,
+    Expression<int>? every,
+    Expression<String>? endDate,
+    Expression<bool>? asks,
+    Expression<bool>? paused,
+    Expression<String>? addedUntil,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (type != null) 'type': type,
+      if (amount != null) 'amount': amount,
+      if (accountId != null) 'account_id': accountId,
+      if (categoryId != null) 'category_id': categoryId,
+      if (note != null) 'note': note,
+      if (startDate != null) 'start_date': startDate,
+      if (repeat != null) 'repeat': repeat,
+      if (every != null) 'every': every,
+      if (endDate != null) 'end_date': endDate,
+      if (asks != null) 'asks': asks,
+      if (paused != null) 'paused': paused,
+      if (addedUntil != null) 'added_until': addedUntil,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RecurringItemsCompanion copyWith({
+    Value<String>? id,
+    Value<EntryType>? type,
+    Value<int>? amount,
+    Value<String>? accountId,
+    Value<String>? categoryId,
+    Value<String>? note,
+    Value<String>? startDate,
+    Value<Repeat>? repeat,
+    Value<int>? every,
+    Value<String?>? endDate,
+    Value<bool>? asks,
+    Value<bool>? paused,
+    Value<String?>? addedUntil,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return RecurringItemsCompanion(
+      id: id ?? this.id,
+      type: type ?? this.type,
+      amount: amount ?? this.amount,
+      accountId: accountId ?? this.accountId,
+      categoryId: categoryId ?? this.categoryId,
+      note: note ?? this.note,
+      startDate: startDate ?? this.startDate,
+      repeat: repeat ?? this.repeat,
+      every: every ?? this.every,
+      endDate: endDate ?? this.endDate,
+      asks: asks ?? this.asks,
+      paused: paused ?? this.paused,
+      addedUntil: addedUntil ?? this.addedUntil,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (type.present) {
+      map['type'] = Variable<String>(
+        $RecurringItemsTable.$convertertype.toSql(type.value),
+      );
+    }
+    if (amount.present) {
+      map['amount'] = Variable<int>(amount.value);
+    }
+    if (accountId.present) {
+      map['account_id'] = Variable<String>(accountId.value);
+    }
+    if (categoryId.present) {
+      map['category_id'] = Variable<String>(categoryId.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (startDate.present) {
+      map['start_date'] = Variable<String>(startDate.value);
+    }
+    if (repeat.present) {
+      map['repeat'] = Variable<String>(
+        $RecurringItemsTable.$converterrepeat.toSql(repeat.value),
+      );
+    }
+    if (every.present) {
+      map['every'] = Variable<int>(every.value);
+    }
+    if (endDate.present) {
+      map['end_date'] = Variable<String>(endDate.value);
+    }
+    if (asks.present) {
+      map['asks'] = Variable<bool>(asks.value);
+    }
+    if (paused.present) {
+      map['paused'] = Variable<bool>(paused.value);
+    }
+    if (addedUntil.present) {
+      map['added_until'] = Variable<String>(addedUntil.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecurringItemsCompanion(')
+          ..write('id: $id, ')
+          ..write('type: $type, ')
+          ..write('amount: $amount, ')
+          ..write('accountId: $accountId, ')
+          ..write('categoryId: $categoryId, ')
+          ..write('note: $note, ')
+          ..write('startDate: $startDate, ')
+          ..write('repeat: $repeat, ')
+          ..write('every: $every, ')
+          ..write('endDate: $endDate, ')
+          ..write('asks: $asks, ')
+          ..write('paused: $paused, ')
+          ..write('addedUntil: $addedUntil, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $RecurringTagsTable extends RecurringTags
+    with TableInfo<$RecurringTagsTable, RecurringTagRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RecurringTagsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _recurringIdMeta = const VerificationMeta(
+    'recurringId',
+  );
+  @override
+  late final GeneratedColumn<String> recurringId = GeneratedColumn<String>(
+    'recurring_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES recurring_items (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _tagIdMeta = const VerificationMeta('tagId');
+  @override
+  late final GeneratedColumn<String> tagId = GeneratedColumn<String>(
+    'tag_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES tags (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [recurringId, tagId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'recurring_tags';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RecurringTagRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('recurring_id')) {
+      context.handle(
+        _recurringIdMeta,
+        recurringId.isAcceptableOrUnknown(
+          data['recurring_id']!,
+          _recurringIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_recurringIdMeta);
+    }
+    if (data.containsKey('tag_id')) {
+      context.handle(
+        _tagIdMeta,
+        tagId.isAcceptableOrUnknown(data['tag_id']!, _tagIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_tagIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {recurringId, tagId};
+  @override
+  RecurringTagRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RecurringTagRow(
+      recurringId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}recurring_id'],
+      )!,
+      tagId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tag_id'],
+      )!,
+    );
+  }
+
+  @override
+  $RecurringTagsTable createAlias(String alias) {
+    return $RecurringTagsTable(attachedDatabase, alias);
+  }
+}
+
+class RecurringTagRow extends DataClass implements Insertable<RecurringTagRow> {
+  final String recurringId;
+  final String tagId;
+  const RecurringTagRow({required this.recurringId, required this.tagId});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['recurring_id'] = Variable<String>(recurringId);
+    map['tag_id'] = Variable<String>(tagId);
+    return map;
+  }
+
+  RecurringTagsCompanion toCompanion(bool nullToAbsent) {
+    return RecurringTagsCompanion(
+      recurringId: Value(recurringId),
+      tagId: Value(tagId),
+    );
+  }
+
+  factory RecurringTagRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RecurringTagRow(
+      recurringId: serializer.fromJson<String>(json['recurringId']),
+      tagId: serializer.fromJson<String>(json['tagId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'recurringId': serializer.toJson<String>(recurringId),
+      'tagId': serializer.toJson<String>(tagId),
+    };
+  }
+
+  RecurringTagRow copyWith({String? recurringId, String? tagId}) =>
+      RecurringTagRow(
+        recurringId: recurringId ?? this.recurringId,
+        tagId: tagId ?? this.tagId,
+      );
+  RecurringTagRow copyWithCompanion(RecurringTagsCompanion data) {
+    return RecurringTagRow(
+      recurringId: data.recurringId.present
+          ? data.recurringId.value
+          : this.recurringId,
+      tagId: data.tagId.present ? data.tagId.value : this.tagId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecurringTagRow(')
+          ..write('recurringId: $recurringId, ')
+          ..write('tagId: $tagId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(recurringId, tagId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RecurringTagRow &&
+          other.recurringId == this.recurringId &&
+          other.tagId == this.tagId);
+}
+
+class RecurringTagsCompanion extends UpdateCompanion<RecurringTagRow> {
+  final Value<String> recurringId;
+  final Value<String> tagId;
+  final Value<int> rowid;
+  const RecurringTagsCompanion({
+    this.recurringId = const Value.absent(),
+    this.tagId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RecurringTagsCompanion.insert({
+    required String recurringId,
+    required String tagId,
+    this.rowid = const Value.absent(),
+  }) : recurringId = Value(recurringId),
+       tagId = Value(tagId);
+  static Insertable<RecurringTagRow> custom({
+    Expression<String>? recurringId,
+    Expression<String>? tagId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (recurringId != null) 'recurring_id': recurringId,
+      if (tagId != null) 'tag_id': tagId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RecurringTagsCompanion copyWith({
+    Value<String>? recurringId,
+    Value<String>? tagId,
+    Value<int>? rowid,
+  }) {
+    return RecurringTagsCompanion(
+      recurringId: recurringId ?? this.recurringId,
+      tagId: tagId ?? this.tagId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (recurringId.present) {
+      map['recurring_id'] = Variable<String>(recurringId.value);
+    }
+    if (tagId.present) {
+      map['tag_id'] = Variable<String>(tagId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RecurringTagsCompanion(')
+          ..write('recurringId: $recurringId, ')
+          ..write('tagId: $tagId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SettingsTable extends Settings
     with TableInfo<$SettingsTable, SettingRow> {
   @override
@@ -2325,6 +4113,12 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $TagsTable tags = $TagsTable(this);
   late final $EntriesTable entries = $EntriesTable(this);
   late final $EntryTagsTable entryTags = $EntryTagsTable(this);
+  late final $BudgetsTable budgets = $BudgetsTable(this);
+  late final $BudgetCategoriesTable budgetCategories = $BudgetCategoriesTable(
+    this,
+  );
+  late final $RecurringItemsTable recurringItems = $RecurringItemsTable(this);
+  late final $RecurringTagsTable recurringTags = $RecurringTagsTable(this);
   late final $SettingsTable settings = $SettingsTable(this);
   late final Index entriesLocalTime = Index(
     'entries_local_time',
@@ -2340,6 +4134,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     tags,
     entries,
     entryTags,
+    budgets,
+    budgetCategories,
+    recurringItems,
+    recurringTags,
     settings,
     entriesLocalTime,
   ];
@@ -2358,6 +4156,34 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('entry_tags', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'budgets',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('budget_categories', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'categories',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('budget_categories', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'recurring_items',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('recurring_tags', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'tags',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('recurring_tags', kind: UpdateKind.delete)],
     ),
   ]);
 }

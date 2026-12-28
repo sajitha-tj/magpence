@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../domain/entry.dart';
+import '../domain/recurring.dart';
 
 part 'database.g.dart';
 
@@ -66,6 +67,9 @@ class Entries extends Table {
   DateTimeColumn get updatedAt => dateTime()();
   DateTimeColumn get deletedAt => dateTime().nullable()();
 
+  /// Waits for approval. Added in version 2.
+  BoolColumn get pending => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -81,6 +85,67 @@ class EntryTags extends Table {
   Set<Column> get primaryKey => {entryId, tagId};
 }
 
+/// Budgets for a month, with the month as the ID, and templates.
+@DataClassName('BudgetRow')
+class Budgets extends Table {
+  TextColumn get id => text()();
+
+  /// Set for templates only.
+  TextColumn get name => text().nullable()();
+  IntColumn get spendingLimit => integer()();
+  BoolColumn get setAside => boolean().withDefault(const Constant(false))();
+  BoolColumn get automatic => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('BudgetCategoryRow')
+class BudgetCategories extends Table {
+  TextColumn get budgetId =>
+      text().references(Budgets, #id, onDelete: KeyAction.cascade)();
+  TextColumn get categoryId =>
+      text().references(Categories, #id, onDelete: KeyAction.cascade)();
+  IntColumn get spendingLimit => integer().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {budgetId, categoryId};
+}
+
+/// Dates here are days, as `2026-12-28`.
+@DataClassName('RecurringRow')
+class RecurringItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get type => textEnum<EntryType>()();
+  IntColumn get amount => integer()();
+  TextColumn get accountId => text().references(Accounts, #id)();
+  TextColumn get categoryId => text().references(Categories, #id)();
+  TextColumn get note => text().withDefault(const Constant(''))();
+  TextColumn get startDate => text()();
+  TextColumn get repeat => textEnum<Repeat>()();
+  IntColumn get every => integer().withDefault(const Constant(1))();
+  TextColumn get endDate => text().nullable()();
+  BoolColumn get asks => boolean().withDefault(const Constant(false))();
+  BoolColumn get paused => boolean().withDefault(const Constant(false))();
+  TextColumn get addedUntil => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+@DataClassName('RecurringTagRow')
+class RecurringTags extends Table {
+  TextColumn get recurringId =>
+      text().references(RecurringItems, #id, onDelete: KeyAction.cascade)();
+  TextColumn get tagId =>
+      text().references(Tags, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column> get primaryKey => {recurringId, tagId};
+}
+
 @DataClassName('SettingRow')
 class Settings extends Table {
   TextColumn get key => text()();
@@ -91,20 +156,40 @@ class Settings extends Table {
 }
 
 @DriftDatabase(
-  tables: [Accounts, Categories, Tags, Entries, EntryTags, Settings],
+  tables: [
+    Accounts,
+    Categories,
+    Tags,
+    Entries,
+    EntryTags,
+    Budgets,
+    BudgetCategories,
+    RecurringItems,
+    RecurringTags,
+    Settings,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
     : super(executor ?? driftDatabase(name: 'magpence'));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
       await _addStarterRows();
+    },
+    onUpgrade: (m, from, _) async {
+      if (from < 2) {
+        await m.addColumn(entries, entries.pending);
+        await m.createTable(budgets);
+        await m.createTable(budgetCategories);
+        await m.createTable(recurringItems);
+        await m.createTable(recurringTags);
+      }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );

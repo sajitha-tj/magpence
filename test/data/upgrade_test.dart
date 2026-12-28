@@ -7,7 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/data/database.dart';
 import 'package:magpence/data/store.dart';
+import 'package:magpence/domain/budget.dart';
 import 'package:magpence/domain/entry.dart';
+import 'package:magpence/domain/recurring.dart';
 
 import '../support/app.dart';
 
@@ -17,7 +19,10 @@ import '../support/app.dart';
 /// ones.
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-  final version1 = File('test/fixtures/database_v1.sql').readAsStringSync();
+  final versions = [
+    for (final n in [1, 2])
+      File('test/fixtures/database_v$n.sql').readAsStringSync(),
+  ];
 
   Future<List<String>> layoutOf(AppDatabase db) async => [
     for (final row
@@ -30,14 +35,18 @@ void main() {
       row.read<String>('sql'),
   ];
 
-  test('a database from version 1 opens with everything in it', () async {
+  Future<AppStore> open(String sql) async {
     final db = AppDatabase(
-      NativeDatabase.memory(setup: (raw) => raw.execute(version1)),
+      NativeDatabase.memory(setup: (raw) => raw.execute(sql)),
     );
     addTearDown(db.close);
     final store = AppStore(db);
     await withClock(Clock.fixed(testNow), store.load);
+    return store;
+  }
 
+  test('a database from version 1 opens with everything in it', () async {
+    final store = await open(versions[0]);
     expect(store.currency.code, 'LKR');
     expect([for (final e in store.entries) e.id], ['a', 'c', 'b']);
     final lunch = store.entries.first;
@@ -52,23 +61,78 @@ void main() {
     expect(store.balanceOf(cash), 5000000 + 90000000 - 1250500 - 2000000);
     expect(store.balanceOf('bank'), 2000000);
     expect(store.account('bank')!.archived, isTrue);
+    expect(store.pending, isEmpty);
   });
 
-  test('the tables have not changed without a new version', () async {
-    final old = AppDatabase(
-      NativeDatabase.memory(setup: (raw) => raw.execute(version1)),
-    );
-    final fresh = AppDatabase(NativeDatabase.memory());
-    addTearDown(old.close);
-    addTearDown(fresh.close);
-    expect(
-      await layoutOf(old),
-      await layoutOf(fresh),
-      reason:
-          'An updated phone and a new phone have different tables. Raise '
-          'schemaVersion in lib/data/database.dart and add a migration.',
-    );
+  test(
+    'a database from version 1 takes budgets and recurring records',
+    () async {
+      final store = await open(versions[0]);
+      await withClock(Clock.fixed(testNow), () async {
+        await store.saveBudget(
+          const Budget(id: '2026-12', limit: 5000000, categories: {food: null}),
+        );
+        await store.saveRecurring(
+          Recurring(
+            id: 'r',
+            type: EntryType.expense,
+            amount: 1000,
+            accountId: cash,
+            categoryId: food,
+            start: DateTime(2026, 12, 28),
+            asks: true,
+            tagIds: const ['work'],
+          ),
+        );
+        expect(store.budgetStatus(testNow)!.spent, 1250500);
+        expect(store.pending.single.tagIds, ['work']);
+        expect(store.entries, hasLength(3));
+      });
+    },
+  );
+
+  test('a database from version 2 opens with everything in it', () async {
+    final store = await open(versions[1]);
+    expect(store.entries, hasLength(4));
+    expect(store.trash.single.id, 'd');
+    expect(store.pending.single.note, 'Gym');
+    final budget = store.budget('2026-12')!;
+    expect(budget.limit, 80000000);
+    expect(budget.setAside, isTrue);
+    expect(budget.categories, {food: 75000000});
+    final usual = store.templates.single;
+    expect(usual.name, 'Usual');
+    expect(usual.automatic, isTrue);
+    expect(usual.categories, {food: null});
+    final [gym, rent] = store.recurring;
+    expect(rent.amount, 65000000);
+    expect(rent.tagIds, ['work']);
+    expect(rent.start, DateTime(2026));
+    expect(rent.end, DateTime(2027, 12, 1));
+    expect(rent.repeat, Repeat.month);
+    expect(gym.repeat, Repeat.week);
+    expect(gym.every, 2);
+    expect(gym.asks, isTrue);
+    expect(gym.paused, isTrue);
   });
+
+  for (final (i, sql) in versions.indexed) {
+    test('version ${i + 1} ends up with the tables of a new phone', () async {
+      final old = AppDatabase(
+        NativeDatabase.memory(setup: (raw) => raw.execute(sql)),
+      );
+      final fresh = AppDatabase(NativeDatabase.memory());
+      addTearDown(old.close);
+      addTearDown(fresh.close);
+      expect(
+        await layoutOf(old),
+        await layoutOf(fresh),
+        reason:
+            'An updated phone and a new phone have different tables. Raise '
+            'schemaVersion in lib/data/database.dart and add a migration.',
+      );
+    });
+  }
 
   // An app that looked for another file would open empty after an update.
   test('an updated app opens the file the records are in', () async {
@@ -83,7 +147,7 @@ void main() {
     final earlier = AppDatabase(
       NativeDatabase(
         File('${folder.path}/magpence.sqlite'),
-        setup: (raw) => raw.execute(version1),
+        setup: (raw) => raw.execute(versions[0]),
       ),
     );
     await earlier.customSelect('SELECT 1').get();

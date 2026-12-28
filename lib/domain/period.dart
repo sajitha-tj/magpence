@@ -2,19 +2,19 @@ const monthNames = [
   'January', 'February', 'March', 'April', 'May', 'June', 'July', //
   'August', 'September', 'October', 'November', 'December',
 ];
-const _dayNames = [
+const dayNames = [
   'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', //
   'Sunday',
 ];
 
 /// `Monday, 28 December`
 String longDate(DateTime d) =>
-    '${_dayNames[d.weekday - 1]}, ${d.day} ${monthNames[d.month - 1]}';
+    '${dayNames[d.weekday - 1]}, ${d.day} ${monthNames[d.month - 1]}';
 
 /// `Mon 28 Dec`, with the year when it is not the year of [now].
 String shortDate(DateTime d, DateTime now) {
   final base =
-      '${_dayNames[d.weekday - 1].substring(0, 3)} ${d.day} '
+      '${dayNames[d.weekday - 1].substring(0, 3)} ${d.day} '
       '${monthNames[d.month - 1].substring(0, 3)}';
   return d.year == now.year ? base : '$base ${d.year}';
 }

@@ -179,7 +179,8 @@ class _CategoryFormState extends State<_CategoryForm>
     final navigator = Navigator.of(context);
     final category = widget.category!;
     final uses = store.categoryUses(category.id);
-    if (uses == 0) {
+    final repeats = store.categoryRepeats(category.id);
+    if (uses + repeats == 0) {
       await store.removeCategory(category.id);
       navigator.pop();
       return;
@@ -193,7 +194,10 @@ class _CategoryFormState extends State<_CategoryForm>
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
             child: Text(
-              uses == 1
+              repeats > 0
+                  ? '$uses records and $repeats recurring use it. What should '
+                        'happen to them?'
+                  : uses == 1
                   ? '1 record uses it. What should happen to that record?'
                   : '$uses records use it. What should happen to them?',
             ),

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
-import 'entry_screen.dart';
+import 'pickers.dart';
 import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';

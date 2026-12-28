@@ -7,6 +7,7 @@ import 'accounts_screen.dart';
 import 'entry_screen.dart';
 import 'home_screen.dart';
 import 'icons.dart';
+import 'scope.dart';
 import 'settings_screen.dart';
 import 'theme.dart';
 import 'transactions_screen.dart';
@@ -23,6 +24,25 @@ class _ShellState extends State<Shell> {
   int _tab = 0;
   Period _period = Period.monthOf(clock.now());
   EntryFilter _filter = const EntryFilter();
+  late final AppLifecycleListener _opened;
+
+  @override
+  void initState() {
+    super.initState();
+    // The app may have been open since yesterday.
+    _opened = AppLifecycleListener(
+      onResume: () async {
+        await context.readStore.catchUp();
+        if (mounted) setState(() {});
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _opened.dispose();
+    super.dispose();
+  }
 
   void _openTransactions([EntryFilter filter = const EntryFilter()]) =>
       setState(() {
