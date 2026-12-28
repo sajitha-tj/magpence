@@ -310,10 +310,7 @@ void main() {
     await app.save([record(10, note: 'Tea')]);
     await app.tab('Transactions');
     await app.tap('Tea');
-    final delete = find.byTooltip('Delete transaction');
-    await app.tester.tap(delete);
-    await app.tester.tap(delete);
-    await app.settle();
+    await app.doubleTap(find.byTooltip('Delete transaction'));
     app.sees('December 2026');
     expect(app.store.trash, hasLength(1));
   });

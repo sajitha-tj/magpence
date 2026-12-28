@@ -120,11 +120,19 @@ class AppDriver {
     await settle();
   }
 
-  /// Taps twice in a row, before the first tap's work is done.
-  Future<void> doubleTap(String text) async {
-    await scrollTo(find.text(text));
-    await tester.tap(find.text(text));
-    await tester.tap(find.text(text));
+  /// Presses a button twice, the second time before the first one's work is
+  /// done. Two taps are too far apart for that, as the test database is quick.
+  Future<void> doubleTap(Object what) async {
+    final finder = what is Finder ? what : find.text(what as String);
+    await scrollTo(finder);
+    final button = find.ancestor(
+      of: finder,
+      matching: find.bySubtype<ButtonStyleButton>(),
+      matchRoot: true,
+    );
+    final press = tester.widget<ButtonStyleButton>(button.first).onPressed!;
+    press();
+    press();
     await settle();
   }
 

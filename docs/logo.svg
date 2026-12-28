@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Magpence</title>
+  <clipPath id="corners"><rect width="512" height="512" rx="123"/></clipPath>
+  <g clip-path="url(#corners)">
+    <rect width="512" height="512" fill="#FFC21F"/>
+    <path d="M-70 640C-60 600 -30 510 0 350C30 190 116 92 236 92C312 92 366 138 384 198C424 206 462 226 482 252C446 268 412 276 378 280C366 344 372 420 404 512L448 640Z" fill="#14171C"/>
+    <path d="M89 624L96 512C104 400 168 326 270 318C262 400 214 470 180 512Z" fill="#FFF"/>
+    <path d="M76 640L180 512C214 470 262 400 270 318C318 372 322 450 306 512L273 640Z" fill="#6AABF1"/>
+    <circle cx="292" cy="194" r="24" fill="#FFF"/>
+  </g>
+</svg>

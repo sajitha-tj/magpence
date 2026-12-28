@@ -114,18 +114,20 @@ void main() {
 
       await app.tap('Unused');
       app.doesNotSee('Archive and keep its records');
-      await app.tap('Remove account');
+      await app.doubleTap('Remove account');
+      app.sees('Total balance');
       app.doesNotSee('Unused');
 
       await app.tap('Used');
       app.doesNotSee('Remove account');
-      await app.tap('Archive and keep its records');
+      await app.doubleTap('Archive and keep its records');
       app.sees('Archived');
       expect(app.store.account(used)!.archived, isTrue);
       expect(app.store.entries, hasLength(1));
 
       await app.tap('Used');
-      await app.tap('Use this account again');
+      await app.doubleTap('Use this account again');
+      app.sees('Total balance');
       expect(app.store.account(used)!.archived, isFalse);
     });
 
@@ -279,7 +281,7 @@ void main() {
       await app.type('Name', 'Pets');
       await app.doubleTap('Save');
       expect(app.store.categories, hasLength(16));
-      app.sees('Categories');
+      app.sees('Add a category');
     });
 
     appTest('a double tap on Remove goes back one screen only', (app) async {
@@ -287,7 +289,7 @@ void main() {
       await app.tap('Food');
       await app.doubleTap('Remove category');
       expect(app.store.categories, hasLength(14));
-      app.sees('Categories');
+      app.sees('Add a category');
     });
 
     appTest('the last one of a type cannot be removed', (app) async {
@@ -346,7 +348,8 @@ void main() {
       expect(app.store.entries.single.categoryId, food);
       expect(app.store.category(food)!.archived, isTrue);
       await app.tap('Food');
-      await app.tap('Use this category again');
+      await app.doubleTap('Use this category again');
+      app.sees('Add a category');
       expect(app.store.category(food)!.archived, isFalse);
     });
 
@@ -411,7 +414,8 @@ void main() {
       await app.tester.enterText(name, 'Trip,');
       await app.doubleTap('Save');
       expect(app.store.tag(trip)!.name, 'Trip');
-      app.sees('Tags');
+      // Still on the list of tags, not back in Settings.
+      app.sees('#Trip');
     });
 
     appTest('ask before they come off records', (app) async {
