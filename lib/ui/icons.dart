@@ -139,35 +139,28 @@ class _StrokePainter extends CustomPainter {
       old.path != path || old.color != color;
 }
 
-/// The magpie with a coin in its beak.
+/// The portrait of a magpie that is also the icon of the app.
 class MagpieLogo extends StatelessWidget {
-  const MagpieLogo({
-    super.key,
-    this.size = 44,
-    required this.background,
-    required this.wing,
-  });
+  const MagpieLogo({super.key, this.size = 44});
 
   final double size;
-  final Color background;
-  final Color wing;
 
   @override
   Widget build(BuildContext context) => Semantics(
     label: 'Magpence logo',
     image: true,
-    child: CustomPaint(
-      size: Size.square(size),
-      painter: _LogoPainter(background, wing),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.24),
+      child: CustomPaint(
+        size: Size.square(size),
+        painter: const _LogoPainter(),
+      ),
     ),
   );
 }
 
 class _LogoPainter extends CustomPainter {
-  _LogoPainter(this.background, this.wing);
-
-  final Color background;
-  final Color wing;
+  const _LogoPainter();
 
   static Path _parse(String data) {
     final sink = _PathSink();
@@ -175,38 +168,42 @@ class _LogoPainter extends CustomPainter {
     return sink.path;
   }
 
-  static final _tail = _parse('M4 43 L20 25 L27 32 Z');
-  static final _body = _parse(
-    'M15 29 C14 18 22 9 31 10 C38 11 40 18 36 24 C32 32 22 37 15 29Z',
-  );
-  static final _belly = _parse('M24 34 C32 33 37 27 37 21 C33 21 27 24 24 34Z');
-  static final _wing = _parse('M16 28 C18 21 23 19 28 20 C27 26 22 30 16 28Z');
-  static final _beak = _parse('M37 14 L44 17 L37 19Z');
+  static const _white = Color(0xFFFFFFFF);
+
+  /// Drawn on a 512 by 512 square, from back to front.
+  static final _shapes = [
+    (
+      const Color(0xFF14171C),
+      _parse(
+        'M-70 640C-60 600 -30 510 0 350C30 190 116 92 236 92'
+        'C312 92 366 138 384 198C424 206 462 226 482 252'
+        'C446 268 412 276 378 280C366 344 372 420 404 512L448 640Z',
+      ),
+    ),
+    (
+      _white,
+      _parse('M89 624L96 512C104 400 168 326 270 318C262 400 214 470 180 512Z'),
+    ),
+    (
+      const Color(0xFF6AABF1),
+      _parse(
+        'M76 640L180 512C214 470 262 400 270 318C318 372 322 450 306 512'
+        'L273 640Z',
+      ),
+    ),
+    (_white, _parse('M268 194A24 24 0 1 0 316 194A24 24 0 1 0 268 194Z')),
+  ];
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 48);
-    Paint fill(Color c) => Paint()..color = c;
-    const black = Color(0xFF14171C);
-    const white = Color(0xFFFFFFFF);
     canvas
-      ..drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(0, 0, 48, 48),
-          const Radius.circular(14),
-        ),
-        fill(background),
-      )
-      ..drawPath(_tail, fill(black))
-      ..drawPath(_body, fill(black))
-      ..drawPath(_belly, fill(white))
-      ..drawPath(_wing, fill(wing))
-      ..drawPath(_beak, fill(black))
-      ..drawCircle(const Offset(32, 15), 1.7, fill(white))
-      ..drawCircle(const Offset(42, 20), 3.8, fill(const Color(0xFFFFD257)));
+      ..drawRect(Offset.zero & size, Paint()..color = const Color(0xFFFFC21F))
+      ..scale(size.width / 512);
+    for (final (color, path) in _shapes) {
+      canvas.drawPath(path, Paint()..color = color);
+    }
   }
 
   @override
-  bool shouldRepaint(_LogoPainter old) =>
-      old.background != background || old.wing != wing;
+  bool shouldRepaint(_LogoPainter old) => false;
 }

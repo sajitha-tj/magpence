@@ -1,4 +1,4 @@
-package io.github.sajithatj.magpence
+package me.sajitha.magpence
 
 import io.flutter.embedding.android.FlutterActivity
 

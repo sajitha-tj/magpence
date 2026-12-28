@@ -81,4 +81,21 @@ void main() {
     final countries = currencies.expand((c) => c.countries.split(' ')).toList();
     expect(countries.toSet().length, countries.length);
   });
+
+  test('shows a number exactly as far as it is typed', () {
+    for (final (typed, shown) in [
+      ('', 'Rs 0'),
+      ('0', 'Rs 0'),
+      ('0.', 'Rs 0.'),
+      ('0.0', 'Rs 0.0'),
+      ('0.05', 'Rs 0.05'),
+      ('12.', 'Rs 12.'),
+      ('12.50', 'Rs 12.50'),
+      ('1250', 'Rs 1,250'),
+      ('1234567.0', 'Rs 1,234,567.0'),
+    ]) {
+      expect(formatTyped(typed, lkr), shown, reason: '"$typed"');
+    }
+    expect(formatTyped('5.0', usd), r'$5.0');
+  });
 }

@@ -12,18 +12,62 @@ void main() {
       app,
     ) async {
       app.sees('Welcome to Magpence');
+      await app.tap('Skip');
+      app.sees('Which currency do you use?');
       expect(app.store.isSetUp, isFalse);
       await app.tap('Continue with Sri Lankan rupee');
       expect(app.store.currency.code, 'LKR');
       await app.seesIn('This month', 'Rs 0');
+      app.doesNotSee('Welcome to Magpence');
+    });
+
+    appTest('shows what the app does, page by page', currency: null, (
+      app,
+    ) async {
+      const titles = [
+        'Welcome to Magpence',
+        'Add a record in seconds',
+        'Know where it goes',
+        'All your accounts together',
+        'It stays on your phone',
+      ];
+      for (final title in titles) {
+        app.sees(title);
+        await app.tap('Next');
+      }
+      app.sees('Which currency do you use?');
+      app.doesNotSee('Next');
+      app.doesNotSee('Skip');
+      // The phone's back button goes back one page.
+      await app.tester.binding.handlePopRoute();
+      await app.settle();
+      app.sees(titles.last);
+      await app.tester.drag(find.byType(PageView), const Offset(-300, 0));
+      await app.settle();
+      app.sees('Which currency do you use?');
+    });
+
+    appTest('is not shown to someone who has a currency', (app) async {
+      app.doesNotSee('Welcome to Magpence');
+      app.sees('This month');
     });
 
     appTest('finds another currency', currency: null, (app) async {
+      await app.tap('Skip');
       await app.type('Search currencies', 'yen');
       app.doesNotSee('Euro');
       await app.tap('Japanese yen');
       await app.tap('Continue with Japanese yen');
       expect(app.store.currency.code, 'JPY');
+    });
+
+    appTest('finds a currency by its code', currency: null, (app) async {
+      await app.tap('Skip');
+      await app.type('Search currencies', 'chf');
+      expect(find.byType(ListTile), findsOneWidget);
+      await app.tap('Swiss franc');
+      await app.tap('Continue with Swiss franc');
+      expect(app.store.currency.code, 'CHF');
     });
   });
 
@@ -85,6 +129,77 @@ void main() {
       expect(app.store.account(used)!.archived, isFalse);
     });
 
+    appTest('keep their opening balance and records when renamed', (app) async {
+      final bank = await app.addAccount('Bank', opening: 1250.5);
+      await app.save([record(50.5, account: bank)]);
+      await app.tab('Accounts');
+      await app.tap('Bank');
+      await app.type('Name', 'Savings');
+      await app.tap(find.bySemanticsLabel('shield icon'));
+      await app.tap('Save');
+      final account = app.store.account(bank)!;
+      expect(account.name, 'Savings');
+      expect(account.icon, 'shield');
+      expect(account.openingBalance, 1250500);
+      expect(app.store.balanceOf(bank), 1200000);
+    });
+
+    appTest('can be saved without a change, but not take another name', (
+      app,
+    ) async {
+      final bank = await app.addAccount('Bank');
+      await app.tab('Accounts');
+      await app.tap('Bank');
+      await app.tap('Save');
+      app.doesNotSee('Edit account');
+      await app.tap('Bank');
+      await app.type('Name', 'CASH');
+      await app.tap('Save');
+      app.sees('You already have an account with this name');
+      expect(app.store.account(bank)!.name, 'Bank');
+    });
+
+    appTest('keep an opening balance the currency cannot show in full', (
+      app,
+    ) async {
+      final bank = await app.addAccount('Bank', opening: 12.5);
+      await app.store.setCurrency('JPY');
+      await app.tab('Accounts');
+      await app.tap('Bank');
+      await app.type('Name', 'Savings');
+      await app.tap('Save');
+      expect(app.store.account(bank)!.name, 'Savings');
+      expect(app.store.account(bank)!.openingBalance, 12500);
+    });
+
+    appTest('lose the opening balance when it is cleared', (app) async {
+      final bank = await app.addAccount('Bank', opening: 100);
+      await app.tab('Accounts');
+      await app.tap('Bank');
+      await app.type('Opening balance (Rs)', '');
+      await app.tap('Save');
+      expect(app.store.account(bank)!.openingBalance, 0);
+    });
+
+    appTest('a double tap on Save adds one', (app) async {
+      await app.tab('Accounts');
+      await app.tap('Add an account');
+      await app.type('Name', 'Bank');
+      await app.doubleTap('Save');
+      expect(app.store.accounts, hasLength(2));
+      app.sees('Total balance');
+    });
+
+    appTest('leave the total when archived', (app) async {
+      await app.addAccount('Bank', opening: 500);
+      final old = await app.addAccount('Old card', opening: 9000);
+      await app.addAccount('Card', opening: 40);
+      await app.store.setAccountArchived(old, true);
+      await app.tab('Accounts');
+      await app.seesIn('Total balance', 'Rs 540');
+      app.sees('Rs 9,000');
+    });
+
     appTest('the last one cannot be removed', (app) async {
       await app.tab('Accounts');
       await app.tap('Cash');
@@ -131,6 +246,76 @@ void main() {
       await app.tap('Save');
       app.sees('You already have a category with this name');
       expect(app.store.categories, hasLength(15));
+    });
+
+    appTest('can change only their icon', (app) async {
+      await open(app);
+      await app.tap('Food');
+      await app.tap(find.bySemanticsLabel('coffee icon'));
+      await app.tap('Save');
+      app.doesNotSee('Edit category');
+      final category = app.store.category(food)!;
+      expect(category.icon, 'coffee');
+      expect(category.name, 'Food');
+      expect(category.color, 0xFFF47230);
+    });
+
+    appTest('cannot take the name of another one of their type', (app) async {
+      await open(app);
+      await app.tap('Food');
+      await app.type('Name', 'transport');
+      await app.tap('Save');
+      app.sees('You already have a category with this name');
+      expect(app.store.category(food)!.name, 'Food');
+      // An income category may have the same name.
+      await app.type('Name', 'Salary');
+      await app.tap('Save');
+      expect(app.store.category(food)!.name, 'Salary');
+    });
+
+    appTest('a double tap on Save adds one', (app) async {
+      await open(app);
+      await app.tap('Add a category');
+      await app.type('Name', 'Pets');
+      await app.doubleTap('Save');
+      expect(app.store.categories, hasLength(16));
+      app.sees('Categories');
+    });
+
+    appTest('a double tap on Remove goes back one screen only', (app) async {
+      await open(app);
+      await app.tap('Food');
+      await app.doubleTap('Remove category');
+      expect(app.store.categories, hasLength(14));
+      app.sees('Categories');
+    });
+
+    appTest('the last one of a type cannot be removed', (app) async {
+      for (final c in app.store.activeCategories(EntryType.income).skip(1)) {
+        await app.store.setCategoryArchived(c.id, true);
+      }
+      await open(app);
+      await app.tap('Income');
+      await app.tap('Salary');
+      app.sees('Edit category');
+      app.doesNotSee('Remove category');
+    });
+
+    appTest('move records only to active ones of the same type', (app) async {
+      await app.save([record(10)]);
+      await app.store.setCategoryArchived(transport, true);
+      await open(app);
+      await app.tap('Food');
+      await app.tap('Remove category');
+      final offered = [
+        for (final e in find.textContaining('Move to ').evaluate())
+          (e.widget as Text).data,
+      ];
+      expect(offered, [
+        'Move to Groceries', 'Move to Housing', 'Move to Utilities', //
+        'Move to Health', 'Move to Shopping', 'Move to Entertainment',
+        'Move to Education', 'Move to Other',
+      ]);
     });
 
     appTest('go without a question when no record uses them', (app) async {
@@ -209,6 +394,26 @@ void main() {
       expect(app.store.tags.single.name, 'holiday');
     });
 
+    appTest('cannot be renamed to nothing or to another tag', (app) async {
+      final trip = await app.store.addTag('trip');
+      await app.store.addTag('work');
+      await open(app);
+      await app.tap('#trip');
+      final name = find.byType(TextField).last;
+      await app.tester.enterText(name, ' #, ');
+      await app.tap('Save');
+      app.sees('Give the tag a name');
+      await app.tester.enterText(name, 'WORK');
+      await app.tap('Save');
+      app.sees('You already have this tag');
+      expect(app.store.tag(trip)!.name, 'trip');
+      // Only the capitals differ from its own name.
+      await app.tester.enterText(name, 'Trip,');
+      await app.doubleTap('Save');
+      expect(app.store.tag(trip)!.name, 'Trip');
+      app.sees('Tags');
+    });
+
     appTest('ask before they come off records', (app) async {
       final tag = await app.store.addTag('trip');
       await app.save([
@@ -278,5 +483,24 @@ void main() {
     await app.tap('Delete');
     expect(app.store.trash, isEmpty);
     expect(app.store.entries, isEmpty);
+  });
+
+  appTest('"Same as phone" follows the phone', (app) async {
+    Brightness shown() =>
+        Theme.of(app.tester.element(find.byType(BottomAppBar))).brightness;
+    Future<void> phone(Brightness brightness) async {
+      app.tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      await app.settle();
+    }
+
+    await phone(Brightness.dark);
+    expect(shown(), Brightness.dark);
+    await app.tab('Settings');
+    await app.tap('Light');
+    expect(shown(), Brightness.light);
+    await app.tap('Same as phone');
+    expect(shown(), Brightness.dark);
+    await phone(Brightness.light);
+    expect(shown(), Brightness.light);
   });
 }

@@ -80,7 +80,7 @@ class AccountsTab extends StatelessWidget {
 }
 
 Future<void> editAccount(BuildContext context, AccountRow? account) =>
-    showSheet<void>(
+    showPanel<void>(
       context,
       title: account == null ? 'New account' : 'Edit account',
       builder: (_) => _AccountForm(account),
@@ -95,16 +95,16 @@ class _AccountForm extends StatefulWidget {
   State<_AccountForm> createState() => _AccountFormState();
 }
 
-class _AccountFormState extends State<_AccountForm> {
+class _AccountFormState extends State<_AccountForm>
+    with OneAtATime<_AccountForm> {
   late final _name = TextEditingController(text: widget.account?.name);
-  late final _opening = TextEditingController(
-    text: widget.account == null || widget.account!.openingBalance == 0
-        ? ''
-        : editableNumber(
-            widget.account!.openingBalance,
-            context.readStore.currency,
-          ),
-  );
+
+  /// The opening balance as it was typed when the form opened.
+  late final _oldOpening = switch (widget.account?.openingBalance ?? 0) {
+    0 => '',
+    final amount => editableNumber(amount, context.readStore.currency),
+  };
+  late final _opening = TextEditingController(text: _oldOpening);
   late String _icon = widget.account?.icon ?? 'bank';
   String? _nameError;
   String? _openingError;
@@ -125,7 +125,13 @@ class _AccountFormState extends State<_AccountForm> {
           a.name.toLowerCase() == name.toLowerCase(),
     );
     final text = _opening.text.trim();
-    final opening = text.isEmpty ? 0 : parseAmount(text, store.currency);
+    // A balance that was not touched stays exactly as it is, even when the
+    // currency has too few decimals to show all of it.
+    final opening = text == _oldOpening
+        ? widget.account?.openingBalance ?? 0
+        : text.isEmpty
+        ? 0
+        : parseAmount(text, store.currency);
     setState(() {
       _nameError = name.isEmpty
           ? 'Give the account a name'
@@ -199,20 +205,20 @@ class _AccountFormState extends State<_AccountForm> {
             color: context.colors.link,
             onPick: (icon) => setState(() => _icon = icon),
           ),
-          FilledButton(onPressed: _save, child: const Text('Save')),
+          FilledButton(onPressed: () => once(_save), child: const Text('Save')),
           if (account != null && account.archived)
             TextButton(
-              onPressed: () => _archive(false),
+              onPressed: () => once(() => _archive(false)),
               child: const Text('Use this account again'),
             )
           else if (account != null && !last)
             store.accountInUse(account.id)
                 ? TextButton(
-                    onPressed: () => _archive(true),
+                    onPressed: () => once(() => _archive(true)),
                     child: const Text('Archive and keep its records'),
                   )
                 : TextButton(
-                    onPressed: _remove,
+                    onPressed: () => once(_remove),
                     child: const Text('Remove account'),
                   ),
         ],

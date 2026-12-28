@@ -53,6 +53,7 @@ flutter test
 | --- | --- |
 | `test/domain` | The calculator, money, periods, totals and filters |
 | `test/data` | Saving, the trash, accounts, categories and tags, and that databases from earlier versions still open |
+| `test/ui` | That every theme is easy to read |
 | `test/app` | The whole app, used through its screens on a phone at a fixed date |
 
 The app tests tap and type through `AppDriver` in `test/support/app.dart`.
@@ -67,7 +68,6 @@ feature or fix.
 | `lib/data` | The SQLite database, and the store that the screens read from |
 | `lib/ui` | The screens, themes and icons |
 | `test` | The tests, described above |
-| `tool` | A script that draws the launcher icons |
 
 Amounts are stored as whole thousandths of the currency unit, so totals never
 drift by rounding and the currency can be changed safely.

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../support/app.dart';
 
@@ -175,5 +176,89 @@ void main() {
     await app.tester.binding.handlePopRoute();
     await app.settle();
     app.sees('This month');
+  });
+
+  appTest('goes back to this month after leaving the screen', (app) async {
+    await app.tab('Transactions');
+    await app.button('Earlier');
+    app.sees('November 2026');
+    await app.tab('Settings');
+    await app.tab('Transactions');
+    app.sees('December 2026');
+  });
+
+  appTest('shows the category, account and tags of a record', (app) async {
+    final trip = await app.store.addTag('trip');
+    final work = await app.store.addTag('work');
+    await app.save([
+      record(1, note: 'Tea', tags: [trip, work]),
+    ]);
+    await app.tab('Transactions');
+    final row = find.textContaining('Food, Cash, #');
+    expect(
+      app.tester.widget<Text>(row).data,
+      allOf(contains('#trip'), contains('#work')),
+    );
+  });
+
+  appTest('counts the filters in use, and opens with them filled in', (
+    app,
+  ) async {
+    final bank = await app.addAccount('Bank');
+    final tag = await app.store.addTag('trip');
+    await app.save([
+      record(20, note: 'Tea', account: bank, tags: [tag]),
+      record(20, note: 'Taxi', category: transport, account: bank),
+    ]);
+    int? count() {
+      final badge = app.tester.widget<Badge>(
+        find.ancestor(
+          of: find.byTooltip('Filter'),
+          matching: find.byType(Badge),
+        ),
+      );
+      return badge.isLabelVisible
+          ? int.parse((badge.label! as Text).data!)
+          : null;
+    }
+
+    Future<void> pick(String field, String option) async {
+      await app.tap(field);
+      await app.tap(find.text(option).last);
+    }
+
+    await app.tab('Transactions');
+    expect(count(), isNull);
+    await app.button('Filter');
+    await pick('Account', 'Bank');
+    await pick('Category', 'Food');
+    await pick('Tag', '#trip');
+    await app.type('Lowest amount', '12.5');
+    await app.type('Highest amount', '30');
+    await app.tap('Show results');
+    expect(count(), 4);
+    app.sees('Tea');
+    app.doesNotSee('Taxi');
+
+    await app.button('Filter');
+    final sheet = find.byType(Dialog);
+    for (final text in ['Bank', 'Food', '#trip', '12.50', '30']) {
+      expect(
+        find.descendant(of: sheet, matching: find.text(text)),
+        findsOneWidget,
+        reason: text,
+      );
+    }
+    // Changing one choice keeps the others.
+    await pick('Category', 'Transport');
+    await app.tap('Show results');
+    expect(count(), 4);
+    app.sees('Nothing matches');
+    await app.button('Filter');
+    await pick('Tag', 'Any');
+    await app.tap('Show results');
+    expect(count(), 3);
+    app.sees('Taxi');
+    app.doesNotSee('Tea');
   });
 }

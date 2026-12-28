@@ -36,10 +36,16 @@ class EntryScreen extends StatefulWidget {
   State<EntryScreen> createState() => _EntryScreenState();
 }
 
-class _EntryScreenState extends State<EntryScreen> {
+const _saveHeight = 60.0;
+
+class _EntryScreenState extends State<EntryScreen>
+    with OneAtATime<EntryScreen> {
   late final AppStore _store = context.readStore;
   late EntryType _type;
   late Calculator _sum;
+
+  /// The amount as it was typed when the screen opened.
+  late final String _oldSum;
   late String _account;
   String? _toAccount;
   late DateTime _when;
@@ -49,7 +55,6 @@ class _EntryScreenState extends State<EntryScreen> {
   /// The category last picked for expenses and for income, so switching the
   /// type back and forth does not lose the choice.
   final _categories = <EntryType, String?>{};
-  bool _saving = false;
 
   Entry? get _old => widget.entry;
 
@@ -77,6 +82,7 @@ class _EntryScreenState extends State<EntryScreen> {
       _tags = [...e.tagIds];
       _note.text = e.note;
     }
+    _oldSum = _sum.expression;
   }
 
   @override
@@ -100,14 +106,22 @@ class _EntryScreenState extends State<EntryScreen> {
     }
   });
 
-  /// Shows what is missing, above the Save button.
-  void _say(String text) => say(ScaffoldMessenger.of(context), text, above: 66);
+  /// Keeps a message clear of the Save button.
+  static const _aboveSave = _saveHeight + 16;
+
+  /// Shows what is missing.
+  void _say(String text) =>
+      say(ScaffoldMessenger.of(context), text, above: _aboveSave);
 
   Future<void> _save() async {
-    if (_saving) return;
+    final old = _old;
     final value = _sum.value;
     if (value == null) return _say('That divides by zero');
-    final amount = value.abs() > maxAmount / unitScale
+    // An amount that was not touched stays exactly as it is, even when the
+    // currency has too few decimals to show all of it.
+    final amount = old != null && _sum.expression == _oldSum
+        ? old.amount
+        : value.abs() > maxAmount / unitScale
         ? maxAmount + 1
         : amountFrom(value, _store.currency);
     if (amount <= 0) return _say('Enter an amount above zero');
@@ -122,10 +136,8 @@ class _EntryScreenState extends State<EntryScreen> {
     final category = transfer ? null : _categories[_type];
     if (!transfer && category == null) return _say('Choose a category');
 
-    _saving = true;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
-    final old = _old;
     final entry = Entry(
       id: old?.id ?? newId(),
       type: _type,
@@ -141,8 +153,11 @@ class _EntryScreenState extends State<EntryScreen> {
     try {
       await _store.saveEntry(entry);
     } catch (_) {
-      _saving = false;
-      say(messenger, 'It could not be saved. Please try again.');
+      say(
+        messenger,
+        'It could not be saved. Please try again.',
+        above: _aboveSave,
+      );
       return;
     }
     navigator.pop();
@@ -198,7 +213,7 @@ class _EntryScreenState extends State<EntryScreen> {
 
   Future<void> _pickCategory() async {
     final current = _categories[_type];
-    final picked = await showSheet<String>(
+    final picked = await showPanel<String>(
       context,
       title: 'Choose a category',
       builder: (context) => ListView(
@@ -220,7 +235,7 @@ class _EntryScreenState extends State<EntryScreen> {
 
   Future<void> _pickAccount({required bool to}) async {
     final current = to ? _toAccount : _account;
-    final picked = await showSheet<String>(
+    final picked = await showPanel<String>(
       context,
       title: to ? 'To account' : 'Choose an account',
       builder: (context) {
@@ -255,7 +270,7 @@ class _EntryScreenState extends State<EntryScreen> {
   }
 
   Future<void> _pickTags() async {
-    await showSheet<void>(
+    await showPanel<void>(
       context,
       title: 'Choose tags',
       builder: (_) => _TagSheet(
@@ -272,14 +287,25 @@ class _EntryScreenState extends State<EntryScreen> {
     final transfer = _type == EntryType.transfer;
     final category = store.category(_categories[_type]);
     final value = _sum.value;
-    // A sum that is too long to store is still shown, up to the limit.
+    // A plain number shows each key as it is typed. A sum shows its result, up
+    // to the largest amount there can be.
     final shown = value == null
         ? 'Cannot divide by zero'
+        : !_sum.isSum
+        ? formatTyped(_sum.expression, store.currency)
         : formatMoney(
             amountFrom(value.clamp(-1e12, 1e12).toDouble(), store.currency),
             store.currency,
           );
     final tags = [for (final id in _tags) ?store.tag(id)?.name];
+
+    // A tall phone gets taller fields and keys instead of an empty gap.
+    final screen = MediaQuery.of(context);
+    final room =
+        screen.size.height - screen.viewPadding.vertical - kToolbarHeight;
+    double grow(double from, double to) =>
+        from + (to - from) * ((room - 710) / 240).clamp(0, 1);
+    final fieldHeight = grow(54, 66);
 
     final fields = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -299,6 +325,7 @@ class _EntryScreenState extends State<EntryScreen> {
           children: [
             Expanded(
               child: _Field(
+                height: fieldHeight,
                 label: 'Date',
                 text: sameDay(_when, clock.now())
                     ? 'Today'
@@ -308,6 +335,7 @@ class _EntryScreenState extends State<EntryScreen> {
             ),
             Expanded(
               child: _Field(
+                height: fieldHeight,
                 label: 'Time',
                 text: TimeOfDay.fromDateTime(_when).format(context),
                 onTap: _pickTime,
@@ -315,6 +343,7 @@ class _EntryScreenState extends State<EntryScreen> {
             ),
           ],
         ),
+        const Spacer(),
         Semantics(
           liveRegion: true,
           child: Column(
@@ -329,14 +358,14 @@ class _EntryScreenState extends State<EntryScreen> {
                 ),
               ),
               SizedBox(
-                height: 62,
+                height: grow(62, 84),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerRight,
                   child: Text(
                     shown,
                     style: context.amount.copyWith(
-                      fontSize: value == null ? 28 : 54,
+                      fontSize: value == null ? 28 : grow(54, 74),
                       letterSpacing: -1.4,
                     ),
                   ),
@@ -345,14 +374,17 @@ class _EntryScreenState extends State<EntryScreen> {
             ],
           ),
         ),
+        const Spacer(),
         if (transfer)
           _Field(
+            height: fieldHeight,
             label: 'To account (not counted as spending)',
             text: store.account(_toAccount)?.name ?? 'Choose an account',
             onTap: () => _pickAccount(to: true),
           )
         else
           _Field(
+            height: fieldHeight,
             label: 'Category',
             text: category?.name ?? 'Choose a category',
             leading: category == null ? null : CategoryBadge(category.id),
@@ -363,6 +395,7 @@ class _EntryScreenState extends State<EntryScreen> {
           children: [
             Expanded(
               child: _Field(
+                height: fieldHeight,
                 label: transfer ? 'From account' : 'Account',
                 text: store.account(_account)?.name ?? '',
                 onTap: () => _pickAccount(to: false),
@@ -370,6 +403,7 @@ class _EntryScreenState extends State<EntryScreen> {
             ),
             Expanded(
               child: _Field(
+                height: fieldHeight,
                 label: 'Tags',
                 text: tags.isEmpty ? 'None' : tags.map((t) => '#$t').join(' '),
                 onTap: _pickTags,
@@ -382,7 +416,11 @@ class _EntryScreenState extends State<EntryScreen> {
           maxLength: 200,
           textCapitalization: TextCapitalization.sentences,
           textInputAction: TextInputAction.done,
-          decoration: const InputDecoration(hintText: 'Note', counterText: ''),
+          decoration: InputDecoration(
+            hintText: 'Note',
+            counterText: '',
+            constraints: BoxConstraints(minHeight: fieldHeight),
+          ),
         ),
       ],
     );
@@ -400,7 +438,7 @@ class _EntryScreenState extends State<EntryScreen> {
             IconTap(
               'trash',
               'Delete transaction',
-              _delete,
+              () => once(_delete),
               color: context.colors.expense,
             ),
           const SizedBox(width: 4),
@@ -413,11 +451,24 @@ class _EntryScreenState extends State<EntryScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 9,
             children: [
-              Expanded(child: SingleChildScrollView(child: fields)),
+              Expanded(
+                child: CustomScrollView(
+                  slivers: [
+                    SliverFillRemaining(hasScrollBody: false, child: fields),
+                  ],
+                ),
+              ),
               // The phone's keyboard takes this space while a note is typed.
-              if (!typing) _Keypad(onPress: _press),
+              if (!typing) _Keypad(keyHeight: grow(44, 80), onPress: _press),
               FilledButton(
-                onPressed: _save,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(_saveHeight),
+                  textStyle: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                onPressed: () => once(_save),
                 child: Text(_old == null ? 'Save' : 'Save changes'),
               ),
             ],
@@ -431,12 +482,14 @@ class _EntryScreenState extends State<EntryScreen> {
 /// A box that shows a choice and opens it when tapped.
 class _Field extends StatelessWidget {
   const _Field({
+    required this.height,
     required this.label,
     required this.text,
     required this.onTap,
     this.leading,
   });
 
+  final double height;
   final String label;
   final String text;
   final Widget? leading;
@@ -455,7 +508,7 @@ class _Field extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 54),
+          constraints: BoxConstraints(minHeight: height),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           child: Row(
             spacing: 10,
@@ -494,8 +547,9 @@ class _Field extends StatelessWidget {
 }
 
 class _Keypad extends StatelessWidget {
-  const _Keypad({required this.onPress});
+  const _Keypad({required this.keyHeight, required this.onPress});
 
+  final double keyHeight;
   final ValueChanged<String> onPress;
 
   static const _rows = ['789÷', '456×', '123-', '.0⌫+'];
@@ -511,11 +565,6 @@ class _Keypad extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    // Shorter keys on a small phone leave room for the fields above.
-    final height = (MediaQuery.sizeOf(context).height * 0.066).clamp(
-      44.0,
-      58.0,
-    );
     return Column(
       spacing: 7,
       children: [
@@ -540,7 +589,7 @@ class _Keypad extends StatelessWidget {
                         key: ValueKey('key $key'),
                         onTap: () => onPress(key),
                         child: SizedBox(
-                          height: height,
+                          height: keyHeight,
                           child: Center(
                             child: Text(
                               key == '-' ? '−' : key,
@@ -639,52 +688,56 @@ class _TagSheetState extends State<_TagSheet> {
   @override
   Widget build(BuildContext context) {
     final tags = context.store.tags;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 8,
-      children: [
-        if (tags.isEmpty)
-          Text('You have no tags yet. Type one below.', style: context.muted),
-        Flexible(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              for (final t in tags)
-                _SheetChoice(
-                  label: '#${t.name}',
-                  selected: _selected.contains(t.id),
-                  onTap: () => _change(
-                    _selected.contains(t.id)
-                        ? _selected.where((id) => id != t.id).toList()
-                        : [..._selected, t.id],
+    return LayoutBuilder(
+      builder: (context, box) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          if (tags.isEmpty)
+            Text('You have no tags yet. Type one below.', style: context.muted),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final t in tags)
+                  _SheetChoice(
+                    label: '#${t.name}',
+                    selected: _selected.contains(t.id),
+                    onTap: () => _change(
+                      _selected.contains(t.id)
+                          ? _selected.where((id) => id != t.id).toList()
+                          : [..._selected, t.id],
+                    ),
                   ),
+              ],
+            ),
+          ),
+          Row(
+            spacing: 8,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _name,
+                  maxLength: 30,
+                  decoration: const InputDecoration(
+                    hintText: 'New tag',
+                    counterText: '',
+                  ),
+                  onSubmitted: (_) => unawaited(_add()),
                 ),
+              ),
+              TextButton(onPressed: _add, child: const Text('Add')),
             ],
           ),
-        ),
-        Row(
-          spacing: 8,
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _name,
-                maxLength: 30,
-                decoration: const InputDecoration(
-                  hintText: 'New tag',
-                  counterText: '',
-                ),
-                onSubmitted: (_) => unawaited(_add()),
-              ),
+          // On a phone on its side the keyboard leaves no room for this one.
+          if (box.maxHeight > 180)
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Done'),
             ),
-            TextButton(onPressed: _add, child: const Text('Add')),
-          ],
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Done'),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

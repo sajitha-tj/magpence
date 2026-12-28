@@ -18,9 +18,9 @@ const other = 'expense-other';
 const salary = 'income-salary';
 
 /// A store with an empty database that lives in memory.
-Future<AppStore> newStore() async {
+Future<AppStore> newStore([AppDatabase? database]) async {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-  final db = AppDatabase(NativeDatabase.memory());
+  final db = database ?? AppDatabase(NativeDatabase.memory());
   addTearDown(db.close);
   final store = AppStore(db);
   await store.load();
@@ -39,6 +39,7 @@ Entry record(
   String note = '',
   List<String> tags = const [],
   DateTime? when,
+  String source = 'manual',
 }) => Entry(
   id: id ?? newId(),
   type: type,
@@ -53,6 +54,7 @@ Entry record(
   note: note,
   tagIds: tags,
   when: when ?? testNow,
+  source: source,
 );
 
 /// Tests the whole app at a fixed time, on a phone of a fixed size.
@@ -65,6 +67,8 @@ void appTest(
   Locale locale = const Locale('en', 'LK'),
   String? currency = 'LKR',
 }) {
+  // A tap that misses its target fails the test.
+  WidgetController.hitTestWarningShouldBeFatal = true;
   testWidgets(description, (tester) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -74,21 +78,23 @@ void appTest(
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     await withClock(Clock.fixed(now ?? testNow), () async {
-      final store = await newStore();
+      final db = AppDatabase(NativeDatabase.memory());
+      final store = await newStore(db);
       if (currency != null) await store.setCurrency(currency);
       await tester.pumpWidget(MagpenceApp(store: store));
       await tester.pumpAndSettle();
-      await body(AppDriver(tester, store));
+      await body(AppDriver(tester, store, db));
     });
   });
 }
 
 /// Uses the app the way a person does.
 class AppDriver {
-  AppDriver(this.tester, this.store);
+  AppDriver(this.tester, this.store, this.db);
 
   final WidgetTester tester;
   final AppStore store;
+  final AppDatabase db;
 
   Future<void> settle() => tester.pumpAndSettle();
 
@@ -112,6 +118,25 @@ class AppDriver {
     expect(finder, findsOneWidget);
     await tester.ensureVisible(finder);
     await settle();
+  }
+
+  /// Taps twice in a row, before the first tap's work is done.
+  Future<void> doubleTap(String text) async {
+    await scrollTo(find.text(text));
+    await tester.tap(find.text(text));
+    await tester.tap(find.text(text));
+    await settle();
+  }
+
+  /// Adds an account and returns its ID.
+  Future<String> addAccount(String name, {num opening = 0}) async {
+    await store.saveAccount(
+      name: name,
+      icon: 'bank',
+      openingBalance: (opening * 1000).round(),
+    );
+    await settle();
+    return store.accounts.last.id;
   }
 
   Future<void> button(String tooltip) => tap(find.byTooltip(tooltip));

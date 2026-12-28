@@ -60,6 +60,7 @@ class _ShellState extends State<Shell> {
             : SizedBox.square(
                 dimension: 62,
                 child: FloatingActionButton(
+                  heroTag: null,
                   tooltip: 'Add a transaction',
                   shape: const CircleBorder(),
                   backgroundColor: c.main,

@@ -2,10 +2,10 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/store.dart';
-import 'ui/currency_screen.dart';
 import 'ui/scope.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
+import 'ui/welcome_screen.dart';
 
 class MagpenceApp extends StatelessWidget {
   const MagpenceApp({super.key, required this.store});

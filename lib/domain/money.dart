@@ -36,12 +36,8 @@ int? parseAmount(String text, Currency currency) {
 String formatNumber(int amount, Currency currency) {
   final places = math.pow(10, currency.decimals).toInt();
   final minor = (amount.abs() / (unitScale ~/ places)).round();
-  final whole = (minor ~/ places).toString();
   final fraction = minor % places;
-  final grouped = whole.replaceAllMapped(
-    RegExp(r'(\d)(?=(\d{3})+$)'),
-    (m) => '${m[1]},',
-  );
+  final grouped = _group((minor ~/ places).toString());
   final sign = amount < 0 && minor != 0 ? '−' : '';
   if (fraction == 0) return '$sign$grouped';
   return '$sign$grouped.${fraction.toString().padLeft(currency.decimals, '0')}';
@@ -51,9 +47,25 @@ String formatNumber(int amount, Currency currency) {
 String formatMoney(int amount, Currency currency) {
   final number = formatNumber(amount.abs(), currency);
   final sign = amount < 0 && number != '0' ? '−' : '';
-  final gap = RegExp(r'[A-Za-z.]$').hasMatch(currency.symbol) ? ' ' : '';
-  return '$sign${currency.symbol}$gap$number';
+  return '$sign${_withSymbol(number, currency)}';
 }
+
+/// A number while it is being typed, exactly as far as it has got, so that
+/// `1250.` shows as `Rs 1,250.` and `1250.0` as `Rs 1,250.0`.
+String formatTyped(String digits, Currency currency) {
+  final point = digits.indexOf('.');
+  final whole = point < 0 ? digits : digits.substring(0, point);
+  final rest = point < 0 ? '' : digits.substring(point);
+  return _withSymbol('${_group(whole.isEmpty ? '0' : whole)}$rest', currency);
+}
+
+String _withSymbol(String number, Currency currency) {
+  final gap = RegExp(r'[A-Za-z.]$').hasMatch(currency.symbol) ? ' ' : '';
+  return '${currency.symbol}$gap$number';
+}
+
+String _group(String whole) =>
+    whole.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},');
 
 /// The amount as plain digits for a text field, without grouping.
 String editableNumber(int amount, Currency currency) =>

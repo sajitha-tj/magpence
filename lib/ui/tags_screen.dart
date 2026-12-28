@@ -29,7 +29,7 @@ class _TagsScreenState extends State<TagsScreen> {
     await context.readStore.addTag(name);
   }
 
-  Future<void> _rename(TagRow tag) => showSheet<void>(
+  Future<void> _rename(TagRow tag) => showPanel<void>(
     context,
     title: 'Rename tag',
     builder: (_) => _RenameForm(tag),
@@ -129,7 +129,7 @@ class _RenameForm extends StatefulWidget {
   State<_RenameForm> createState() => _RenameFormState();
 }
 
-class _RenameFormState extends State<_RenameForm> {
+class _RenameFormState extends State<_RenameForm> with OneAtATime<_RenameForm> {
   late final _name = TextEditingController(text: widget.tag.name);
   String? _error;
 
@@ -160,19 +160,22 @@ class _RenameFormState extends State<_RenameForm> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 12,
-    children: [
-      TextField(
-        controller: _name,
-        autofocus: true,
-        maxLength: 30,
-        decoration: InputDecoration(counterText: '', errorText: _error),
-        onSubmitted: (_) => _save(),
-      ),
-      FilledButton(onPressed: _save, child: const Text('Save')),
-    ],
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.only(top: 8),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        TextField(
+          controller: _name,
+          autofocus: true,
+          maxLength: 30,
+          decoration: InputDecoration(counterText: '', errorText: _error),
+          onSubmitted: (_) => once(_save),
+        ),
+        FilledButton(onPressed: () => once(_save), child: const Text('Save')),
+      ],
+    ),
   );
 }

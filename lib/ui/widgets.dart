@@ -27,6 +27,22 @@ extension TextStyles on BuildContext {
   );
 }
 
+/// Runs one tap's work at a time, so that a double tap on Save or Remove does
+/// not do it twice.
+mixin OneAtATime<T extends StatefulWidget> on State<T> {
+  bool _busy = false;
+
+  Future<void> once(Future<void> Function() work) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      await work();
+    } finally {
+      _busy = false;
+    }
+  }
+}
+
 /// A rounded panel with its contents in a column.
 class Panel extends StatelessWidget {
   const Panel({
@@ -193,11 +209,18 @@ class PillChoice extends StatelessWidget {
 
 /// An icon on a soft square of its own colour.
 class IconBadge extends StatelessWidget {
-  const IconBadge(this.icon, this.color, {super.key, this.size = 40});
+  const IconBadge(
+    this.icon,
+    this.color, {
+    super.key,
+    this.size = 40,
+    this.iconSize = 22,
+  });
 
   final String icon;
   final Color color;
   final double size;
+  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
@@ -212,6 +235,7 @@ class IconBadge extends StatelessWidget {
       ),
       child: MagIcon(
         icon,
+        size: iconSize,
         color: Color.lerp(
           color,
           dark ? Colors.white : Colors.black,
@@ -400,37 +424,37 @@ class EmptyNote extends StatelessWidget {
   );
 }
 
-/// Opens a sheet from the bottom that stays clear of the keyboard.
-Future<T?> showSheet<T>(
+/// Opens a panel in the middle of the screen. It stays clear of the keyboard.
+Future<T?> showPanel<T>(
   BuildContext context, {
   required String title,
   required WidgetBuilder builder,
-}) => showModalBottomSheet<T>(
+}) => showDialog<T>(
   context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  builder: (context) => Padding(
-    padding: EdgeInsets.only(
-      left: 16,
-      right: 16,
-      bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
-    ),
-    child: SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(title, style: context.title.copyWith(fontSize: 18)),
-              ),
-              IconTap('close', 'Close', () => Navigator.pop(context)),
-            ],
-          ),
-          Flexible(child: builder(context)),
-        ],
+  builder: (context) => Dialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: context.title.copyWith(fontSize: 18),
+                  ),
+                ),
+                IconTap('close', 'Close', () => Navigator.pop(context)),
+              ],
+            ),
+            Flexible(child: builder(context)),
+          ],
+        ),
       ),
     ),
   ),
@@ -483,4 +507,26 @@ void say(
             : SnackBarAction(label: 'Undo', onPressed: onUndo),
       ),
     );
+}
+
+/// How large something is next to the largest, as a bar.
+class ShareBar extends StatelessWidget {
+  const ShareBar({super.key, required this.fraction, required this.color});
+
+  final double fraction;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(4),
+    child: Container(
+      height: 8,
+      color: context.colors.bar,
+      alignment: Alignment.centerLeft,
+      child: FractionallySizedBox(
+        widthFactor: fraction.clamp(0.02, 1),
+        child: Container(color: color),
+      ),
+    ),
+  );
 }

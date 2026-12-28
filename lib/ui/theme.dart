@@ -13,6 +13,8 @@ class Palette extends ThemeExtension<Palette> {
     required this.hero,
     required this.heroInk,
     required this.heroMute,
+    required this.lit,
+    required this.gold,
     required this.main,
     required this.onMain,
     required this.link,
@@ -21,8 +23,6 @@ class Palette extends ThemeExtension<Palette> {
     required this.expense,
     required this.incomeBar,
     required this.expenseBar,
-    required this.logoBg,
-    required this.logoWing,
   });
 
   /// The screen behind the cards, the cards, and the text on both.
@@ -31,13 +31,14 @@ class Palette extends ThemeExtension<Palette> {
   /// The one strong card at the top of Home.
   final Color hero, heroInk, heroMute;
 
+  /// The bars on that card, and the bar for today.
+  final Color lit, gold;
+
   /// Buttons, links and selected rows.
   final Color main, onMain, link, tint;
 
   /// Income and expenses, as text and as bars.
   final Color income, expense, incomeBar, expenseBar;
-
-  final Color logoBg, logoWing;
 
   Palette _with({
     Color? bg,
@@ -47,12 +48,12 @@ class Palette extends ThemeExtension<Palette> {
     Color? hero,
     Color? heroInk,
     Color? heroMute,
+    Color? lit,
+    Color? gold,
     Color? main,
     Color? onMain,
     Color? link,
     Color? tint,
-    Color? logoBg,
-    Color? logoWing,
   }) => Palette(
     bg: bg ?? this.bg,
     card: card ?? this.card,
@@ -63,6 +64,8 @@ class Palette extends ThemeExtension<Palette> {
     hero: hero ?? this.hero,
     heroInk: heroInk ?? this.heroInk,
     heroMute: heroMute ?? this.heroMute,
+    lit: lit ?? this.lit,
+    gold: gold ?? this.gold,
     main: main ?? this.main,
     onMain: onMain ?? this.onMain,
     link: link ?? this.link,
@@ -71,8 +74,6 @@ class Palette extends ThemeExtension<Palette> {
     expense: expense,
     incomeBar: incomeBar,
     expenseBar: expenseBar,
-    logoBg: logoBg ?? this.logoBg,
-    logoWing: logoWing ?? this.logoWing,
   );
 
   @override
@@ -93,16 +94,16 @@ const _light = Palette(
   hero: Color(0xFF14171C),
   heroInk: Color(0xFFFFFFFF),
   heroMute: Color(0xFFB4BBC6),
+  lit: Color(0xFF6AABF1),
+  gold: Color(0xFFFFC21F),
   main: Color(0xFF6AABF1),
   onMain: Color(0xFF071A33),
   link: Color(0xFF1264D1),
   tint: Color(0xFFDCEBFF),
   income: Color(0xFF008038),
-  expense: Color(0xFFD3222E),
+  expense: Color(0xFFC8102E),
   incomeBar: Color(0xFF1FC46B),
-  expenseBar: Color(0xFFF04848),
-  logoBg: Color(0xFFDCEBFF),
-  logoWing: Color(0xFF6AABF1),
+  expenseBar: Color(0xFFDC1F33),
 );
 
 const _dark = Palette(
@@ -115,16 +116,16 @@ const _dark = Palette(
   hero: Color(0xFF1259B8),
   heroInk: Color(0xFFFFFFFF),
   heroMute: Color(0xFFD5E6FF),
+  lit: Color(0xFFA9D2FF),
+  gold: Color(0xFFFFC21F),
   main: Color(0xFF6AABF1),
   onMain: Color(0xFF0D0F12),
   link: Color(0xFF6AABF1),
   tint: Color(0xFF1A3354),
   income: Color(0xFF5BD391),
-  expense: Color(0xFFFF8F85),
+  expense: Color(0xFFFF4D57),
   incomeBar: Color(0xFF4CC985),
-  expenseBar: Color(0xFFEA625C),
-  logoBg: Color(0xFFDCEBFF),
-  logoWing: Color(0xFF6AABF1),
+  expenseBar: Color(0xFFE32636),
 );
 
 /// The themes, by the name they are saved under: a light and a dark palette.
@@ -133,8 +134,7 @@ final Map<String, (Palette, Palette)> palettes = {
   'cobalt': _pair(
     hero: const Color(0xFF1F4FFF),
     heroMute: const Color(0xFFDBE4FF),
-    logoBg: const Color(0xFFC9D6FF),
-    logoWing: const Color(0xFF1F4FFF),
+    lit: const Color(0xFFFFFFFF),
     light: _light._with(
       bg: const Color(0xFFF2F4F8),
       main: const Color(0xFF1F4FFF),
@@ -151,8 +151,8 @@ final Map<String, (Palette, Palette)> palettes = {
   'plum': _pair(
     hero: const Color(0xFF74145F),
     heroMute: const Color(0xFFF3C4EA),
-    logoBg: const Color(0xFFF6CFE8),
-    logoWing: const Color(0xFFA83593),
+    lit: const Color(0xFFFF8CC6),
+    gold: const Color(0xFFFFB238),
     light: _light._with(
       bg: const Color(0xFFF8F3F7),
       main: const Color(0xFFA81F94),
@@ -175,8 +175,8 @@ final Map<String, (Palette, Palette)> palettes = {
     hero: const Color(0xFFFFC72E),
     heroInk: const Color(0xFF1D1A12),
     heroMute: const Color(0xFF4F430F),
-    logoBg: const Color(0xFFFFC72E),
-    logoWing: const Color(0xFF7D7460),
+    lit: const Color(0xFF1D1A12),
+    gold: const Color(0xFFFFFFFF),
     light: _light._with(
       bg: const Color(0xFFF4F4F2),
       main: const Color(0xFF1D1A12),
@@ -198,8 +198,7 @@ final Map<String, (Palette, Palette)> palettes = {
   'midnight': _pair(
     hero: const Color(0xFF4A2BE0),
     heroMute: const Color(0xFFE0DBFF),
-    logoBg: const Color(0xFFCFC7FF),
-    logoWing: const Color(0xFF5A3DF0),
+    lit: const Color(0xFFC3B8FF),
     light: _light._with(
       bg: const Color(0xFFF4F3FA),
       main: const Color(0xFF5A3DF0),
@@ -223,8 +222,8 @@ final Map<String, (Palette, Palette)> palettes = {
 (Palette, Palette) _pair({
   required Color hero,
   required Color heroMute,
-  required Color logoBg,
-  required Color logoWing,
+  required Color lit,
+  Color? gold,
   required Palette light,
   required Palette dark,
   Color heroInk = const Color(0xFFFFFFFF),
@@ -233,8 +232,8 @@ final Map<String, (Palette, Palette)> palettes = {
     hero: hero,
     heroInk: heroInk,
     heroMute: heroMute,
-    logoBg: logoBg,
-    logoWing: logoWing,
+    lit: lit,
+    gold: gold,
   );
   return (finish(light), finish(dark));
 }
@@ -310,16 +309,10 @@ ThemeData buildTheme(Palette p, Brightness brightness) {
         textStyle: buttonText,
       ),
     ),
-    bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: p.card,
-      surfaceTintColor: Colors.transparent,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-    ),
     dialogTheme: DialogThemeData(
       backgroundColor: p.card,
       surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
     ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: p.ink,

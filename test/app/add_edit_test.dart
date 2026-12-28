@@ -217,4 +217,253 @@ void main() {
     await app.keys('12.5');
     app.sees('¥125');
   });
+
+  group('an amount with more decimals than the currency shows', () {
+    // Saved in rupees, then opened after changing the currency to yen.
+    Future<void> edit(AppDriver app, String shown) async {
+      await app.store.setCurrency('JPY');
+      await app.tab('Transactions');
+      await app.tap('Tea');
+      app.sees(shown);
+      await app.type('Note', 'Green tea');
+      await app.tap('Save changes');
+      expect(app.store.entries.single.note, 'Green tea');
+    }
+
+    appTest('stays when only the note is edited', (app) async {
+      await app.save([record(12.5, note: 'Tea')]);
+      await edit(app, '¥13');
+      expect(app.store.entries.single.amount, 12500);
+    });
+
+    appTest('stays even when it shows as zero', (app) async {
+      await app.save([record(0.4, note: 'Tea')]);
+      await edit(app, '¥0');
+      expect(app.store.entries.single.amount, 400);
+    });
+
+    appTest('follows the currency once it is typed again', (app) async {
+      await app.save([record(12.5, note: 'Tea')]);
+      await app.store.setCurrency('JPY');
+      await app.tab('Transactions');
+      await app.tap('Tea');
+      await app.keys('⌫4');
+      await app.tap('Save changes');
+      expect(app.store.entries.single.amount, 14000);
+    });
+  });
+
+  appTest('editing a transfer keeps both of its accounts', (app) async {
+    // Three accounts, so that the right one cannot be picked by luck.
+    await app.addAccount('Bank');
+    final card = await app.addAccount('Card');
+    await app.save([
+      record(50, type: EntryType.transfer, to: card, note: 'Move'),
+    ]);
+    await app.tab('Transactions');
+    await app.tap('Move');
+    app.sees('Card');
+    await app.type('Note', 'Pay off');
+    await app.tap('Save changes');
+    final e = app.store.entries.single;
+    expect(e.note, 'Pay off');
+    expect(e.type, EntryType.transfer);
+    expect((e.accountId, e.toAccountId), (cash, card));
+  });
+
+  appTest('a transfer turned into an expense lets go of the second account', (
+    app,
+  ) async {
+    final bank = await app.addAccount('Bank');
+    await app.save([
+      record(50, type: EntryType.transfer, to: bank, note: 'Move'),
+    ]);
+    await app.tab('Transactions');
+    await app.tap('Move');
+    await app.tap('Expense');
+    await app.tap('Save changes');
+    final e = app.store.entries.single;
+    expect(e.type, EntryType.expense);
+    expect(e.toAccountId, isNull);
+    expect(e.categoryId, food);
+  });
+
+  appTest('editing keeps where the record came from', (app) async {
+    await app.save([record(10, note: 'Tea', source: 'sms')]);
+    await app.tab('Transactions');
+    await app.tap('Tea');
+    await app.keys('5');
+    await app.tap('Save changes');
+    expect(app.store.entries.single.amount, 105000);
+    expect(app.store.entries.single.source, 'sms');
+  });
+
+  appTest('a double tap on Save adds one record', (app) async {
+    await app.add();
+    await app.keys('10');
+    await app.doubleTap('Save');
+    expect(app.store.entries, hasLength(1));
+    app.sees('This month');
+  });
+
+  appTest('a double tap on delete goes back one screen only', (app) async {
+    await app.save([record(10, note: 'Tea')]);
+    await app.tab('Transactions');
+    await app.tap('Tea');
+    final delete = find.byTooltip('Delete transaction');
+    await app.tester.tap(delete);
+    await app.tester.tap(delete);
+    await app.settle();
+    app.sees('December 2026');
+    expect(app.store.trash, hasLength(1));
+  });
+
+  appTest('says when saving fails, and can try again', (app) async {
+    await app.db.customStatement(
+      'CREATE TRIGGER broken BEFORE INSERT ON entries '
+      "BEGIN SELECT RAISE(ABORT, 'broken'); END",
+    );
+    await app.add();
+    await app.keys('10');
+    await app.tap('Save');
+    app.sees('It could not be saved. Please try again.');
+    app.sees('Add transaction');
+    app.sees('Rs 10');
+    expect(app.store.entries, isEmpty);
+
+    await app.db.customStatement('DROP TRIGGER broken');
+    // The message must not be in the way of the button.
+    await app.tap('Save');
+    expect(app.store.entries.single.amount, 10000);
+  });
+
+  appTest('takes a tag off a record', (app) async {
+    final trip = await app.store.addTag('trip');
+    final work = await app.store.addTag('work');
+    await app.save([
+      record(10, note: 'Tea', tags: [trip, work]),
+    ]);
+    await app.tab('Transactions');
+    await app.tap('Tea');
+    await app.tap('Tags');
+    await app.tap(find.widgetWithText(ListTile, '#trip'));
+    await app.tap('Done');
+    app.sees('#work');
+    await app.tap('Save changes');
+    expect(app.store.entries.single.tagIds, [work]);
+  });
+
+  appTest('commas and # are left out of a new tag', (app) async {
+    await app.add();
+    await app.tap('Tags');
+    await app.type('New tag', ' #road, trip ');
+    await app.tap('Add');
+    expect(app.store.tags.single.name, 'road trip');
+  });
+
+  group('archived ones', () {
+    appTest('are not offered for a new record', (app) async {
+      final bank = await app.addAccount('Bank');
+      await app.addAccount('Card');
+      await app.store.setAccountArchived(bank, true);
+      await app.store.setCategoryArchived(food, true);
+      await app.settle();
+
+      await app.add();
+      app.doesNotSee('Food');
+      await app.tap('Category');
+      app.sees('Transport');
+      app.doesNotSee('Food');
+      await app.tap(find.byTooltip('Close').last);
+      await app.tap('Account');
+      app.sees('Card');
+      app.doesNotSee('Bank');
+      await app.tap(find.byTooltip('Close').last);
+      await app.tap('Transfer');
+      app.sees('Card');
+      await app.tap('To account (not counted as spending)');
+      app.doesNotSee('Bank');
+    });
+
+    appTest('stay on the old records that have them', (app) async {
+      final bank = await app.addAccount('Bank');
+      await app.save([record(10, note: 'Tea', account: bank)]);
+      await app.store.setAccountArchived(bank, true);
+      await app.store.setCategoryArchived(food, true);
+      await app.tab('Transactions');
+      await app.tap('Tea');
+      app.sees('Food');
+      app.sees('Bank');
+      await app.tap('Category');
+      expect(find.widgetWithText(ListTile, 'Food'), findsOneWidget);
+      await app.tap(find.byTooltip('Close').last);
+      await app.tap('Save changes');
+      expect(app.store.entries.single.categoryId, food);
+      expect(app.store.entries.single.accountId, bank);
+    });
+  });
+
+  appTest('shows the decimal point and zeros as they are typed', (app) async {
+    await app.add();
+    for (final (key, shown) in [
+      ('1', 'Rs 1'),
+      ('2', 'Rs 12'),
+      ('.', 'Rs 12.'),
+      ('0', 'Rs 12.0'),
+      ('5', 'Rs 12.05'),
+      ('⌫', 'Rs 12.0'),
+      ('⌫', 'Rs 12.'),
+      ('⌫', 'Rs 12'),
+    ]) {
+      await app.keys(key);
+      app.sees(shown);
+    }
+    await app.keys('⌫⌫.0');
+    app.sees('Rs 0.0');
+    await app.keys('7');
+    await app.tap('Save');
+    expect(app.store.entries.single.amount, 70);
+  });
+
+  for (final (name, size) in [
+    ('a normal phone', const Size(390, 844)),
+    ('a tall phone', const Size(491, 1102)),
+  ]) {
+    appTest('fills $name without a gap above the keypad', size: size, (
+      app,
+    ) async {
+      await app.add();
+      final note = app.tester.getRect(app.field('Note'));
+      final keypad = app.tester.getRect(find.byKey(const ValueKey('key 7')));
+      expect(keypad.top - note.bottom, inInclusiveRange(4, 24));
+      final button = find.widgetWithText(FilledButton, 'Save');
+      expect(app.tester.getSize(button).height, 60);
+      expect(
+        size.height - app.tester.getRect(button).bottom,
+        lessThanOrEqualTo(16),
+      );
+    });
+  }
+
+  appTest('choices open in the middle of the screen', (app) async {
+    await app.add();
+    for (final (field, title) in [
+      ('Category', 'Choose a category'),
+      ('Account', 'Choose an account'),
+      ('Tags', 'Choose tags'),
+    ]) {
+      await app.tap(field);
+      app.sees(title);
+      final panel = app.tester.getRect(
+        find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      expect(panel.center.dy, closeTo(844 / 2, 30), reason: field);
+      await app.tap(find.byTooltip('Close').last);
+    }
+  });
 }

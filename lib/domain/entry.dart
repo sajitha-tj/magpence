@@ -84,3 +84,16 @@ List<MapEntry<String, int>> totalsByCategory(
   }
   return sums.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
 }
+
+/// What was spent on each day of the month that [month] is in, first day first.
+List<int> spendingByDay(Iterable<Entry> entries, DateTime month) {
+  final days = List.filled(DateTime(month.year, month.month + 1, 0).day, 0);
+  for (final e in entries) {
+    if (e.type == EntryType.expense &&
+        e.when.year == month.year &&
+        e.when.month == month.month) {
+      days[e.when.day - 1] += e.amount;
+    }
+  }
+  return days;
+}

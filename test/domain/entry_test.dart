@@ -80,4 +80,19 @@ void main() {
       expect(changed.sheetCount, 2);
     });
   });
+
+  test('adds up the spending of each day of a month', () {
+    final days = spendingByDay([
+      record(10, when: DateTime(2026, 2, 1)),
+      record(5, when: DateTime(2026, 2, 28, 23, 59)),
+      record(7, when: DateTime(2026, 2, 28)),
+      record(99, when: DateTime(2026, 2, 3), type: EntryType.income),
+      record(99, when: DateTime(2026, 3, 1)),
+      record(99, when: DateTime(2025, 2, 1)),
+    ], DateTime(2026, 2, 14));
+    expect(days, hasLength(28));
+    expect(days.first, 10000);
+    expect(days.last, 12000);
+    expect(days.reduce((a, b) => a + b), 22000);
+  });
 }

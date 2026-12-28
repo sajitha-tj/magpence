@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:clock/clock.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/data/database.dart';
 import 'package:magpence/data/store.dart';
@@ -67,5 +68,32 @@ void main() {
           'An updated phone and a new phone have different tables. Raise '
           'schemaVersion in lib/data/database.dart and add a migration.',
     );
+  });
+
+  // An app that looked for another file would open empty after an update.
+  test('an updated app opens the file the records are in', () async {
+    final messenger =
+        TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    final folder = Directory.systemTemp.createTempSync('magpence_test');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    const channel = MethodChannel('plugins.flutter.io/path_provider');
+    messenger.setMockMethodCallHandler(channel, (_) async => folder.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final earlier = AppDatabase(
+      NativeDatabase(
+        File('${folder.path}/magpence.sqlite'),
+        setup: (raw) => raw.execute(version1),
+      ),
+    );
+    await earlier.customSelect('SELECT 1').get();
+    await earlier.close();
+
+    final db = AppDatabase();
+    final store = AppStore(db);
+    await withClock(Clock.fixed(testNow), store.load);
+    final notes = [for (final e in store.entries) e.note];
+    await db.close();
+    expect(notes, contains('Lunch'));
   });
 }

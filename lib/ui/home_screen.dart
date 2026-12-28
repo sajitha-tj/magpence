@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,7 +22,6 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final store = context.store;
-    final c = context.colors;
     final now = clock.now();
     final month = Period.monthOf(now);
     final thisMonth = store.entries
@@ -33,7 +34,7 @@ class HomeScreen extends StatelessWidget {
         Row(
           spacing: 10,
           children: [
-            MagpieLogo(background: c.logoBg, wing: c.logoWing),
+            const MagpieLogo(),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -57,6 +58,8 @@ class HomeScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
         ],
+        _SpendingCard(thisMonth, now),
+        const SizedBox(height: 12),
         _MonthCard(Totals.of(thisMonth)),
         const SizedBox(height: 12),
         _TotalsCard(
@@ -75,7 +78,10 @@ class HomeScreen extends StatelessWidget {
 
   List<Widget> _categories(BuildContext context, List<Entry> thisMonth) {
     final store = context.store;
-    final sums = totalsByCategory(thisMonth, EntryType.expense);
+    final sums = totalsByCategory(
+      thisMonth,
+      EntryType.expense,
+    ).take(5).toList();
     if (sums.isEmpty) return const [];
     return [
       const SizedBox(height: 12),
@@ -107,7 +113,7 @@ class HomeScreen extends StatelessWidget {
                               style: context.amount,
                             ),
                           ),
-                          _Bar(
+                          ShareBar(
                             fraction: amount / sums.first.value,
                             color: Color(store.category(id)?.color ?? 0),
                           ),
@@ -158,44 +164,39 @@ Widget _between(Widget start, Widget end) => Row(
 
 String _netWord(int net) => net < 0 ? 'lost' : 'saved';
 
-/// The card that stands out: this month's result, income and expenses.
-class _MonthCard extends StatelessWidget {
-  const _MonthCard(this.totals);
+/// The card that stands out: what was spent this month, with a bar for each
+/// day.
+class _SpendingCard extends StatelessWidget {
+  const _SpendingCard(this.thisMonth, this.now);
 
-  final Totals totals;
+  final List<Entry> thisMonth;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final currency = context.store.currency;
-    final any = totals.income + totals.expense > 0;
-    Widget side(String label, int amount) => Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(fontSize: 13, color: c.heroMute)),
-          FitAmount(
-            Text(
-              formatMoney(amount, currency),
-              style: context.amount.copyWith(fontSize: 18, color: c.heroInk),
-            ),
-          ),
-        ],
-      ),
-    );
+    final month = monthNames[now.month - 1];
+    final days = spendingByDay(thisMonth, now);
+    final highest = days.reduce(max);
+    final today = days[now.day - 1];
+    final small = TextStyle(fontSize: 13, color: c.heroMute);
     return Panel(
       color: c.hero,
       padding: const EdgeInsets.all(20),
       gap: 14,
       children: [
-        Text('This month', style: context.title.copyWith(color: c.heroInk)),
+        Text(
+          '$month spending',
+          style: context.title.copyWith(color: c.heroInk),
+        ),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
-                formatMoney(totals.net.abs(), currency),
+                formatMoney(days.fold(0, (a, b) => a + b), currency),
                 style: TextStyle(
                   fontSize: 42,
                   height: 1.1,
@@ -206,14 +207,97 @@ class _MonthCard extends StatelessWidget {
               ),
             ),
             Text(
-              totals.net < 0
-                  ? 'spent more than you earned'
-                  : _netWord(totals.net),
+              today == 0
+                  ? 'Nothing spent today'
+                  : '${formatMoney(today, currency)} of it today',
               style: TextStyle(fontSize: 15, color: c.heroMute),
             ),
           ],
         ),
-        if (any)
+        Semantics(
+          container: true,
+          label: highest == 0
+              ? 'No spending in $month'
+              : 'Spending on each day. The highest is '
+                    '${formatMoney(highest, currency)} on '
+                    '${days.indexOf(highest) + 1} $month.',
+          child: SizedBox(
+            height: 40,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              spacing: 3,
+              children: [
+                for (final (i, amount) in days.indexed)
+                  Expanded(
+                    child: Container(
+                      height: amount == 0 ? 5 : 8 + 32 * amount / highest,
+                      decoration: BoxDecoration(
+                        color: i == now.day - 1
+                            ? c.gold
+                            : amount == 0
+                            ? c.heroInk.withValues(alpha: 0.24)
+                            : c.lit,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('1 ${month.substring(0, 3)}', style: small),
+            Text('${days.length} ${month.substring(0, 3)}', style: small),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// This month's result, income and expenses.
+class _MonthCard extends StatelessWidget {
+  const _MonthCard(this.totals);
+
+  final Totals totals;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final currency = context.store.currency;
+    Widget side(String label, int amount, Color color) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: context.muted),
+          FitAmount(
+            Text(
+              formatMoney(amount, currency),
+              style: context.amount.copyWith(fontSize: 20, color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Panel(
+      children: [
+        _between(
+          Text('This month', style: context.title),
+          Text(
+            '${formatMoney(totals.net.abs(), currency)} '
+            '${_netWord(totals.net)}',
+            style: context.amount,
+          ),
+        ),
+        Row(
+          children: [
+            side('Income', totals.income, c.income),
+            side('Expenses', totals.expense, c.expense),
+          ],
+        ),
+        if (totals.income + totals.expense > 0)
           ExcludeSemantics(
             child: Row(
               spacing: 2,
@@ -237,12 +321,6 @@ class _MonthCard extends StatelessWidget {
               ],
             ),
           ),
-        Row(
-          children: [
-            side('Income', totals.income),
-            side('Expenses', totals.expense),
-          ],
-        ),
       ],
     );
   }
@@ -325,26 +403,5 @@ class BalanceText extends StatelessWidget {
     formatMoney(balance, context.store.currency),
     style: (style ?? context.amount.copyWith(fontWeight: FontWeight.w500))
         .copyWith(color: balance < 0 ? context.colors.expense : null),
-  );
-}
-
-class _Bar extends StatelessWidget {
-  const _Bar({required this.fraction, required this.color});
-
-  final double fraction;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(4),
-    child: Container(
-      height: 8,
-      color: context.colors.bar,
-      alignment: Alignment.centerLeft,
-      child: FractionallySizedBox(
-        widthFactor: fraction.clamp(0.02, 1),
-        child: Container(color: color),
-      ),
-    ),
   );
 }

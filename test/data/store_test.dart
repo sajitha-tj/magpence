@@ -103,6 +103,20 @@ void main() {
       expect(store.balanceOf(cash), -10000);
     });
 
+    test('lists the last deleted record first', () async {
+      // Neither the IDs nor the dates of the records are in this order.
+      for (final (i, id) in ['b', 'c', 'a'].indexed) {
+        await store.saveEntry(
+          record(1, id: id, when: DateTime(2026, 5, id.codeUnitAt(0) - 90)),
+        );
+        await withClock(
+          Clock.fixed(testNow.add(Duration(minutes: i))),
+          () => store.moveToTrash(id),
+        );
+      }
+      expect([for (final e in store.trash) e.id], ['a', 'c', 'b']);
+    });
+
     test('can delete one record for good', () async {
       await store.saveEntry(record(1, id: 'a'));
       await store.saveEntry(record(1, id: 'b'));
@@ -279,21 +293,27 @@ void main() {
     );
   });
 
-  test('every change is dated, so a later sync can find it', () async {
+  test('adding, editing, archiving and removing all date the rows they '
+      'change, so a later sync can find them', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final store = AppStore(db);
     var day = 0;
     // Makes one change a day after the last, and expects that date on the row.
+    // Without an ID, that is the row added last.
     Future<void> dated(
       String table,
-      String id,
+      String? id,
       Future<void> Function() change,
     ) async {
       final now = testNow.add(Duration(days: ++day));
       await withClock(Clock.fixed(now), change);
       final row = await db
-          .customSelect("SELECT updated_at FROM $table WHERE id = '$id'")
+          .customSelect(
+            'SELECT updated_at FROM $table '
+            '${id == null ? '' : "WHERE id = '$id' "}'
+            'ORDER BY rowid DESC LIMIT 1',
+          )
           .getSingle();
       expect(
         row.read<DateTime>('updated_at'),
@@ -303,23 +323,55 @@ void main() {
     }
 
     await withClock(Clock.fixed(testNow), store.load);
-    final tag = await store.addTag('trip');
+    await dated('tags', null, () => store.addTag('trip'));
+    final tag = store.tags.single.id;
     await dated('tags', tag, () => store.renameTag(tag, 'holiday'));
     final e = record(1, id: 'a', tags: [tag]);
     await dated('entries', 'a', () => store.saveEntry(e));
     await dated('entries', 'a', () => store.moveToTrash('a'));
     await dated('entries', 'a', () => store.restore('a'));
     await dated('entries', 'a', () => store.removeTag(tag));
+    final gym = await store.addTag('gym');
+    await store.saveEntry(record(1, id: 'trashed', tags: [gym]));
+    await store.moveToTrash('trashed');
+    await dated('entries', 'trashed', () => store.removeTag(gym));
+    expect(store.trash.single.tagIds, isEmpty);
     await dated(
       'entries',
       'a',
       () => store.removeCategory(food, moveTo: transport),
+    );
+    await dated(
+      'categories',
+      null,
+      () => store.saveCategory(
+        type: EntryType.income,
+        name: 'Rent',
+        icon: 'house',
+        color: 0xFF112233,
+      ),
+    );
+    await dated(
+      'categories',
+      transport,
+      () => store.saveCategory(
+        id: transport,
+        type: EntryType.expense,
+        name: 'Travel',
+        icon: 'bus',
+        color: 0xFF112233,
+      ),
     );
     await dated('categories', other, () => store.reorderCategories([other]));
     await dated(
       'categories',
       other,
       () => store.setCategoryArchived(other, true),
+    );
+    await dated(
+      'accounts',
+      null,
+      () => store.saveAccount(name: 'Bank', icon: 'bank', openingBalance: 0),
     );
     await dated(
       'accounts',

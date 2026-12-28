@@ -23,7 +23,7 @@ class CategoriesScreen extends StatefulWidget {
 class _CategoriesScreenState extends State<CategoriesScreen> {
   EntryType _type = EntryType.expense;
 
-  Future<void> _edit(CategoryRow? category) => showSheet<void>(
+  Future<void> _edit(CategoryRow? category) => showPanel<void>(
     context,
     title: category == null ? 'New category' : 'Edit category',
     builder: (_) => _CategoryForm(category, _type),
@@ -133,7 +133,8 @@ class _CategoryForm extends StatefulWidget {
   State<_CategoryForm> createState() => _CategoryFormState();
 }
 
-class _CategoryFormState extends State<_CategoryForm> {
+class _CategoryFormState extends State<_CategoryForm>
+    with OneAtATime<_CategoryForm> {
   late final _name = TextEditingController(text: widget.category?.name);
   late String _icon = widget.category?.icon ?? 'tag';
   late int _color = widget.category?.color ?? _swatches.last;
@@ -287,15 +288,15 @@ class _CategoryFormState extends State<_CategoryForm> {
             color: Color(_color),
             onPick: (icon) => setState(() => _icon = icon),
           ),
-          FilledButton(onPressed: _save, child: const Text('Save')),
+          FilledButton(onPressed: () => once(_save), child: const Text('Save')),
           if (category != null && category.archived)
             TextButton(
-              onPressed: _restore,
+              onPressed: () => once(_restore),
               child: const Text('Use this category again'),
             )
           else if (category != null && !last)
             TextButton(
-              onPressed: _remove,
+              onPressed: () => once(_remove),
               style: TextButton.styleFrom(
                 foregroundColor: context.colors.expense,
               ),

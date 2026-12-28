@@ -38,7 +38,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
   }
 
   Future<void> _openFilters() async {
-    final picked = await showSheet<EntryFilter>(
+    final picked = await showPanel<EntryFilter>(
       context,
       title: 'Filter',
       builder: (_) => _FilterSheet(widget.filter),

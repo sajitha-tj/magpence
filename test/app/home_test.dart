@@ -18,8 +18,7 @@ void main() {
       record(2000, when: DateTime(2025, 6, 1)),
     ]);
     app.doesNotSee('Nothing recorded yet');
-    await app.seesIn('This month', 'Rs 700');
-    await app.seesIn('This month', 'saved');
+    await app.seesIn('This month', 'Rs 700 saved');
     await app.seesIn('This month', 'Rs 1,000');
     await app.seesIn('This month', 'Rs 300');
     await app.seesIn('2026', 'Rs 660 saved');
@@ -32,7 +31,7 @@ void main() {
 
   appTest('says when more went out than came in', (app) async {
     await app.save([record(300)]);
-    await app.seesIn('This month', 'spent more than you earned');
+    await app.seesIn('This month', 'Rs 300 lost');
   });
 
   appTest('shows each balance, and a total without archived accounts', (
@@ -81,5 +80,70 @@ void main() {
     await app.tap('Day 6');
     app.sees('Edit transaction');
     app.sees('Rs 6');
+  });
+
+  for (final (what, open) in <(String, Future<void> Function(AppDriver))>[
+    ('the search button', (app) => app.button('Search transactions')),
+    ('"See all"', (app) => app.tap('See all')),
+  ]) {
+    appTest('$what opens this month without filters', (app) async {
+      await app.save([
+        record(1, note: 'Tea'),
+        record(2, note: 'Taxi', category: transport),
+        record(3, note: 'Old', when: DateTime(2026, 11, 2)),
+      ]);
+      // Leaves a filter and another month behind first.
+      await app.tab('Transactions');
+      await app.type('Search notes and tags', 'taxi');
+      await app.button('Earlier');
+      await app.tab('Home');
+
+      await open(app);
+      app.sees('December 2026');
+      app.sees('Tea');
+      app.sees('Taxi');
+      app.doesNotSee('Old');
+    });
+  }
+
+  appTest('shows the tags of a record', (app) async {
+    final tag = await app.store.addTag('trip');
+    await app.save([
+      record(1, note: 'Tea', tags: [tag]),
+    ]);
+    await app.seesIn('Recent transactions', 'Food, Cash, #trip');
+  });
+
+  appTest('shows the spending of this month, day by day', (app) async {
+    app.sees('December spending');
+    app.sees('Nothing spent today');
+    await app.save([
+      record(300),
+      record(50, when: DateTime(2026, 12, 28, 8)),
+      record(900, when: DateTime(2026, 12, 3)),
+      record(5000, when: DateTime(2026, 11, 28)),
+      record(7000, type: EntryType.income),
+    ]);
+    await app.seesIn('December spending', 'Rs 1,250');
+    await app.seesIn('December spending', 'Rs 350 of it today');
+    await app.seesIn('December spending', '31 Dec');
+    expect(
+      find.bySemanticsLabel(
+        'Spending on each day. The highest is Rs 900 on 3 December.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  appTest('shows the five largest categories', (app) async {
+    final ids = [
+      for (final c in app.store.activeCategories(EntryType.expense)) c.id,
+    ];
+    await app.save([
+      for (var i = 0; i < 6; i++) record(100 + i, category: ids[i]),
+    ]);
+    await app.seesIn('Categories this month', 'Rs 105');
+    await app.seesIn('Categories this month', 'Rs 101');
+    app.doesNotSee('Rs 100');
   });
 }
