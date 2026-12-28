@@ -96,9 +96,12 @@ class _TagsScreenState extends State<TagsScreen> {
                           child: Row(
                             children: [
                               Expanded(child: Text('#${t.name}')),
-                              Text(
-                                uses == 1 ? '1 record' : '$uses records',
-                                style: context.muted,
+                              Flexible(
+                                child: Text(
+                                  uses == 1 ? '1 record' : '$uses records',
+                                  textAlign: TextAlign.end,
+                                  style: context.muted,
+                                ),
                               ),
                               IconTap(
                                 'trash',

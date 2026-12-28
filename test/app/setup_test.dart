@@ -8,65 +8,148 @@ import '../support/app.dart';
 /// Accounts, categories, tags, the currency, the themes and the trash.
 void main() {
   group('first opening', () {
-    appTest('offers the currency of the phone region', currency: null, (
+    const first = 'Keep an eye on\nyour money.';
+    const titles = [
+      first,
+      'See where\nit goes.',
+      'It stays on\nyour phone.',
+      'Ready when\nyou are.',
+    ];
+    const start = 'Start using Magpence';
+    const question = 'Which currency do you use?';
+
+    appTest('shows the pages, and then asks for the currency', currency: null, (
       app,
     ) async {
-      app.sees('Welcome to Magpence');
-      await app.tap('Skip');
-      app.sees('Which currency do you use?');
+      for (final title in titles.take(3)) {
+        app.sees(title);
+        app.sees('Skip');
+        app.doesNotSee(start);
+        await app.button('Next page');
+      }
+      app.sees(titles.last);
+      app.doesNotSee('Skip');
+      expect(find.byTooltip('Next page'), findsNothing);
+      await app.tap(start);
+      app.sees(question);
+      app.sees("LKR, from your phone's region");
       expect(app.store.isSetUp, isFalse);
-      await app.tap('Continue with Sri Lankan rupee');
+      await app.tap('Confirm Sri Lankan rupee');
       expect(app.store.currency.code, 'LKR');
+      app.doesNotSee(question);
       await app.seesIn('This month', 'Rs 0');
-      app.doesNotSee('Welcome to Magpence');
     });
 
-    appTest('shows what the app does, page by page', currency: null, (
+    appTest(
+      'Skip goes to the last page, not past the question',
+      currency: null,
+      (app) async {
+        await app.tap('Skip');
+        app.sees(titles.last);
+        app.doesNotSee(question);
+        app.sees(start);
+      },
+    );
+
+    appTest('swiping goes both ways, and stops before the question', (
       app,
     ) async {
-      const titles = [
-        'Welcome to Magpence',
-        'Add a record in seconds',
-        'Know where it goes',
-        'All your accounts together',
-        'It stays on your phone',
-      ];
+      Future<void> swipe(double by) async {
+        await app.tester.drag(find.byType(PageView), Offset(by, 0));
+        await app.settle();
+      }
+
       for (final title in titles) {
         app.sees(title);
-        await app.tap('Next');
+        await swipe(-300);
       }
-      app.sees('Which currency do you use?');
-      app.doesNotSee('Next');
-      app.doesNotSee('Skip');
-      // The phone's back button goes back one page.
-      await app.tester.binding.handlePopRoute();
-      await app.settle();
       app.sees(titles.last);
-      await app.tester.drag(find.byType(PageView), const Offset(-300, 0));
-      await app.settle();
-      app.sees('Which currency do you use?');
+      app.doesNotSee(question);
+      await swipe(300);
+      app.sees(titles[2]);
+      app.sees('Skip');
+      await app.button('Next page');
+      app.sees(titles.last);
+    }, currency: null);
+
+    appTest('the back button goes back one page', currency: null, (app) async {
+      Future<void> back() async {
+        await app.tester.binding.handlePopRoute();
+        await app.settle();
+      }
+
+      await app.tap('Skip');
+      await app.tap(start);
+      await back();
+      app.doesNotSee(question);
+      app.sees(titles.last);
+      await app.tap(start);
+      await app.button('Back');
+      app.sees(titles.last);
+      for (final title in titles.reversed.skip(1)) {
+        await back();
+        app.sees(title);
+      }
+      expect(app.store.isSetUp, isFalse);
     });
 
+    appTest('the ring fills up, and stretches into the last button', (
+      app,
+    ) async {
+      double wide() => app.tester
+          .getSize(
+            find
+                .descendant(
+                  of: find.byType(AnimatedContainer),
+                  matching: find.byType(InkWell),
+                )
+                .last,
+          )
+          .width;
+      for (var page = 1; page <= 3; page++) {
+        expect(
+          app.tester.getSemantics(find.byTooltip('Next page')),
+          isSemantics(value: 'Page $page of 4', isButton: true),
+        );
+        final ring = app.tester.widget<TweenAnimationBuilder<double>>(
+          find.byType(TweenAnimationBuilder<double>),
+        );
+        expect(ring.tween.end, page / 4);
+        expect(wide(), 60);
+        await app.button('Next page');
+      }
+      expect(wide(), 390 - 48 - 16);
+      final label = app.tester.getCenter(find.text(start));
+      expect(label, app.tester.getCenter(find.byType(AnimatedContainer)));
+      // Only as tall as its words, so they are in the middle too.
+      expect(app.tester.getSize(find.text(start)).height, lessThan(50));
+    }, currency: null);
+
     appTest('is not shown to someone who has a currency', (app) async {
-      app.doesNotSee('Welcome to Magpence');
+      app.doesNotSee(first);
       app.sees('This month');
     });
 
     appTest('finds another currency', currency: null, (app) async {
       await app.tap('Skip');
+      await app.tap(start);
+      app.sees('Afghan afghani');
       await app.type('Search currencies', 'yen');
-      app.doesNotSee('Euro');
+      app.doesNotSee('Afghan afghani');
       await app.tap('Japanese yen');
-      await app.tap('Continue with Japanese yen');
+      // In its row, and large at the top.
+      expect(find.text('¥'), findsNWidgets(2));
+      await app.tap('Confirm Japanese yen');
       expect(app.store.currency.code, 'JPY');
     });
 
     appTest('finds a currency by its code', currency: null, (app) async {
       await app.tap('Skip');
+      await app.tap(start);
       // Its symbol is kr, so only the code can match.
       await app.type('Search currencies', 'sek');
       await app.tap('Swedish krona');
-      await app.tap('Continue with Swedish krona');
+      await app.tap('Confirm Swedish krona');
       expect(app.store.currency.code, 'SEK');
     });
   });

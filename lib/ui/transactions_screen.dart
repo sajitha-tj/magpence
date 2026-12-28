@@ -182,9 +182,12 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
                     style: context.muted,
                   ),
                 ),
-                Text(
-                  '${net > 0 ? '+' : ''}${formatNumber(net, store.currency)}',
-                  style: context.muted,
+                FitAmount(
+                  Text(
+                    '${net > 0 ? '+' : ''}'
+                    '${formatNumber(net, store.currency)}',
+                    style: context.muted,
+                  ),
                 ),
               ],
             ),

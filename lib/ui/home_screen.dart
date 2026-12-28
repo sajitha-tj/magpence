@@ -248,8 +248,13 @@ class _SpendingCard extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('1 ${month.substring(0, 3)}', style: small),
-            Text('${days.length} ${month.substring(0, 3)}', style: small),
+            Flexible(child: Text('1 ${month.substring(0, 3)}', style: small)),
+            Flexible(
+              child: Text(
+                '${days.length} ${month.substring(0, 3)}',
+                style: small,
+              ),
+            ),
           ],
         ),
       ],

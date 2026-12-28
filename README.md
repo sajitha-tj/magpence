@@ -2,18 +2,16 @@
 
 # Magpence
 
-An offline budget tracker for Android, built with Flutter. An iPhone version is
-planned.
+A simple, private budget tracker built for Android, with Flutter.
 
-Magpence keeps every record on your phone. There is no account to make and no
-server behind it. Android's cloud backup is turned off for the app, so uninstalling
-it deletes your records.
+Track your spending, income and accounts in one place. Magpence works offline,
+needs no sign-up, and keeps your data on your phone.
 
 ## What it does today
 
 - Records expenses, income and transfers between your own accounts, with a
   category, date, time, note and tags
-- Works out sums on the Add screen (+ − × ÷)
+- Works out sums on the Add screen
 - Lists records by month, year or all time, with search and filters
 - Lets you add, change and remove categories, tags and accounts, and put
   categories in your own order
@@ -79,11 +77,7 @@ feature or fix.
 Amounts are stored as whole thousandths of the currency unit, so totals never
 drift by rounding and the currency can be changed safely.
 
-## Licence
+## License
 
-Copyright (C) 2026 sajitha-tj
-
-Magpence is free software under the [GNU General Public License,
-version 3](LICENSE). If you share your own version, you must share its code
-under the same licence. An [added permission](APP-STORE-PERMISSION.md) allows
-publishing it through app stores. It comes with no warranty.
+Magpence is licensed under the [GPL-3.0](LICENSE), with an [added
+permission](APP-STORE-PERMISSION.md) for app stores.

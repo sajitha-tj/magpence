@@ -209,18 +209,11 @@ class PillChoice extends StatelessWidget {
 
 /// An icon on a soft square of its own colour.
 class IconBadge extends StatelessWidget {
-  const IconBadge(
-    this.icon,
-    this.color, {
-    super.key,
-    this.size = 40,
-    this.iconSize = 22,
-  });
+  const IconBadge(this.icon, this.color, {super.key, this.size = 40});
 
   final String icon;
   final Color color;
   final double size;
-  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
@@ -235,7 +228,6 @@ class IconBadge extends StatelessWidget {
       ),
       child: MagIcon(
         icon,
-        size: iconSize,
         color: Color.lerp(
           color,
           dark ? Colors.white : Colors.black,

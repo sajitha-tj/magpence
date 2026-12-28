@@ -10,26 +10,75 @@ void main() {
   for (final (name, size, scale) in [
     ('a small phone', const Size(320, 568), 1.0),
     ('large text', const Size(360, 740), 1.6),
+    ('a small phone with the largest text', const Size(320, 568), 2.0),
+    ('a tall phone', const Size(491, 1009), 1.0),
     ('a phone on its side', const Size(844, 390), 1.0),
   ]) {
-    appTest(
-      'the welcome screen fits on $name',
-      size: size,
-      textScale: scale,
-      currency: null,
-      (app) async {
-        app.sees('Welcome to Magpence');
-        for (var page = 0; page < 5; page++) {
-          await app.tap('Next');
-        }
-        await app.type('Search currencies', 'dollar');
-        await app.type('Search currencies', 'nothing like this');
-        app.sees('Nothing found');
-        await app.type('Search currencies', '');
-        await app.tap('Continue with Sri Lankan rupee');
-        app.sees('December spending');
-      },
-    );
+    for (final brightness in Brightness.values) {
+      appTest(
+        'the welcome screens fit on $name, ${brightness.name}',
+        size: size,
+        textScale: scale,
+        currency: null,
+        (app) async {
+          app.tester.platformDispatcher.platformBrightnessTestValue =
+              brightness;
+          app.tester.view
+            ..padding = const FakeViewPadding(top: 30, bottom: 24)
+            ..viewPadding = const FakeViewPadding(top: 30, bottom: 24);
+          await app.settle();
+          double headline(String text) =>
+              app.tester.getSize(find.text(text)).height;
+          final lines = headline('Keep an eye on\nyour money.');
+          for (var page = 0; page < 3; page++) {
+            // The end of the text can be reached, clear of the button.
+            final text = find.textContaining(
+              const ['Magpence tracks', 'Your whole month', 'No sign-up'][page],
+            );
+            final words = find.ancestor(
+              of: text,
+              matching: find.byType(SingleChildScrollView),
+            );
+            await app.tester.drag(words, const Offset(0, -3000));
+            await app.settle();
+            final room = app.tester.getRect(words);
+            expect(
+              app.tester.getRect(text).bottom,
+              lessThanOrEqualTo(room.bottom),
+            );
+            expect(
+              room.overlaps(app.tester.getRect(find.byTooltip('Next page'))),
+              isFalse,
+            );
+            await app.button('Next page');
+          }
+          // Two lines each, however narrow the screen is.
+          expect(lines, headline('Ready when\nyou are.'));
+          final button = find.text('Start using Magpence');
+          expect(app.tester.getRect(button).left, greaterThan(24));
+          expect(app.tester.getRect(button).right, lessThan(size.width - 24));
+          await app.tap(button);
+
+          await app.type('Search currencies', 'dollar');
+          app.tester.view.viewInsets = FakeViewPadding(
+            bottom: size.height * 0.45,
+          );
+          await app.settle();
+          await app.type('Search currencies', 'nothing like this');
+          // In sight above the keyboard, not squeezed out by the button.
+          final note = app.tester.getRect(
+            find
+                .text('No currency matches that. Try its three-letter code.')
+                .hitTestable(at: Alignment.topCenter),
+          );
+          expect(note.top, lessThan(size.height * 0.55));
+          app.tester.view.viewInsets = FakeViewPadding.zero;
+          await app.type('Search currencies', '');
+          await app.tap('Confirm Sri Lankan rupee');
+          app.sees('Nothing recorded yet');
+        },
+      );
+    }
 
     appTest('the forms fit on $name', size: size, textScale: scale, (
       app,

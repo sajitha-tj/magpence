@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/currencies.dart';
+import 'icons.dart';
 import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -41,17 +42,17 @@ class CurrencyScreen extends StatelessWidget {
   }
 }
 
+/// Every currency, with a search field that stays at the top.
 class CurrencyList extends StatefulWidget {
   const CurrencyList({
     super.key,
-    this.header = const [],
+    this.fromRegion = false,
     required this.selected,
     required this.onPick,
   });
 
-  /// Shown above the search field. It scrolls away with the list, which leaves
-  /// room on a small phone or with large text.
-  final List<Widget> header;
+  /// Whether the first one was found from the phone's region.
+  final bool fromRegion;
   final Currency selected;
   final ValueChanged<Currency> onPick;
 
@@ -67,7 +68,6 @@ class _CurrencyListState extends State<CurrencyList> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final query = _query.trim().toLowerCase();
     final found = [_first, ...currencies.where((x) => x.code != _first.code)]
         .where(
@@ -75,47 +75,17 @@ class _CurrencyListState extends State<CurrencyList> {
               '${x.code} ${x.name} ${x.symbol}'.toLowerCase().contains(query),
         )
         .toList();
-    Widget row(int i) {
-      final x = found[i];
-      return Material(
-        color: c.card,
-        clipBehavior: Clip.antiAlias,
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(i == 0 ? 20 : 0),
-          bottom: Radius.circular(i == found.length - 1 ? 20 : 0),
-        ),
-        child: ListTile(
-          selected: x.code == widget.selected.code,
-          selectedTileColor: c.tint,
-          selectedColor: c.ink,
-          title: Text(x.name),
-          subtitle: Text(x.code, style: context.muted),
-          trailing: Text(x.symbol, style: context.amount),
-          onTap: () => widget.onPick(x),
-        ),
-      );
-    }
-
     return CustomScrollView(
       slivers: [
-        SliverToBoxAdapter(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 12,
-            children: widget.header,
-          ),
-        ),
         PinnedHeaderSliver(
           child: ColoredBox(
-            color: c.bg,
+            color: context.colors.bg,
             child: Padding(
-              padding: EdgeInsets.only(
-                top: widget.header.isEmpty ? 0 : 12,
-                bottom: 12,
-              ),
+              padding: const EdgeInsets.only(bottom: 10),
               child: TextField(
                 decoration: const InputDecoration(
                   hintText: 'Search currencies',
+                  prefixIcon: Center(widthFactor: 1, child: MagIcon('search')),
                 ),
                 onChanged: (text) => setState(() => _query = text),
               ),
@@ -123,18 +93,89 @@ class _CurrencyListState extends State<CurrencyList> {
           ),
         ),
         if (found.isEmpty)
-          const SliverToBoxAdapter(
-            child: EmptyNote(
-              'Nothing found',
-              'Try the country or the code, like LKR.',
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
+              child: Text(
+                'No currency matches that. Try its three-letter code.',
+                style: context.muted,
+              ),
             ),
           )
         else
           SliverList.builder(
             itemCount: found.length,
-            itemBuilder: (_, i) => row(i),
+            itemBuilder: (_, i) => _CurrencyRow(
+              found[i],
+              note: widget.fromRegion && found[i].code == _first.code
+                  ? "${found[i].code}, from your phone's region"
+                  : found[i].code,
+              selected: found[i].code == widget.selected.code,
+              onTap: () => widget.onPick(found[i]),
+            ),
           ),
       ],
+    );
+  }
+}
+
+class _CurrencyRow extends StatelessWidget {
+  const _CurrencyRow(
+    this.currency, {
+    required this.note,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Currency currency;
+  final String note;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Material(
+        type: MaterialType.transparency,
+        child: ListTile(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+          selected: selected,
+          selectedTileColor: c.tint,
+          selectedColor: c.ink,
+          leading: Container(
+            width: 44,
+            height: 44,
+            padding: const EdgeInsets.all(4),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? Brand.gold : c.bar,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: FittedBox(
+              child: Text(
+                currency.symbol,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Brand.ink : c.ink,
+                ),
+              ),
+            ),
+          ),
+          title: Text(
+            currency.name,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          subtitle: Text(note, style: context.muted),
+          trailing: selected ? MagIcon('check', color: c.link) : null,
+          onTap: onTap,
+        ),
+      ),
     );
   }
 }

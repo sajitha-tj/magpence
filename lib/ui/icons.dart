@@ -45,6 +45,7 @@ const _paths = <String, String>{
   'close': 'M6 6l12 12M18 6L6 18',
   'left': 'M15 5l-7 7 7 7',
   'right': 'M9 5l7 7-7 7',
+  'next': 'M4 12h16M13 5l7 7-7 7',
   'down': 'M6 9l6 6 6-6',
   'check': 'M5 12l5 5 9-10',
   'trash': 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
@@ -66,10 +67,19 @@ const accountIcons = [
 ];
 
 class MagIcon extends StatelessWidget {
-  const MagIcon(this.name, {super.key, this.size = 22, this.color});
+  const MagIcon(
+    this.name, {
+    super.key,
+    this.size = 22,
+    this.color,
+    this.weight = 1.8,
+  });
 
   final String name;
   final double size;
+
+  /// How thick the lines are, on the grid.
+  final double weight;
   final Color? color;
 
   @override
@@ -78,6 +88,7 @@ class MagIcon extends StatelessWidget {
     painter: _StrokePainter(
       _pathFor(name),
       color ?? IconTheme.of(context).color ?? context.defaultInk,
+      weight,
     ),
   );
 }
@@ -88,11 +99,8 @@ extension on BuildContext {
 
 final _cache = <String, Path>{};
 
-Path _pathFor(String name) => _cache.putIfAbsent(name, () {
-  final sink = _PathSink();
-  writeSvgPathDataToPath(_paths[name] ?? _paths['tag'], sink);
-  return sink.path;
-});
+Path _pathFor(String name) =>
+    _cache.putIfAbsent(name, () => parsePath(_paths[name] ?? _paths['tag']!));
 
 class _PathSink extends PathProxy {
   final path = Path();
@@ -115,10 +123,11 @@ class _PathSink extends PathProxy {
 }
 
 class _StrokePainter extends CustomPainter {
-  _StrokePainter(this.path, this.color);
+  _StrokePainter(this.path, this.color, this.weight);
 
   final Path path;
   final Color color;
+  final double weight;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -128,7 +137,7 @@ class _StrokePainter extends CustomPainter {
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8
+        ..strokeWidth = weight
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
@@ -136,7 +145,7 @@ class _StrokePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_StrokePainter old) =>
-      old.path != path || old.color != color;
+      old.path != path || old.color != color || old.weight != weight;
 }
 
 /// The portrait of a magpie that is also the icon of the app.
@@ -159,49 +168,68 @@ class MagpieLogo extends StatelessWidget {
   );
 }
 
+/// The colours of the magpie and its background, the same in every theme.
+abstract final class Brand {
+  static const ink = Color(0xFF14171C);
+  static const white = Color(0xFFFFFFFF);
+  static const gold = Color(0xFFFFC21F);
+  static const blue = Color(0xFF6AABF1);
+  static const deepBlue = Color(0xFF1259B8);
+}
+
+Path parsePath(String data) {
+  final sink = _PathSink();
+  writeSvgPathDataToPath(data, sink);
+  return sink.path;
+}
+
+/// Draws the magpie without a background. It fills a 512 by 512 square, and
+/// goes past its left and bottom edges.
+void paintMagpie(Canvas canvas) {
+  for (final (color, path) in _LogoPainter._shapes) {
+    canvas.drawPath(path, Paint()..color = color);
+  }
+}
+
 class _LogoPainter extends CustomPainter {
   const _LogoPainter();
 
-  static Path _parse(String data) {
-    final sink = _PathSink();
-    writeSvgPathDataToPath(data, sink);
-    return sink.path;
-  }
-
-  static const _white = Color(0xFFFFFFFF);
-
-  /// Drawn on a 512 by 512 square, from back to front.
+  /// From back to front.
   static final _shapes = [
     (
-      const Color(0xFF14171C),
-      _parse(
+      Brand.ink,
+      parsePath(
         'M-70 640C-60 600 -30 510 0 350C30 190 116 92 236 92'
         'C312 92 366 138 384 198C424 206 462 226 482 252'
         'C446 268 412 276 378 280C366 344 372 420 404 512L448 640Z',
       ),
     ),
     (
-      _white,
-      _parse('M89 624L96 512C104 400 168 326 270 318C262 400 214 470 180 512Z'),
+      Brand.white,
+      parsePath(
+        'M89 624L96 512C104 400 168 326 270 318C262 400 214 470 180 512'
+        'L89 640Z',
+      ),
     ),
     (
-      const Color(0xFF6AABF1),
-      _parse(
+      Brand.blue,
+      parsePath(
         'M76 640L180 512C214 470 262 400 270 318C318 372 322 450 306 512'
         'L273 640Z',
       ),
     ),
-    (_white, _parse('M268 194A24 24 0 1 0 316 194A24 24 0 1 0 268 194Z')),
+    (
+      Brand.white,
+      parsePath('M268 194A24 24 0 1 0 316 194A24 24 0 1 0 268 194Z'),
+    ),
   ];
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas
-      ..drawRect(Offset.zero & size, Paint()..color = const Color(0xFFFFC21F))
+      ..drawRect(Offset.zero & size, Paint()..color = Brand.gold)
       ..scale(size.width / 512);
-    for (final (color, path) in _shapes) {
-      canvas.drawPath(path, Paint()..color = color);
-    }
+    paintMagpie(canvas);
   }
 
   @override
