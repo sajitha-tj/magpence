@@ -1,0 +1,128 @@
+import 'package:clock/clock.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../domain/entry_filter.dart';
+import '../domain/period.dart';
+import 'accounts_screen.dart';
+import 'entry_screen.dart';
+import 'home_screen.dart';
+import 'icons.dart';
+import 'settings_screen.dart';
+import 'theme.dart';
+import 'transactions_screen.dart';
+
+/// The four main screens, with the bar and the Add button below them.
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+
+  @override
+  State<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends State<Shell> {
+  int _tab = 0;
+  Period _period = Period.monthOf(clock.now());
+  EntryFilter _filter = const EntryFilter();
+
+  void _openTransactions([EntryFilter filter = const EntryFilter()]) =>
+      setState(() {
+        _tab = 1;
+        _filter = filter;
+        _period = Period.monthOf(clock.now());
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return PopScope(
+      canPop: _tab == 0,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) setState(() => _tab = 0);
+      },
+      child: Scaffold(
+        body: SafeArea(
+          bottom: false,
+          child: switch (_tab) {
+            0 => HomeScreen(openTransactions: _openTransactions),
+            1 => TransactionsScreen(
+              period: _period,
+              filter: _filter,
+              onPeriod: (p) => setState(() => _period = p),
+              onFilter: (f) => setState(() => _filter = f),
+            ),
+            2 => const AccountsTab(),
+            _ => const SettingsScreen(),
+          },
+        ),
+        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+        floatingActionButton: MediaQuery.viewInsetsOf(context).bottom > 0
+            ? null
+            : SizedBox.square(
+                dimension: 62,
+                child: FloatingActionButton(
+                  tooltip: 'Add a transaction',
+                  shape: const CircleBorder(),
+                  backgroundColor: c.main,
+                  foregroundColor: c.onMain,
+                  elevation: 4,
+                  onPressed: () => openEntryScreen(context),
+                  child: MagIcon('plus', size: 28, color: c.onMain),
+                ),
+              ),
+        bottomNavigationBar: BottomAppBar(
+          color: c.card,
+          surfaceTintColor: Colors.transparent,
+          shadowColor: Colors.black,
+          elevation: 8,
+          height: 68,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          shape: const CircularNotchedRectangle(),
+          notchMargin: 7,
+          child: Row(
+            children: [
+              _item(0, 'home', 'Home'),
+              _item(1, 'list', 'Transactions'),
+              const SizedBox(width: 78),
+              _item(2, 'wallet', 'Accounts'),
+              _item(3, 'sliders', 'Settings'),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _item(int tab, String icon, String label) {
+    final on = tab == _tab;
+    final color = on ? context.colors.link : context.colors.mute;
+    return Expanded(
+      child: Semantics(
+        selected: on,
+        button: true,
+        child: InkResponse(
+          onTap: () => tab == 1 && !on
+              ? _openTransactions()
+              : setState(() => _tab = tab),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 3,
+            children: [
+              MagIcon(icon, color: color),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                    color: color,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

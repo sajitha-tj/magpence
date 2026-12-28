@@ -1,0 +1,486 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../domain/entry.dart';
+import '../domain/money.dart';
+import 'icons.dart';
+import 'scope.dart';
+import 'theme.dart';
+
+const _tabular = [FontFeature.tabularFigures()];
+
+extension TextStyles on BuildContext {
+  TextStyle get muted =>
+      TextStyle(fontSize: 13, color: colors.mute, fontFeatures: _tabular);
+  TextStyle get title =>
+      TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: colors.ink);
+  TextStyle get heading => TextStyle(
+    fontSize: 26,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.5,
+    color: colors.ink,
+  );
+  TextStyle get amount => TextStyle(
+    fontSize: 15,
+    fontWeight: FontWeight.w700,
+    color: colors.ink,
+    fontFeatures: _tabular,
+  );
+}
+
+/// A rounded panel with its contents in a column.
+class Panel extends StatelessWidget {
+  const Panel({
+    super.key,
+    required this.children,
+    this.color,
+    this.padding = const EdgeInsets.all(16),
+    this.gap = 12,
+  });
+
+  final List<Widget> children;
+  final Color? color;
+  final EdgeInsets padding;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: color ?? context.colors.card,
+    borderRadius: BorderRadius.circular(20),
+    clipBehavior: Clip.antiAlias,
+    child: Padding(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: gap,
+        children: children,
+      ),
+    ),
+  );
+}
+
+/// Shrinks an amount that would push the text beside it off the screen.
+class FitAmount extends StatelessWidget {
+  const FitAmount(this.child, {super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(
+      maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+    ),
+    child: FittedBox(fit: BoxFit.scaleDown, child: child),
+  );
+}
+
+/// An icon button big enough to tap, with a name for screen readers.
+class IconTap extends StatelessWidget {
+  const IconTap(this.icon, this.label, this.onTap, {super.key, this.color});
+
+  final String icon;
+  final String label;
+  final VoidCallback? onTap;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: label,
+    onPressed: onTap,
+    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+    icon: MagIcon(icon, color: color ?? context.colors.ink),
+  );
+}
+
+/// A row of choices where one is picked.
+class Segmented<T> extends StatelessWidget {
+  const Segmented({
+    super.key,
+    required this.options,
+    required this.selected,
+    required this.onPick,
+  });
+
+  final Map<T, String> options;
+  final T selected;
+  final ValueChanged<T> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      decoration: BoxDecoration(
+        color: c.bar,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        children: [
+          for (final MapEntry(:key, :value) in options.entries)
+            Expanded(
+              child: Semantics(
+                selected: key == selected,
+                button: true,
+                child: Material(
+                  color: key == selected ? c.card : Colors.transparent,
+                  borderRadius: BorderRadius.circular(11),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(11),
+                    onTap: () => onPick(key),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      alignment: Alignment.center,
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: key == selected ? c.ink : c.mute,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A pill that is filled in when it is picked.
+class PillChoice extends StatelessWidget {
+  const PillChoice(this.label, this.selected, this.onTap, {super.key});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? c.ink : c.card,
+        shape: StadiumBorder(
+          side: BorderSide(color: selected ? c.ink : c.line),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            alignment: Alignment.center,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: selected ? c.bg : c.ink,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// An icon on a soft square of its own colour.
+class IconBadge extends StatelessWidget {
+  const IconBadge(this.icon, this.color, {super.key, this.size = 40});
+
+  final String icon;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(size * 0.32),
+      ),
+      child: MagIcon(
+        icon,
+        color: Color.lerp(
+          color,
+          dark ? Colors.white : Colors.black,
+          dark ? 0.4 : 0.28,
+        ),
+      ),
+    );
+  }
+}
+
+const _neutral = Color(0xFF7B838F);
+
+class CategoryBadge extends StatelessWidget {
+  const CategoryBadge(this.categoryId, {super.key});
+
+  /// Null for a transfer.
+  final String? categoryId;
+
+  @override
+  Widget build(BuildContext context) {
+    final category = context.store.category(categoryId);
+    return category == null
+        ? const IconBadge('swap', _neutral)
+        : IconBadge(category.icon, Color(category.color));
+  }
+}
+
+Color? colorOfType(BuildContext context, EntryType type) => switch (type) {
+  EntryType.income => context.colors.income,
+  EntryType.expense => context.colors.expense,
+  EntryType.transfer => null,
+};
+
+String signedAmount(BuildContext context, EntryType type, int amount) {
+  final number = formatNumber(amount, context.store.currency);
+  return switch (type) {
+    EntryType.income => '+$number',
+    EntryType.expense => '−$number',
+    EntryType.transfer => number,
+  };
+}
+
+/// One record in a list.
+class EntryTile extends StatelessWidget {
+  const EntryTile(this.entry, {super.key, this.onTap, this.trailing});
+
+  final Entry entry;
+  final VoidCallback? onTap;
+
+  /// Shown in place of the amount, which then moves to the second line.
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.store;
+    final e = entry;
+    final category = store.category(e.categoryId)?.name;
+    final account = store.account(e.accountId)?.name ?? '';
+    final amount = signedAmount(context, e.type, e.amount);
+    final details = [
+      if (trailing != null) amount,
+      if (e.type == EntryType.transfer)
+        '$account to ${store.account(e.toAccountId)?.name ?? ''}'
+      else ...[
+        if (e.note.isNotEmpty) ?category,
+        account,
+      ],
+      for (final id in e.tagIds) '#${store.tag(id)?.name ?? ''}',
+    ].join(', ');
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 60),
+        child: Row(
+          spacing: 12,
+          children: [
+            CategoryBadge(e.categoryId),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    e.note.isNotEmpty ? e.note : category ?? 'Transfer',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  Text(
+                    details,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.muted,
+                  ),
+                ],
+              ),
+            ),
+            trailing ??
+                FitAmount(
+                  Text(
+                    amount,
+                    style: context.amount.copyWith(
+                      color: colorOfType(context, e.type),
+                    ),
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A line that opens something, with an icon and a short summary.
+class LinkRow extends StatelessWidget {
+  const LinkRow({
+    super.key,
+    required this.leading,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    required this.onTap,
+  });
+
+  final Widget leading;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(12),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
+      child: Row(
+        spacing: 12,
+        children: [
+          leading,
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (subtitle != null) Text(subtitle!, style: context.muted),
+              ],
+            ),
+          ),
+          if (trailing != null)
+            FitAmount(trailing!)
+          else
+            MagIcon('right', color: context.colors.mute),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Said in place of a list that has nothing in it.
+class EmptyNote extends StatelessWidget {
+  const EmptyNote(this.title, this.text, {super.key});
+
+  final String title;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+    gap: 4,
+    children: [
+      Text(title, textAlign: TextAlign.center, style: context.title),
+      Text(text, textAlign: TextAlign.center, style: context.muted),
+    ],
+  );
+}
+
+/// Opens a sheet from the bottom that stays clear of the keyboard.
+Future<T?> showSheet<T>(
+  BuildContext context, {
+  required String title,
+  required WidgetBuilder builder,
+}) => showModalBottomSheet<T>(
+  context: context,
+  isScrollControlled: true,
+  useSafeArea: true,
+  builder: (context) => Padding(
+    padding: EdgeInsets.only(
+      left: 16,
+      right: 16,
+      bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
+    ),
+    child: SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(title, style: context.title.copyWith(fontSize: 18)),
+              ),
+              IconTap('close', 'Close', () => Navigator.pop(context)),
+            ],
+          ),
+          Flexible(child: builder(context)),
+        ],
+      ),
+    ),
+  ),
+);
+
+/// Asks before something that cannot be undone.
+Future<bool> confirm(
+  BuildContext context, {
+  required String title,
+  required String text,
+  required String action,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(text),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+/// A short message at the bottom, with Undo when [onUndo] is given. It leaves
+/// [above] pixels free below it.
+void say(
+  ScaffoldMessengerState messenger,
+  String text, {
+  VoidCallback? onUndo,
+  double above = 0,
+}) {
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(text),
+        duration: const Duration(seconds: 5),
+        persist: false,
+        margin: EdgeInsets.fromLTRB(16, 0, 16, 10 + above),
+        action: onUndo == null
+            ? null
+            : SnackBarAction(label: 'Undo', onPressed: onUndo),
+      ),
+    );
+}

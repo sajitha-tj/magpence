@@ -1,0 +1,86 @@
+/// Money out, money in, or money moved between two of your own accounts.
+enum EntryType { expense, income, transfer }
+
+/// One record of income, spending or a transfer.
+class Entry {
+  const Entry({
+    required this.id,
+    required this.type,
+    required this.amount,
+    required this.accountId,
+    required this.when,
+    this.toAccountId,
+    this.categoryId,
+    this.note = '',
+    this.tagIds = const [],
+    this.source = 'manual',
+    this.deletedAt,
+  });
+
+  final String id;
+  final EntryType type;
+
+  /// Always above zero, in thousandths. See `money.dart`.
+  final int amount;
+  final String accountId;
+
+  /// Set for transfers only.
+  final String? toAccountId;
+
+  /// Set for income and expenses only.
+  final String? categoryId;
+
+  /// The local date and time shown on the clock when it happened.
+  final DateTime when;
+  final String note;
+  final List<String> tagIds;
+
+  /// Where the record came from. Everything is `manual` for now.
+  final String source;
+
+  /// Set while the record is in the trash.
+  final DateTime? deletedAt;
+
+  /// How this record changes the balance of [account].
+  int effectOn(String account) {
+    var effect = 0;
+    if (accountId == account) {
+      effect += type == EntryType.income ? amount : -amount;
+    }
+    if (type == EntryType.transfer && toAccountId == account) effect += amount;
+    return effect;
+  }
+}
+
+/// Income and expenses added up. Transfers count as neither.
+class Totals {
+  const Totals(this.income, this.expense);
+
+  factory Totals.of(Iterable<Entry> entries) {
+    var income = 0, expense = 0;
+    for (final e in entries) {
+      if (e.type == EntryType.income) income += e.amount;
+      if (e.type == EntryType.expense) expense += e.amount;
+    }
+    return Totals(income, expense);
+  }
+
+  final int income;
+  final int expense;
+
+  int get net => income - expense;
+}
+
+/// The amount per category for one [type], largest first.
+List<MapEntry<String, int>> totalsByCategory(
+  Iterable<Entry> entries,
+  EntryType type,
+) {
+  final sums = <String, int>{};
+  for (final e in entries) {
+    final category = e.categoryId;
+    if (e.type != type || category == null) continue;
+    sums[category] = (sums[category] ?? 0) + e.amount;
+  }
+  return sums.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+}
