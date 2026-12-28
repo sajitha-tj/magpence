@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/budget.dart';
@@ -8,15 +10,21 @@ import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The strong card with a touch of red. [strain] runs from 0 to 1.
-Color strainedHero(Palette p, double strain) => Color.lerp(
-  p.hero,
-  // A pale red under dark words, and a deep one under light words.
-  p.heroInk.computeLuminance() < 0.5
-      ? const Color(0xFFFF6A5C)
-      : const Color(0xFFB00A22),
-  0.4 * strain,
-)!;
+/// The strong card with a touch of red. [strain] runs from 0 to 1, where 1 is
+/// for a budget that is exceeded.
+Color strainedHero(Palette p, double strain) {
+  final channels = [p.hero.r, p.hero.g, p.hero.b]..sort();
+  // A black card looks red with a little. A coloured one needs more.
+  final most = min(0.95, 0.35 + channels.last - channels.first);
+  return Color.lerp(
+    p.hero,
+    // A pale red under dark words, and a deep one under light words.
+    p.heroInk.computeLuminance() < 0.5
+        ? const Color(0xFFFF9185)
+        : const Color(0xFFA00A20),
+    most * strain,
+  )!;
+}
 
 /// What is left of this month's budget, and how much that is per day.
 class BudgetCard extends StatelessWidget {
@@ -50,7 +58,7 @@ class BudgetCard extends StatelessWidget {
       ),
     );
     return Panel(
-      color: strainedHero(c, s.exceeded ? 1 : s.strain),
+      color: strainedHero(c, s.exceeded ? 1 : 0.8 * s.strain),
       padding: const EdgeInsets.all(20),
       gap: 14,
       children: [

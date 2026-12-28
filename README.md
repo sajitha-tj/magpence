@@ -15,18 +15,21 @@ needs no sign-up, and keeps your data on your phone.
 - Lists records by month, year or all time, with search and filters
 - Lets you add, change and remove categories, tags and accounts, and put
   categories in your own order
+- Sets a budget for a month, for the categories you pick, and shows how much you
+  can spend per day for the rest of it
+- Saves budgets as templates to use again, or in every new month
+- Adds recurring expenses and income on their dates, or asks you first
 - Keeps deleted records in a trash for 30 days
 - Shows amounts in the currency you choose
 - Has five colour themes, each in light and dark
 
 ## Planned
 
-1. Monthly budgets, templates and recurring records
-2. Charts, and a Home screen you can arrange
-3. Import and export as xlsx or csv, an app lock, a widget and reminders
-4. Sync with a Google Sheet you own, which you can also edit by hand
-5. An iPhone release
-6. On Android, reading bank SMSes with rules you define
+1. Charts, and a Home screen you can arrange
+2. Import and export as xlsx or csv, an app lock, a widget and reminders
+3. Sync with a Google Sheet you own, which you can also edit by hand
+4. An iPhone release
+5. On Android, reading bank SMSes with rules you define
 
 ## Building it
 
@@ -55,8 +58,8 @@ flutter test
 
 | Folder | What it checks |
 | --- | --- |
-| `test/domain` | The calculator, money, periods, totals and filters |
-| `test/data` | Saving, the trash, accounts, categories and tags, and that databases from earlier versions still open |
+| `test/domain` | The calculator, money, periods, totals, filters, budgets and repeating dates |
+| `test/data` | Saving, the trash, accounts, categories, tags, budgets and recurring records, and that databases from earlier versions still open |
 | `test/ui` | That every theme is easy to read |
 | `test/platform` | That the app ID stays the same, and that Android keeps records out of cloud backups |
 | `test/app` | The whole app, used through its screens on a phone at a fixed date |

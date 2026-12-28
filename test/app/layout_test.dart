@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
+import 'package:magpence/domain/recurring.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/app.dart';
@@ -213,5 +214,89 @@ void main() {
         await app.back();
       }
     });
+
+    for (final exceeded in [false, true]) {
+      appTest(
+        'budgets and recurring fit on $name${exceeded ? ', exceeded' : ''}',
+        size: size,
+        textScale: scale,
+        (app) async {
+          const long = 'A name as long as they can be';
+          const huge = 987654321.99;
+          await app.store.saveBudget(
+            budgetOf(
+              exceeded ? 1 : huge * 9,
+              setAside: true,
+              categories: {food: 987654321990, transport: null},
+            ),
+          );
+          await app.store.saveBudget(
+            budgetOf(huge, id: 't', name: long, automatic: true),
+          );
+          for (final asks in [false, true]) {
+            await app.store.saveRecurring(
+              bill(
+                huge,
+                note: 'A rather long note about what this was',
+                repeat: Repeat.week,
+                start: DateTime(2026, 12, 31),
+                every: 12,
+                asks: asks,
+              ),
+            );
+            await app.store.saveRecurring(bill(huge, note: long, asks: asks));
+          }
+          await app.settle();
+
+          Future<void> scrollThrough() async {
+            for (var i = 0; i < 12; i++) {
+              await app.tester.drag(
+                find.byType(ListView).last,
+                const Offset(0, -250),
+              );
+              await app.settle();
+            }
+          }
+
+          Future<void> top() async {
+            await app.tester.drag(
+              find.byType(ListView).last,
+              const Offset(0, 9000),
+            );
+            await app.settle();
+          }
+
+          await scrollThrough();
+          await app.tab('Settings');
+          await app.tap('Budget and templates');
+          await scrollThrough();
+          await app.tap('Save as a template');
+          app.tester.view.viewInsets = FakeViewPadding(
+            bottom: size.height * 0.45,
+          );
+          await app.settle();
+          await app.type('Name', '');
+          await app.tap('Save template');
+          app.sees('Give the template a name');
+          app.tester.view.viewInsets = FakeViewPadding.zero;
+          await app.settle();
+          await app.tap(find.byTooltip('Close').last);
+          await top();
+          await app.tap(long);
+          await app.scrollTo(find.text('Remove template'));
+          await app.tap(find.byTooltip('Close').last);
+          await app.tap('Food');
+          await app.scrollTo(find.text('No limit of its own'));
+          await app.tap(find.byTooltip('Close').last);
+          await app.back();
+          await app.tap('Recurring');
+          await scrollThrough();
+          await app.tap('Add a recurring transaction');
+          await app.tap('Save');
+          app.sees('Enter an amount above zero');
+          await scrollThrough();
+        },
+      );
+    }
   }
 }

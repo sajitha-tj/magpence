@@ -25,6 +25,7 @@ class _BudgetScreenState extends State<BudgetScreen>
   late final AppStore _store = context.readStore;
   Period _month = Period.monthOf(clock.now());
   final _limit = TextEditingController();
+  final _scroll = ScrollController();
 
   /// The limit as it was typed when the month was opened.
   String _oldText = '';
@@ -46,6 +47,7 @@ class _BudgetScreenState extends State<BudgetScreen>
   @override
   void dispose() {
     _limit.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -86,7 +88,11 @@ class _BudgetScreenState extends State<BudgetScreen>
   Budget? _read() {
     final limit = _typed;
     setState(() => _error = limit == null ? 'Enter a limit above zero' : null);
-    if (limit == null) return null;
+    if (limit == null) {
+      // The field that says so may be out of sight.
+      _scroll.jumpTo(0);
+      return null;
+    }
     if (_categories.isEmpty) {
       say(ScaffoldMessenger.of(context), 'Choose at least one category');
       return null;
@@ -158,7 +164,7 @@ class _BudgetScreenState extends State<BudgetScreen>
     if (budget == null) return;
     await showPanel<void>(
       context,
-      title: 'Save as a template',
+      title: 'New template',
       builder: (_) => _TemplateForm(budget, isNew: true),
     );
   }
@@ -201,6 +207,7 @@ class _BudgetScreenState extends State<BudgetScreen>
             children: [
               Expanded(
                 child: ListView(
+                  controller: _scroll,
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                   children: [
                     Row(

@@ -35,6 +35,10 @@ void main() {
           expect(_contrast(p.heroMute, card), greaterThan(4.5));
         }
         expect(strainedHero(p, 0), p.hero);
+        // Red is the strongest colour in it well before it is exceeded.
+        final low = strainedHero(p, 0.8);
+        expect(low.r, greaterThan(low.g));
+        expect(low.r, greaterThan(low.b * 1.3));
       });
 
       test('$name in $mode has a red that is not orange or pink', () {

@@ -174,6 +174,28 @@ void main() {
       expect(added(), ['28/12']);
     });
 
+    test('do not write over a record that was changed or deleted', () async {
+      await today(() => store.saveRecurring(bill(1, id: 'r')));
+      final id = store.entries.single.id;
+      await today(() => store.saveEntry(record(7, id: id, note: 'Mine')));
+      Future<void> repeatEvery(Repeat repeat) => today(
+        () => store.saveRecurring(
+          bill(
+            1,
+            id: 'r',
+            repeat: repeat,
+          ).copyWith(addedUntil: store.recurring.single.addedUntil),
+        ),
+      );
+      await repeatEvery(Repeat.week);
+      expect(store.entries.single.note, 'Mine');
+      expect(store.entries.single.amount, 7000);
+      await today(() => store.moveToTrash(id));
+      await repeatEvery(Repeat.day);
+      expect(store.entries, isEmpty);
+      expect(store.trash, hasLength(1));
+    });
+
     test('add nothing for the time they were paused', () async {
       await today(
         () => store.saveRecurring(bill(1, id: 'r', repeat: Repeat.day)),

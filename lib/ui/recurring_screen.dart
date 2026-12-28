@@ -143,6 +143,7 @@ class _RecurringFormState extends State<_RecurringForm>
       : editableNumber(_old.amount, _store.currency);
   late final _amount = TextEditingController(text: _oldText);
   late final _note = TextEditingController(text: _old?.note);
+  final _scroll = ScrollController();
   late String _account = _old?.accountId ?? _store.defaultAccount.id;
   late final _categories = {
     for (final type in [EntryType.expense, EntryType.income])
@@ -162,6 +163,7 @@ class _RecurringFormState extends State<_RecurringForm>
   void dispose() {
     _amount.dispose();
     _note.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -193,6 +195,8 @@ class _RecurringFormState extends State<_RecurringForm>
   Future<void> _save() async {
     final amount = _typed;
     if (amount == null) {
+      // The field that says so may be out of sight.
+      _scroll.jumpTo(0);
       return setState(() => _error = 'Enter an amount above zero');
     }
     final navigator = Navigator.of(context);
@@ -266,6 +270,7 @@ class _RecurringFormState extends State<_RecurringForm>
           children: [
             Expanded(
               child: ListView(
+                controller: _scroll,
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 children: [
                   Column(
