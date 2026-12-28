@@ -1,6 +1,7 @@
 # Magpence
 
-An offline budget tracker for Android and iPhone, built with Flutter.
+An offline budget tracker for Android, built with Flutter. An iPhone version is
+planned.
 
 Magpence keeps every record on your phone. There is no account to make and no
 server behind it.
@@ -11,18 +12,20 @@ server behind it.
   category, date, time, note and tags
 - Works out sums on the Add screen (+ − × ÷)
 - Lists records by month, year or all time, with search and filters
-- Lets you add, change, reorder and remove categories, tags and accounts
+- Lets you add, change and remove categories, tags and accounts, and put
+  categories in your own order
 - Keeps deleted records in a trash for 30 days
 - Shows amounts in the currency you choose
 - Has five colour themes, each in light and dark
 
 ## Planned
 
-1. Sync with a Google Sheet you own, which you can also edit by hand
-2. Monthly budgets, templates and recurring records
-3. Charts, and a Home screen you can arrange
-4. Import and export as xlsx or csv
-5. On Android, reading bank SMSes with rules you define
+1. Monthly budgets, templates and recurring records
+2. Charts, and a Home screen you can arrange
+3. Import and export as xlsx or csv, an app lock, a widget and reminders
+4. Sync with a Google Sheet you own, which you can also edit by hand
+5. An iPhone release
+6. On Android, reading bank SMSes with rules you define
 
 ## Building it
 

@@ -466,4 +466,28 @@ void main() {
       await app.tap(find.byTooltip('Close').last);
     }
   });
+
+  appTest('the keypad has the operators on the left', (app) async {
+    await app.add();
+    Offset at(String key) =>
+        app.tester.getCenter(find.byKey(ValueKey('key $key')));
+    var above = 0.0;
+    for (final row in ['÷789', '×456', '-123', '+.0⌫']) {
+      final keys = [for (final key in row.split('')) at(key)];
+      expect(keys.map((k) => k.dy).toSet(), hasLength(1), reason: row);
+      expect(keys.first.dy, greaterThan(above), reason: row);
+      above = keys.first.dy;
+      for (var i = 1; i < keys.length; i++) {
+        expect(keys[i].dx, greaterThan(keys[i - 1].dx), reason: row);
+      }
+    }
+  });
+
+  appTest('leaves space between a new tag and Done', (app) async {
+    await app.add();
+    await app.tap('Tags');
+    final field = app.tester.getRect(app.field('New tag'));
+    final done = app.tester.getRect(find.widgetWithText(FilledButton, 'Done'));
+    expect(done.top - field.bottom, greaterThanOrEqualTo(16));
+  });
 }

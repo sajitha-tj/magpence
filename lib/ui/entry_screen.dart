@@ -552,7 +552,7 @@ class _Keypad extends StatelessWidget {
   final double keyHeight;
   final ValueChanged<String> onPress;
 
-  static const _rows = ['789÷', '456×', '123-', '.0⌫+'];
+  static const _rows = ['÷789', '×456', '-123', '+.0⌫'];
   static const _names = {
     '÷': 'Divide',
     '×': 'Multiply',
@@ -732,9 +732,12 @@ class _TagSheetState extends State<_TagSheet> {
           ),
           // On a phone on its side the keyboard leaves no room for this one.
           if (box.maxHeight > 180)
-            FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Done'),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: FilledButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Done'),
+              ),
             ),
         ],
       ),
