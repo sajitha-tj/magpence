@@ -87,6 +87,7 @@ void main() {
       record(5, when: DateTime(2026, 2, 28, 23, 59)),
       record(7, when: DateTime(2026, 2, 28)),
       record(99, when: DateTime(2026, 2, 3), type: EntryType.income),
+      record(99, when: DateTime(2026, 2, 4), type: EntryType.transfer),
       record(99, when: DateTime(2026, 3, 1)),
       record(99, when: DateTime(2025, 2, 1)),
     ], DateTime(2026, 2, 14));

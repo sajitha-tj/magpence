@@ -1,0 +1,64 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+const _id = 'me.sajitha.magpence';
+const _main = 'android/app/src/main';
+
+String _read(String path) => File(path).readAsStringSync();
+
+/// The parts of the phone's storage that a backup rule names with [verb].
+Set<String> _domains(String rules, String verb) => {
+  for (final m in RegExp(
+    '<$verb domain="(\\w+)" path="\\." />',
+  ).allMatches(rules))
+    m[1]!,
+};
+
+void main() {
+  // An update with another ID installs as a new app, without the records.
+  test('the app ID stays the same', () {
+    final gradle = _read('android/app/build.gradle.kts');
+    expect(gradle, contains('applicationId = "$_id"'));
+    expect(gradle, isNot(contains('applicationIdSuffix')));
+    // Android finds the first screen by these two.
+    expect(gradle, contains('namespace = "$_id"'));
+    expect(
+      _read('$_main/kotlin/${_id.replaceAll('.', '/')}/MainActivity.kt'),
+      contains('package $_id'),
+    );
+
+    final ids = {
+      for (final m in RegExp(
+        'PRODUCT_BUNDLE_IDENTIFIER = (.+);',
+      ).allMatches(_read('ios/Runner.xcodeproj/project.pbxproj')))
+        m[1],
+    };
+    expect(ids, {_id, '$_id.RunnerTests'});
+  });
+
+  // The welcome screens promise that records stay on the phone.
+  test('records stay out of cloud backups', () {
+    const everything = {'root', 'file', 'database', 'sharedpref', 'external'};
+    final manifest = _read('$_main/AndroidManifest.xml');
+
+    // Android 12 and later.
+    expect(
+      manifest,
+      contains('android:dataExtractionRules="@xml/data_extraction_rules"'),
+    );
+    final rules = _read('$_main/res/xml/data_extraction_rules.xml');
+    final cloud = RegExp(
+      '<cloud-backup>(.*)</cloud-backup>',
+      dotAll: true,
+    ).firstMatch(rules)![1]!;
+    expect(_domains(cloud, 'exclude'), everything);
+    expect(cloud, isNot(contains('<include')));
+
+    // Android 11 and earlier.
+    expect(manifest, contains('android:fullBackupContent="@xml/backup_rules"'));
+    final older = _read('$_main/res/xml/backup_rules.xml');
+    expect(_domains(older, 'exclude'), everything);
+    expect(older, isNot(contains('<include')));
+  });
+}

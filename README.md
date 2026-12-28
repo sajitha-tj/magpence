@@ -60,6 +60,7 @@ flutter test
 | `test/domain` | The calculator, money, periods, totals and filters |
 | `test/data` | Saving, the trash, accounts, categories and tags, and that databases from earlier versions still open |
 | `test/ui` | That every theme is easy to read |
+| `test/platform` | That the app ID stays the same, and that Android keeps records out of cloud backups |
 | `test/app` | The whole app, used through its screens on a phone at a fixed date |
 
 The app tests tap and type through `AppDriver` in `test/support/app.dart`.

@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
+import 'package:magpence/ui/theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../support/app.dart';
 
@@ -145,5 +147,62 @@ void main() {
     await app.seesIn('Categories this month', 'Rs 105');
     await app.seesIn('Categories this month', 'Rs 101');
     app.doesNotSee('Rs 100');
+  });
+
+  appTest('puts income and expenses under their own names', (app) async {
+    await app.save([record(1000, type: EntryType.income), record(300)]);
+    final c = app.tester.element(find.text('This month')).colors;
+    for (final (label, amount, color) in [
+      ('Income', 'Rs 1,000', c.income),
+      ('Expenses', 'Rs 300', c.expense),
+    ]) {
+      final side = find
+          .ancestor(of: find.text(label), matching: find.byType(Column))
+          .first;
+      final text = find.descendant(of: side, matching: find.text(amount));
+      expect(text, findsOneWidget, reason: label);
+      expect(app.tester.widget<Text>(text).style!.color, color);
+    }
+  });
+
+  appTest('draws each day as tall as its spending, with today in gold', (
+    app,
+  ) async {
+    final bank = await app.addAccount('Bank');
+    await app.save([
+      record(400, when: DateTime(2026, 12, 3)),
+      record(100, when: DateTime(2026, 12, 10)),
+      record(200),
+      // Moving money is not spending.
+      record(
+        9000,
+        type: EntryType.transfer,
+        to: bank,
+        when: DateTime(2026, 12, 20),
+      ),
+    ]);
+    await app.seesIn('December spending', 'Rs 700');
+    await app.seesIn('December spending', 'Rs 200 of it today');
+    final chart = find.byWidgetPredicate(
+      (w) =>
+          w is Semantics &&
+          (w.properties.label ?? '').startsWith('Spending on each day'),
+    );
+    final bars = find.descendant(of: chart, matching: find.byType(Container));
+    expect(bars, findsNWidgets(31));
+    double height(int day) => app.tester.getSize(bars.at(day - 1)).height;
+    // Every day with spending starts at 8, and the highest reaches 40.
+    expect(height(3), 40);
+    expect(height(10), 16);
+    expect(height(28), 24);
+    expect(height(20), 5);
+    final gold = app.tester.element(chart).colors.gold;
+    final golden = [
+      for (final (i, e) in bars.evaluate().indexed)
+        if (((e.widget as Container).decoration! as BoxDecoration).color ==
+            gold)
+          i + 1,
+    ];
+    expect(golden, [28]);
   });
 }
