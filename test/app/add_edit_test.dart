@@ -481,6 +481,35 @@ void main() {
     }
   });
 
+  appTest('screen readers name the keys that are only signs', (app) async {
+    await app.add();
+    await app.keys('6');
+    for (final (name, then, sum) in [
+      ('Multiply', '3', '6×3'),
+      ('Divide', '2', '6×3÷2'),
+      ('Subtract', '1', '6×3÷2−1'),
+      ('Add', '4', '6×3÷2−1+4'),
+    ]) {
+      app.tester.semantics.tap(find.semantics.byLabel(name));
+      await app.keys(then);
+      app.sees(sum);
+    }
+  });
+
+  appTest(
+    'panels do not stretch across a tablet',
+    size: const Size(800, 1280),
+    (app) async {
+      await app.add();
+      await app.tap('Category');
+      final panel = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(Material),
+      );
+      expect(app.tester.getSize(panel.first).width, 480);
+    },
+  );
+
   appTest('leaves space between a new tag and Done', (app) async {
     await app.add();
     await app.tap('Tags');

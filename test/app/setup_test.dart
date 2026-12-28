@@ -125,6 +125,25 @@ void main() {
       expect(app.tester.getSize(find.text(start)).height, lessThan(50));
     }, currency: null);
 
+    appTest('turns the page at once when animations are off', currency: null, (
+      app,
+    ) async {
+      app.tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      await app.settle();
+      for (final title in titles.skip(1)) {
+        await app.tester.tap(find.byTooltip('Next page'));
+        await app.tester.pump();
+        await app.tester.pump();
+        app.sees(title);
+        expect(
+          app.tester.getTopLeft(find.text(title)).dx,
+          inInclusiveRange(0, 60),
+        );
+      }
+      app.sees(start);
+    });
+
     appTest('is not shown to someone who has a currency', (app) async {
       app.doesNotSee(first);
       app.sees('This month');
@@ -501,6 +520,20 @@ void main() {
       app.sees('#Trip');
     });
 
+    appTest('pressing Enter twice goes back one screen only', (app) async {
+      final trip = await app.store.addTag('trip');
+      await open(app);
+      await app.tap('#trip');
+      final name = find.byType(TextField).last;
+      await app.tester.enterText(name, 'holiday');
+      final enter = app.tester.widget<TextField>(name).onSubmitted!;
+      enter('holiday');
+      enter('holiday');
+      await app.settle();
+      expect(app.store.tag(trip)!.name, 'holiday');
+      app.sees('#holiday');
+    });
+
     appTest('ask before they come off records', (app) async {
       final tag = await app.store.addTag('trip');
       await app.save([
@@ -535,6 +568,29 @@ void main() {
     expect(app.store.currency.code, 'EUR');
     await app.tab('Home');
     await app.seesIn('This month', '€100');
+  });
+
+  appTest('picking the currency in use asks nothing', (app) async {
+    await app.save([record(100)]);
+    await app.tab('Settings');
+    await app.tap('Currency');
+    await app.type('Search currencies', 'LKR');
+    await app.tap('Sri Lankan rupee');
+    expect(find.byType(AlertDialog), findsNothing);
+    app.sees('Currency');
+    expect(app.store.currency.code, 'LKR');
+  });
+
+  appTest('Settings counts what is in the trash', (app) async {
+    await app.save([record(1, id: 'a'), record(2, id: 'b')]);
+    await app.tab('Settings');
+    app.sees('Deleted records stay here for 30 days');
+    await app.store.moveToTrash('a');
+    await app.settle();
+    app.sees('1 record');
+    await app.store.moveToTrash('b');
+    await app.settle();
+    app.sees('2 records');
   });
 
   appTest('changes the colours and the brightness', (app) async {
