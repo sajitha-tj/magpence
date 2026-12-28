@@ -422,9 +422,9 @@ void main() {
     expect(app.store.entries.single.amount, 70);
   });
 
-  for (final (name, size) in [
-    ('a normal phone', const Size(390, 844)),
-    ('a tall phone', const Size(491, 1102)),
+  for (final (name, size, keyHeight) in [
+    ('a normal phone', const Size(390, 844), 50.0),
+    ('a tall phone', const Size(491, 1102), 75.0),
   ]) {
     appTest('fills $name without a gap above the keypad', size: size, (
       app,
@@ -433,6 +433,7 @@ void main() {
       final note = app.tester.getRect(app.field('Note'));
       final keypad = app.tester.getRect(find.byKey(const ValueKey('key 7')));
       expect(keypad.top - note.bottom, inInclusiveRange(4, 24));
+      expect(keypad.height, greaterThan(keyHeight));
       final button = find.widgetWithText(FilledButton, 'Save');
       expect(app.tester.getSize(button).height, 60);
       expect(

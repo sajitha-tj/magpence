@@ -31,6 +31,7 @@ void main() {
           final hsl = HSLColor.fromColor(red);
           expect(hsl.hue, anyOf(greaterThan(345), lessThan(5)));
           expect(hsl.saturation, greaterThan(0.7));
+          expect(hsl.lightness, lessThan(0.7));
         }
       });
     }

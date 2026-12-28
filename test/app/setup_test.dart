@@ -63,11 +63,11 @@ void main() {
 
     appTest('finds a currency by its code', currency: null, (app) async {
       await app.tap('Skip');
-      await app.type('Search currencies', 'chf');
-      expect(find.byType(ListTile), findsOneWidget);
-      await app.tap('Swiss franc');
-      await app.tap('Continue with Swiss franc');
-      expect(app.store.currency.code, 'CHF');
+      // Its symbol is kr, so only the code can match.
+      await app.type('Search currencies', 'sek');
+      await app.tap('Swedish krona');
+      await app.tap('Continue with Swedish krona');
+      expect(app.store.currency.code, 'SEK');
     });
   });
 
