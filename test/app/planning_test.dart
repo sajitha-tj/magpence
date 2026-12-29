@@ -39,7 +39,7 @@ void main() {
 
       app.sees('December budget');
       app.sees('Rs 700 left');
-      app.sees('Safe to spend Rs 175 a day for the remaining 4 days');
+      app.sees('Rs 175 a day for the next 4 days');
       app.sees('Rs 300 spent');
       app.sees('Rs 1,000 limit');
       app.doesNotSee('December spending');
@@ -54,7 +54,7 @@ void main() {
       await app.store.saveBudget(budgetOf(80));
       await app.settle();
       app.sees('Rs 80 left');
-      app.sees('Safe to spend Rs 80 today');
+      app.sees('Rs 80 for today');
       await app.store.setBudgetFigure('perDay');
       await app.settle();
       app.sees('Rs 80');
@@ -160,14 +160,14 @@ void main() {
       );
       await app.store.saveBudget(budgetOf(1000));
       await app.settle();
-      app.sees('Safe to spend Rs 250 a day for the remaining 4 days');
+      app.sees('Rs 250 a day for the next 4 days');
       await app.tap('Edit');
       await app.tap('Set aside bills to come');
       app.sees('Rs 1,000 left, Rs 200 a day until 31 December');
       await app.tap('Save budget');
       app.sees('after Rs 200 for bills to come');
       app.sees('Rs 1,000 left');
-      app.sees('Safe to spend Rs 200 a day for the remaining 4 days');
+      app.sees('Rs 200 a day for the next 4 days');
     });
 
     appTest('card can be customised, and stays that way', (app) async {
@@ -180,7 +180,7 @@ void main() {
       app.doesNotSee('Edit');
       app.sees('Rs 1,550 left');
 
-      app.sees('Safe to spend Rs 387.50 a day for the remaining 4 days');
+      app.sees('Rs 387.50 a day for the next 4 days');
       await app.tap('Daily spending');
       app.sees('Rs 387.50');
       app.sees('a day for the next 4 days, Rs 1,550 left');
@@ -194,7 +194,7 @@ void main() {
         closeTo(0.5, 0.001),
       );
       expect(find.byKey(const ValueKey('day 1')), findsNothing);
-      await app.tap('10 bars');
+      await app.tap('Blocks');
       app.sees('50% of the budget used');
 
       // Going back keeps what was typed on the budget screen.

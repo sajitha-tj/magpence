@@ -281,7 +281,7 @@ void main() {
           for (final look in [
             'Daily spending',
             'One bar',
-            '10 bars',
+            'Blocks',
             'Bar per day',
             'Money left',
           ]) {

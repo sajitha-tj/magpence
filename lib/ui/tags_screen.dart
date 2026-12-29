@@ -2,9 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../domain/entry.dart';
-import '../domain/money.dart';
 import 'day_panel.dart';
-import 'icons.dart';
 import 'pickers.dart';
 import 'scope.dart';
 import 'theme.dart';
@@ -108,7 +106,7 @@ class _TagsScreenState extends State<TagsScreen> {
 Iterable<Entry> _recordsOf(BuildContext context, String tag) =>
     context.store.entries.where((e) => e.tagIds.contains(tag));
 
-/// Income and expenses, each with an arrow. One that is zero is left out.
+/// Income and expenses, each with its sign. One that is zero is left out.
 class _TagTotals extends StatelessWidget {
   const _TagTotals(this.records);
 
@@ -116,29 +114,22 @@ class _TagTotals extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final totals = Totals.of(records);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        for (final (name, icon, amount, color) in [
-          ('Income', 'rise', totals.income, c.income),
-          ('Expenses', 'fall', totals.expense, c.expense),
+        for (final (type, amount) in [
+          (EntryType.income, totals.income),
+          (EntryType.expense, totals.expense),
         ])
           if (amount > 0)
             FitAmount(
-              Row(
-                spacing: 4,
-                children: [
-                  MagIcon(icon, color: color, size: 16),
-                  Text(
-                    formatMoney(amount, context.store.currency),
-                    semanticsLabel:
-                        '$name ${formatMoney(amount, context.store.currency)}',
-                    style: context.amount.copyWith(color: color),
-                  ),
-                ],
+              Text(
+                signedAmount(context, type, amount),
+                style: context.amount.copyWith(
+                  color: colorOfType(context, type),
+                ),
               ),
             ),
       ],

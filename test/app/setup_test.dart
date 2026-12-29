@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
 import 'package:magpence/ui/theme.dart';
-import 'package:magpence/ui/icons.dart';
 import 'package:magpence/ui/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -555,52 +554,25 @@ void main() {
       await app.store.moveToTrash('gone');
       await open(app);
 
-      // The amounts on the line of a tag, with their arrows.
-      List<(String, String, Color?)> amounts(String tag) => [
-        for (final row
-            in find
-                .descendant(
-                  of: find.ancestor(
-                    of: find.text('#$tag'),
-                    matching: find.byType(InkWell),
-                  ),
-                  matching: find.byType(FitAmount),
-                )
-                .evaluate())
-          (
-            app.tester
-                .widget<MagIcon>(
-                  find.descendant(
-                    of: find.byElementPredicate((e) => e == row),
-                    matching: find.byType(MagIcon),
-                  ),
-                )
-                .name,
-            app.tester
-                .widget<Text>(
-                  find.descendant(
-                    of: find.byElementPredicate((e) => e == row),
-                    matching: find.byType(Text),
-                  ),
-                )
-                .data!,
-            app.tester
-                .widget<Text>(
-                  find.descendant(
-                    of: find.byElementPredicate((e) => e == row),
-                    matching: find.byType(Text),
-                  ),
-                )
-                .style!
-                .color,
+      // The amounts on the line of a tag.
+      List<(String, Color?)> amounts(String tag) => [
+        for (final text in app.tester.widgetList<Text>(
+          find.descendant(
+            of: find.descendant(
+              of: find.ancestor(
+                of: find.text('#$tag'),
+                matching: find.byType(InkWell),
+              ),
+              matching: find.byType(FitAmount),
+            ),
+            matching: find.byType(Text),
           ),
+        ))
+          (text.data!, text.style!.color),
       ];
       final c = app.tester.element(find.text('#work')).colors;
-      expect(amounts('work'), [
-        ('rise', 'Rs 900', c.income),
-        ('fall', 'Rs 150.50', c.expense),
-      ]);
-      expect(amounts('trip'), [('fall', 'Rs 50.50', c.expense)]);
+      expect(amounts('work'), [('+900', c.income), ('−150.50', c.expense)]);
+      expect(amounts('trip'), [('−50.50', c.expense)]);
       // A transfer is neither income nor an expense.
       expect(amounts('moved'), isEmpty);
       app.sees('3 records');
@@ -620,7 +592,7 @@ void main() {
       await open(app);
       await app.tap('#work');
       app.sees('2 records');
-      app.sees('Rs 150');
+      app.sees('−150');
       app.sees('Desk');
       app.sees('Lamp');
       app.sees('Sun 2 Mar 2025');
@@ -630,9 +602,9 @@ void main() {
       await app.edit('Lamp');
       await app.keys('⌫⌫70');
       await app.tap('Save changes');
-      app.sees('Rs 170');
+      app.sees('−170');
       await app.back();
-      app.sees('Rs 170');
+      app.sees('−170');
       app.sees('2 records');
     });
 

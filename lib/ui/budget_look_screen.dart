@@ -64,7 +64,7 @@ class BudgetLookScreen extends StatelessWidget {
               const {
                 'days': 'Bar per day',
                 'one': 'One bar',
-                'blocks': '10 bars',
+                'blocks': 'Blocks',
               },
               store.budgetBars,
               store.setBudgetBars,

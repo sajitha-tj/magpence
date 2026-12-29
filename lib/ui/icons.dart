@@ -46,8 +46,6 @@ const _paths = <String, String>{
   'left': 'M15 5l-7 7 7 7',
   'right': 'M9 5l7 7-7 7',
   'next': 'M4 12h16M13 5l7 7-7 7',
-  'rise': 'M12 20V4M5 11l7-7 7 7',
-  'fall': 'M12 4v16M5 13l7 7 7-7',
   'down': 'M6 9l6 6 6-6',
   'check': 'M5 12l5 5 9-10',
   'edit': 'M4 20l1-5L16 4l4 4L9 19z',
