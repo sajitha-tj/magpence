@@ -544,28 +544,43 @@ abstract class _Picture extends CustomPainter {
     );
   }
 
+  /// Draws a bar of a chart from [at] down to [bottom].
+  void bar(Canvas canvas, Offset at, double width, double bottom, Color color) {
+    final corner = Radius.circular(width / 5);
+    canvas.drawRRect(
+      RRect.fromLTRBAndCorners(
+        at.dx,
+        at.dy,
+        at.dx + width,
+        bottom,
+        topLeft: corner,
+        topRight: corner,
+      ),
+      Paint()..color = color,
+    );
+  }
+
   /// Draws a coin with a dollar sign, turned by [degrees].
   void dollar(Canvas canvas, Offset at, double radius, double degrees) {
     canvas
       ..save()
       ..translate(at.dx, at.dy)
       ..rotate(degrees * pi / 180)
-      ..scale(radius / 46)
-      ..drawCircle(Offset.zero, 49.5, Paint()..color = Brand.ink)
-      ..drawCircle(Offset.zero, 42.5, Paint()..color = Brand.gold)
+      ..drawCircle(Offset.zero, radius + 3.5, Paint()..color = Brand.ink)
+      ..drawCircle(Offset.zero, radius - 3.5, Paint()..color = Brand.gold)
       ..drawCircle(
         Offset.zero,
-        33,
+        radius * 0.72,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 4
           ..color = Brand.white.withValues(alpha: 0.6),
       );
     final sign = TextPainter(
-      text: const TextSpan(
+      text: TextSpan(
         text: r'$',
         style: TextStyle(
-          fontSize: 50,
+          fontSize: radius * 1.085,
           height: 1,
           fontWeight: FontWeight.w900,
           color: Brand.ink,
@@ -732,18 +747,6 @@ class _LensPicture extends _Picture {
 
   @override
   void draw(Canvas canvas) {
-    void bar(double left, double top, double width, double bottom, Color c) =>
-        canvas.drawRRect(
-          RRect.fromLTRBAndCorners(
-            left,
-            top,
-            left + width,
-            bottom,
-            topLeft: Radius.circular(width / 5),
-            topRight: Radius.circular(width / 5),
-          ),
-          Paint()..color = c,
-        );
     for (final (left, top) in const [
       (-22.0, 640.0),
       (38.0, 550.0),
@@ -751,7 +754,7 @@ class _LensPicture extends _Picture {
       (158.0, 600.0),
       (218.0, 510.0),
     ]) {
-      bar(left, top, 42, 870, Brand.white);
+      bar(canvas, Offset(left, top), 42, 870, Brand.white);
     }
     const middle = Offset(176, 514);
     canvas
@@ -767,14 +770,14 @@ class _LensPicture extends _Picture {
       ..drawCircle(middle, 126, Paint()..color = Brand.white)
       ..save()
       ..clipPath(Path()..addOval(Rect.fromCircle(center: middle, radius: 126)));
-    bar(62, 490, 60, 600, Brand.blue);
-    bar(146, 424, 60, 600, Brand.deepBlue);
-    bar(230, 520, 60, 600, Brand.blue);
+    bar(canvas, const Offset(62, 490), 60, 600, Brand.blue);
+    bar(canvas, const Offset(146, 424), 60, 600, Brand.deepBlue);
+    bar(canvas, const Offset(230, 520), 60, 600, Brand.blue);
     canvas.restore();
   }
 }
 
-/// The magpie inside a phone, behind a shield.
+/// A phone with a coin and a chart in it, behind a shield.
 class _PhonePicture extends _Picture {
   const _PhonePicture(super.buttonRoom);
 
@@ -793,13 +796,21 @@ class _PhonePicture extends _Picture {
     if (scaleFor(size) < _Picture._smallest) return;
     super.paint(canvas, size);
     // Kept above the button, which is higher up on some phones.
-    const shieldBottom = 734.0;
+    const shieldBottom = 738.0;
     final room = buttonRoom / scaleFor(size);
     final lift = max(0.0, shieldBottom - (_Picture._height - room));
     canvas
-      ..translate(176, 523 - lift)
+      ..translate(176, 518 - lift)
       ..scale(0.88)
       ..drawPath(_shield, Paint()..color = Brand.white)
+      ..drawPath(
+        _shield,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 18.2
+          ..strokeJoin = StrokeJoin.round
+          ..color = Brand.white,
+      )
       ..save()
       ..clipPath(_shield)
       ..drawPath(_shade, Paint()..color = Brand.blue)
@@ -828,8 +839,17 @@ class _PhonePicture extends _Picture {
       )
       ..save()
       ..clipRRect(glass);
-    bird(canvas, const Offset(-249, 376), 470);
+    for (final (left, top, color) in const [
+      (-20.0, 700.0, Brand.white),
+      (38.0, 624.0, Brand.white),
+      (96.0, 674.0, Brand.deepBlue),
+      (154.0, 766.0, Brand.white),
+      (212.0, 798.0, Brand.white),
+    ]) {
+      bar(canvas, Offset(left, top), 42, 870, color);
+    }
     canvas.restore();
+    dollar(canvas, const Offset(92, 498), 60, -14);
   }
 }
 
