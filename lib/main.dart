@@ -7,6 +7,7 @@ import 'app.dart';
 import 'data/database.dart';
 import 'data/store.dart';
 import 'ui/about_screen.dart';
+import 'ui/widget_updates.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,5 +17,6 @@ Future<void> main() async {
   registerOwnLicence();
   final store = AppStore(AppDatabase());
   await store.load();
+  WidgetUpdates(store);
   runApp(MagpenceApp(store: store));
 }

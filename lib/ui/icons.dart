@@ -44,6 +44,7 @@ const _paths = <String, String>{
   'chart': 'M5 20v-8M12 20V4M19 20v-5',
   'sliders': 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM8 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   'search': 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5',
+  'widgets': 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   'filter': 'M4 6h16M7 12h10M10 18h4',
   'plus': 'M12 5v14M5 12h14',
   'close': 'M6 6l12 12M18 6L6 18',
@@ -144,6 +145,35 @@ void paintIcon(
     weight,
   ).paint(canvas, Size.square(size));
   canvas.restore();
+}
+
+/// The lines of an icon for Android to draw: only absolute M, L, C and Z, on
+/// the grid of 24 by 24.
+String iconLines(String name) {
+  final sink = _LineSink();
+  writeSvgPathDataToPath(_paths[name] ?? _paths['tag']!, sink);
+  return sink.parts.join(' ');
+}
+
+class _LineSink extends PathProxy {
+  final parts = <String>[];
+
+  void _add(String letter, List<double> numbers) => parts.add(
+    '$letter${numbers.map((n) => (n * 100).round() / 100).join(',')}',
+  );
+
+  @override
+  void moveTo(double x, double y) => _add('M', [x, y]);
+
+  @override
+  void lineTo(double x, double y) => _add('L', [x, y]);
+
+  @override
+  void cubicTo(double a, double b, double c, double d, double x, double y) =>
+      _add('C', [a, b, c, d, x, y]);
+
+  @override
+  void close() => parts.add('Z');
 }
 
 class _PathSink extends PathProxy {

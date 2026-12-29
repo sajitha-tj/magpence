@@ -50,7 +50,7 @@ class BudgetLookScreen extends StatelessWidget {
               style: context.muted,
             ),
             const SizedBox(height: 8),
-            BudgetCard(own ?? _sample(now), now),
+            BudgetCard(own ?? sampleBudget(now), now),
             const SizedBox(height: 12),
             choice(
               'Focus on',
@@ -74,23 +74,23 @@ class BudgetLookScreen extends StatelessWidget {
       ),
     );
   }
-
-  /// A month that is going well, for when there is no budget yet.
-  static BudgetStatus _sample(DateTime now) => BudgetStatus(
-    const Budget(id: 'sample', limit: 60000000, categories: {'sample': null}),
-    year: now.year,
-    month: now.month,
-    now: now,
-    entries: [
-      for (var day = 1; day <= now.day; day++)
-        Entry(
-          id: '$day',
-          type: EntryType.expense,
-          amount: const [1200, 2400, 600, 1800, 900][day % 5] * 1000,
-          accountId: '',
-          categoryId: 'sample',
-          when: DateTime(now.year, now.month, day),
-        ),
-    ],
-  );
 }
+
+/// A month that is going well, for when there is no budget yet.
+BudgetStatus sampleBudget(DateTime now) => BudgetStatus(
+  const Budget(id: 'sample', limit: 60000000, categories: {'sample': null}),
+  year: now.year,
+  month: now.month,
+  now: now,
+  entries: [
+    for (var day = 1; day <= now.day; day++)
+      Entry(
+        id: '$day',
+        type: EntryType.expense,
+        amount: const [1200, 2400, 600, 1800, 900][day % 5] * 1000,
+        accountId: '',
+        categoryId: 'sample',
+        when: DateTime(now.year, now.month, day),
+      ),
+  ],
+);

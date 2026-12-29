@@ -1,9 +1,12 @@
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/phone_widgets.dart';
+import '../domain/entry.dart';
 import '../domain/entry_filter.dart';
 import '../domain/period.dart';
 import 'analytics_screen.dart';
+import 'budget_screen.dart';
 import 'entry_screen.dart';
 import 'home_screen.dart';
 import 'icons.dart';
@@ -36,10 +39,47 @@ class _ShellState extends State<Shell> {
         if (mounted) setState(() {});
       },
     );
+    onWidgetTap(_openFromWidget);
+    openedWidget().then((link) {
+      if (link != null) _openFromWidget(link);
+    });
+  }
+
+  /// Goes to what a widget on the home screen was tapped for.
+  void _openFromWidget(String link) {
+    if (!mounted) return;
+    final [place, ...rest] = link.split(':');
+    final navigator = Navigator.of(context);
+    if (place == 'add') {
+      final id = rest.firstOrNull;
+      final category = context.readStore
+          .activeCategories(EntryType.expense)
+          .where((c) => c.id == id)
+          .firstOrNull
+          ?.id;
+      if (continueEntry(category: category)) return;
+      openEntryScreen(context, category: category);
+    } else if (place == 'budget' || place == 'analytics') {
+      // A record that is being typed stays where it is.
+      var isBusy = false;
+      navigator.popUntil((route) {
+        isBusy =
+            route is PageRoute &&
+            route.fullscreenDialog &&
+            !isEmptyEntry(route);
+        return route.isFirst || isBusy;
+      });
+      if (isBusy) return;
+      if (place == 'analytics') return setState(() => _tab = 2);
+      navigator.push(
+        MaterialPageRoute<void>(builder: (_) => const BudgetScreen()),
+      );
+    }
   }
 
   @override
   void dispose() {
+    onWidgetTap(null);
     _opened.dispose();
     super.dispose();
   }

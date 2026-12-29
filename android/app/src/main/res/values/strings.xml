@@ -3,4 +3,21 @@
     <string name="save_undone">The last save didn’t finish. Your files are as they were before it.</string>
     <string name="save_kept">A save didn’t finish. The old file is kept in Settings, under Backup.</string>
     <string name="save_broken">The last save didn’t finish. Please save the file again.</string>
+    <string name="widget_days_name">Day by day</string>
+    <string name="widget_days_about">What you can spend a day, with a bar for each day of the month.</string>
+    <string name="widget_bar_name">Budget left</string>
+    <string name="widget_bar_about">What you can spend a day, and how much of the budget is used.</string>
+    <string name="widget_month">This month</string>
+    <string name="widget_in">In</string>
+    <string name="widget_out">Out</string>
+    <string name="widget_month_about">Your income, expenses and what you saved.</string>
+    <string name="widget_add_name">Quick add button</string>
+    <string name="widget_add_about">Opens the Add screen.</string>
+    <string name="widget_categories_name">Quick add with categories</string>
+    <string name="widget_categories_about">Opens the Add screen with the category picked.</string>
+    <string name="widget_safe">Safe to spend</string>
+    <string name="widget_no_budget">No budget this month. Tap to set one.</string>
+    <string name="widget_open_app">Open Magpence to see your amounts.</string>
+    <string name="widget_add">Add a transaction</string>
+    <string name="widget_more">More</string>
 </resources>

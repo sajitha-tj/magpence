@@ -19,11 +19,13 @@ import 'widgets.dart';
 
 /// Opens the screen that adds a record, or edits [entry] when it is given.
 ///
-/// [account] is a separate account that a new record is for.
+/// [account] is a separate account that a new record is for, and [category] the
+/// category that is picked at first.
 Future<void> openEntryScreen(
   BuildContext context, {
   Entry? entry,
   String? account,
+  String? category,
 }) {
   final edited = entry?.original ?? entry;
   final store = context.readStore;
@@ -40,7 +42,8 @@ Future<void> openEntryScreen(
     context,
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => EntryScreen(entry: edited, account: account),
+      builder: (_) =>
+          EntryScreen(entry: edited, account: account, category: category),
     ),
   );
 }
@@ -70,11 +73,36 @@ Future<void> deleteEntry(BuildContext context, Entry entry) async {
   );
 }
 
+/// The screen for a new record that is open, if there is one.
+_EntryScreenState? _front;
+
+/// Whether [route] is a new record in which nothing was typed yet.
+bool isEmptyEntry(Route<dynamic> route) {
+  final open = _front;
+  return open != null && !open._isTyped && ModalRoute.of(open.context) == route;
+}
+
+/// Goes on with the new record that is on the screen, so that a tap on a widget
+/// never throws away what was typed. False when there is none. An empty one
+/// goes away, as its time can be from hours ago.
+bool continueEntry({String? category}) {
+  final open = _front;
+  if (open == null) return false;
+  final route = ModalRoute.of(open.context);
+  if (route == null || !route.isCurrent) return false;
+  if (!open._isTyped) {
+    Navigator.of(open.context).removeRoute(route);
+    return false;
+  }
+  if (category != null) open._useCategory(category);
+  return true;
+}
+
 class EntryScreen extends StatefulWidget {
-  const EntryScreen({super.key, this.entry, this.account});
+  const EntryScreen({super.key, this.entry, this.account, this.category});
 
   final Entry? entry;
-  final String? account;
+  final String? account, category;
 
   @override
   State<EntryScreen> createState() => _EntryScreenState();
@@ -100,6 +128,11 @@ class _EntryScreenState extends State<EntryScreen>
 
   Entry? get _old => widget.entry;
 
+  bool get _isTyped =>
+      _sum.expression.isNotEmpty ||
+      _note.text.trim().isNotEmpty ||
+      _tags.isNotEmpty;
+
   /// The currency of the account, which another choice of account never
   /// changes.
   Currency get _currency => _store.currencyOf(_account);
@@ -116,7 +149,9 @@ class _EntryScreenState extends State<EntryScreen>
       _categories[type] = _store.activeCategories(type).firstOrNull?.id;
     }
     if (e == null) {
+      _front = this;
       _type = EntryType.expense;
+      if (widget.category case final id?) _categories[_type] = id;
       _sum = const Calculator();
       _account = widget.account ?? _store.defaultAccount.id;
       final now = clock.now();
@@ -137,6 +172,7 @@ class _EntryScreenState extends State<EntryScreen>
 
   @override
   void dispose() {
+    if (_front == this) _front = null;
     _note.dispose();
     super.dispose();
   }
@@ -154,6 +190,11 @@ class _EntryScreenState extends State<EntryScreen>
           .firstOrNull
           ?.id;
     }
+  });
+
+  void _useCategory(String id) => setState(() {
+    _type = EntryType.expense;
+    _categories[_type] = id;
   });
 
   /// Keeps a message clear of the Save button.

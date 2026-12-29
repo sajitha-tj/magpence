@@ -1501,6 +1501,39 @@ class AppStore extends ChangeNotifier {
     return last != null && !last.archived ? last.id : otherCategory(type);
   }
 
+  /// Whether the widgets on the home screen show dots in place of amounts.
+  bool get hideOnWidgets => _settings['widgetsHide'] == 'on';
+
+  /// The categories on the Quick add widget: the ones that were picked, and
+  /// others in place of any that are no longer in use.
+  List<CategoryRow> get quickCategories {
+    final all = activeCategories(EntryType.expense);
+    final wanted = [
+      ...?_settings['widgetCategories']?.split(','),
+      for (final id in _quickAtFirst) 'expense-$id',
+      for (final c in all) c.id,
+    ];
+    return [
+      for (final id in wanted.toSet())
+        ?all.where((c) => c.id == id).firstOrNull,
+    ].take(_quickAtFirst.length).toList();
+  }
+
+  static const _quickAtFirst = ['food', 'groceries', 'transport', 'shopping'];
+
+  /// Puts a category in a place on the Quick add widget. One that is there
+  /// already changes places with it.
+  Future<void> setQuickCategory(int place, String id) {
+    final ids = [for (final c in quickCategories) c.id];
+    final before = ids.indexOf(id);
+    if (before >= 0) ids[before] = ids[place];
+    ids[place] = id;
+    return _set('widgetCategories', ids.join(','));
+  }
+
+  Future<void> setHideOnWidgets(bool on) =>
+      _set('widgetsHide', on ? 'on' : 'off');
+
   Future<void> setBudgetFigure(String value) => _set('budgetFigure', value);
   Future<void> setBudgetBars(String value) => _set('budgetBars', value);
   Future<void> setHomeCards(List<HomeSlot> slots) =>

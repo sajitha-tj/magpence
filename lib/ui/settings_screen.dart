@@ -20,6 +20,7 @@ import 'scope.dart';
 import 'tags_screen.dart';
 import 'trash_screen.dart';
 import 'widgets.dart';
+import 'widgets_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -102,6 +103,13 @@ class SettingsScreen extends StatelessWidget {
               subtitle: 'Choose the cards and their order',
               onTap: () => open(const ArrangeHomeScreen()),
             ),
+            if (Theme.of(context).platform == TargetPlatform.android)
+              LinkRow(
+                leading: const MagIcon('widgets'),
+                title: 'Widgets',
+                subtitle: 'For the home screen of your phone',
+                onTap: () => open(const WidgetsScreen()),
+              ),
           ],
           [
             LinkRow(

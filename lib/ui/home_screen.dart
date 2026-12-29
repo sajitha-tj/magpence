@@ -304,7 +304,8 @@ Color netColor(Palette p, int net) => net == 0
     ? p.ink
     : Color.lerp(net > 0 ? p.income : p.expense, p.mute, 0.35)!;
 
-String _netWord(int net) => net < 0 ? 'lost' : 'saved';
+/// What the difference between income and expenses is called.
+String netWord(int net) => net < 0 ? 'lost' : 'saved';
 
 /// The card that stands out: what was spent this month, with a bar for each
 /// day.
@@ -446,7 +447,7 @@ class _MonthCard extends StatelessWidget {
           Text('This month', style: context.title),
           Text(
             '${formatMoney(totals.net.abs(), currency)} '
-            '${_netWord(totals.net)}',
+            '${netWord(totals.net)}',
             style: context.amount.copyWith(color: netColor(c, totals.net)),
           ),
         ),
@@ -501,7 +502,7 @@ class _TotalsCard extends StatelessWidget {
           Text(title, style: context.title),
           Text(
             '${formatMoney(totals.net.abs(), currency)} '
-            '${_netWord(totals.net)}',
+            '${netWord(totals.net)}',
             style: context.amount,
           ),
         ),

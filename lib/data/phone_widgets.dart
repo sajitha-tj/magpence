@@ -1,0 +1,74 @@
+import 'package:flutter/services.dart';
+
+const _channel = MethodChannel('magpence/widgets');
+
+/// The widgets that the app has for the home screen. Android knows them by
+/// these names too.
+enum PhoneWidget {
+  days('Day by day', 'Safe to spend, with a bar for each day', 368, 176),
+  bar('Budget left', 'Safe to spend, and how much is used', 368, 176),
+  month('This month', 'Income, expenses and what you saved', 368, 176),
+  add('Quick add button', 'Opens the Add screen', 80, 80),
+  categories(
+    'Quick add with categories',
+    'Opens it with the category picked',
+    368,
+    84,
+  );
+
+  const PhoneWidget(this.label, this.about, this.width, this.height);
+
+  final String label;
+  final String about;
+
+  /// The size of its picture.
+  final int width, height;
+}
+
+/// Hands the widgets what they show.
+Future<void> updateWidgets(String data) => _ask('update', {'data': data});
+
+/// What the tap on a widget that started the app was for, or null.
+Future<String?> openedWidget() => _ask('opened');
+
+/// Calls [open] when a widget is tapped while the app is running.
+void onWidgetTap(void Function(String link)? open) =>
+    _channel.setMethodCallHandler(
+      open == null
+          ? null
+          : (call) async {
+              if (call.method == 'open') open(call.arguments as String);
+            },
+    );
+
+/// Whether the home screen can be asked to add a widget.
+Future<bool> canAddWidgets() async => await _ask<bool>('canAdd') ?? false;
+
+/// Has the home screen ask where to put [widget]. False when it can't.
+Future<bool> addWidget(PhoneWidget widget) async =>
+    await _ask<bool>('add', {'kind': widget.name}) ?? false;
+
+/// A picture of [widget], drawn by the same code as the widget itself.
+Future<Uint8List?> pictureOf(
+  PhoneWidget widget,
+  String data, {
+  required bool dark,
+}) => _ask('picture', {
+  'kind': widget.name,
+  'data': data,
+  'dark': dark,
+  'width': widget.width,
+  'height': widget.height,
+});
+
+/// Null where there are no widgets, as in a test. A widget that can't be shown
+/// must never get in the way of the app itself.
+Future<T?> _ask<T>(String method, [Map<String, Object?>? details]) async {
+  try {
+    return await _channel.invokeMethod<T>(method, details);
+  } on MissingPluginException {
+    return null;
+  } on PlatformException {
+    return null;
+  }
+}
