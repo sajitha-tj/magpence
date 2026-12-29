@@ -58,8 +58,11 @@ class _AboutScreenState extends State<AboutScreen> {
           Panel(
             children: [
               const Text(
-                'Magpence is a small, friendly budget app that keeps your '
-                'money records in your hands.',
+                'Magpence is a small, friendly budget app that helps you see '
+                'where your money goes. Note down what you spend and earn, '
+                'set a budget for the month, and see how much is safe to '
+                'spend each day. It works offline and needs no sign-up. Your '
+                'records stay on your phone, in your hands.',
               ),
               const Text('It is free and open source, licensed under GPL-3.0.'),
               Row(
