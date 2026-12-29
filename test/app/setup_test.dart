@@ -73,6 +73,38 @@ void main() {
       app.sees(titles.last);
     }, currency: null);
 
+    appTest('a tap anywhere turns the page, but does not start', (app) async {
+      // On the headline, the picture and an empty edge.
+      const places = [Offset(100, 130), Offset(100, 600), Offset(385, 400)];
+      for (final (i, place) in places.indexed) {
+        app.sees(titles[i]);
+        await app.tester.tapAt(place);
+        await app.settle();
+      }
+      for (final place in places) {
+        await app.tester.tapAt(place);
+        await app.settle();
+      }
+      app.sees(titles.last);
+      app.doesNotSee(question);
+    }, currency: null);
+
+    for (final gap in [0, 50, 100, 200, 300]) {
+      appTest('a double tap turns one page, $gap ms apart', (app) async {
+        for (final title in titles.skip(1)) {
+          // Where the last page has its button.
+          const place = Offset(195, 770);
+          await app.tester.tapAt(place);
+          await app.tester.pump();
+          await app.tester.pump(Duration(milliseconds: gap));
+          await app.tester.tapAt(place);
+          await app.settle();
+          app.sees(title);
+        }
+        app.doesNotSee(question);
+      }, currency: null);
+    }
+
     appTest('the back button goes back one page', currency: null, (app) async {
       Future<void> back() async {
         await app.tester.binding.handlePopRoute();
@@ -135,7 +167,7 @@ void main() {
       for (final title in titles.skip(1)) {
         await app.tester.tap(find.byTooltip('Next page'));
         await app.tester.pump();
-        await app.tester.pump();
+        await app.tester.pump(const Duration(milliseconds: 400));
         app.sees(title);
         expect(
           app.tester.getTopLeft(find.text(title)).dx,

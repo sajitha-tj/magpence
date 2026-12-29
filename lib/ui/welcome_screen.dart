@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
@@ -59,29 +60,47 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   final _controller = PageController();
   int _page = 0;
 
+  /// Runs while a page comes in, so that a double tap goes one page further
+  /// and not two.
+  Timer? _turning;
+
+  bool get _isTurning => _turning?.isActive ?? false;
+
+  void _startTurning() => setState(() {
+    _turning?.cancel();
+    _turning = Timer(_turnTime, () => setState(() {}));
+  });
+
   bool get _last => _page == _pages.length - 1;
 
   @override
   void dispose() {
+    _turning?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
   void _go(int page) {
+    _startTurning();
     if (MediaQuery.disableAnimationsOf(context)) {
       _controller.jumpToPage(page);
     } else {
       _controller.animateToPage(
         page,
-        duration: const Duration(milliseconds: 350),
+        duration: _turnTime,
         curve: Curves.easeOutCubic,
       );
     }
   }
 
-  void _start() =>
-      Navigator.of(context)
-          .push(MaterialPageRoute<void>(builder: (_) => const _CurrencyStep()));
+  /// Goes to the next page, or on to the question from the last one.
+  void _next() {
+    if (_isTurning) return;
+    if (!_last) return _go(_page + 1);
+    _startTurning();
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const _CurrencyStep()));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -98,10 +117,20 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
           backgroundColor: page.color,
           body: Stack(
             children: [
-              PageView(
-                controller: _controller,
-                onPageChanged: (page) => setState(() => _page = page),
-                children: _pages,
+              // A tap anywhere turns the page too, up to the last one. Only its
+              // button goes on to the question.
+              GestureDetector(
+                onTap: _last ? null : _next,
+                excludeFromSemantics: true,
+                // A touch would stop the page halfway.
+                child: AbsorbPointer(
+                  absorbing: _isTurning,
+                  child: PageView(
+                    controller: _controller,
+                    onPageChanged: (page) => setState(() => _page = page),
+                    children: _pages,
+                  ),
+                ),
               ),
               if (!_last)
                 Positioned(
@@ -130,7 +159,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
                   rest: _page < 2
                       ? Brand.ink.withValues(alpha: 0.22)
                       : Brand.white.withValues(alpha: 0.3),
-                  onPressed: _last ? _start : () => _go(_page + 1),
+                  onPressed: _next,
                 ),
               ),
             ],
@@ -160,6 +189,7 @@ SystemUiOverlayStyle _barsOver(Color color, {Color? bottom}) {
 /// How much further down the top of a page starts under a tall status bar.
 double _below(double statusBar) => max(0, statusBar - 24);
 
+const _turnTime = Duration(milliseconds: 350);
 const _buttonSize = 76.0;
 const _buttonGap = 30.0;
 const _startLabel = 'Start using Magpence';
