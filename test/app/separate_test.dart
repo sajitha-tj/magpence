@@ -342,7 +342,7 @@ void main() {
       // The position in the list is no rate.
       app.doesNotSee('USD, display order');
       await app.tap('USD, buying rate');
-      app.sees(r'$1 is Rs 330.25.');
+      app.doesNotSee(r'$1 is Rs 330.25.');
       await app.tap('Use this rate');
       app.sees('rates.bank.lk, 28 December 2026');
       await app.back();

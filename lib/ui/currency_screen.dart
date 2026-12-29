@@ -615,20 +615,27 @@ class _BankRateScreenState extends State<BankRateScreen> with OneAtATime {
                     ),
                 ],
               ),
+              const SizedBox(height: 8),
               Caution(
                 'Buying is usually what the bank gives you for ${oneOf(c)}, '
                 'and selling is what you pay for it. '
                 '${usual == null ? 'There is no other rate to compare with, so check the number on your bank’s page.' : 'The rate you had is ${formatRate(usual, store.currency)}.'}',
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               FieldBox(
                 label: 'The bank’s number is for',
                 text: _amountOf(_unit),
                 onTap: () => once(_pickUnit),
               ),
-              if (value != null)
-                Caution('${oneOf(c)} is ${formatRate(value, store.currency)}.'),
-              const SizedBox(height: 8),
+              // The number itself says it when it is for one.
+              if (value != null && _unit != RateUnit.one) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '${oneOf(c)} is ${formatRate(value, store.currency)}.',
+                  style: context.muted,
+                ),
+              ],
+              const SizedBox(height: 16),
               FilledButton(
                 onPressed: picked == null
                     ? null
