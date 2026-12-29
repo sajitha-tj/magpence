@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:magpence/ui/analytics_screen.dart';
 import 'package:magpence/ui/budget_card.dart';
 import 'package:magpence/ui/home_screen.dart';
 import 'package:magpence/ui/theme.dart';
@@ -42,6 +43,20 @@ void main() {
         // Large and bold, so 3 is enough.
         expect(_contrast(perDayColor(p), p.hero), greaterThan(3));
       });
+
+      test(
+        '$name in $mode has a red overspent amount that is easy to read',
+        () {
+          final red = overspentColor(p);
+          // Large and bold, so 3 is enough.
+          expect(_contrast(red, p.hero), greaterThan(3));
+          expect(red.r, greaterThan(red.g));
+          expect(
+            HSLColor.fromColor(red).hue,
+            anyOf(greaterThan(345), lessThan(5)),
+          );
+        },
+      );
 
       test('$name in $mode has quiet colours for saved and lost', () {
         final (saved, lost) = (netColor(p, 1), netColor(p, -1));

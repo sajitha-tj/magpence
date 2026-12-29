@@ -296,6 +296,11 @@ class _Picked extends StatelessWidget {
   );
 }
 
+/// The soft red of an overspent amount on the strong card.
+Color overspentColor(Palette p) => p.heroInk.computeLuminance() < 0.5
+    ? const Color(0xFFA30F22)
+    : const Color(0xFFFFB3B8);
+
 /// What was saved or overspent, with the income and expenses behind it.
 class _SavedCard extends StatelessWidget {
   const _SavedCard(this.a);
@@ -359,7 +364,7 @@ class _SavedCard extends StatelessWidget {
                   height: 1.2,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -1.1,
-                  color: c.heroInk,
+                  color: net < 0 ? overspentColor(c) : c.heroInk,
                 ),
               ),
             ),

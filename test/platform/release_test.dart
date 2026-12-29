@@ -49,10 +49,10 @@ void main() {
 
   // Whoever has the release key can publish updates in Magpence's name.
   test('git ignores the release key and its password', () {
-    final ignored = _read('android/.gitignore').split(RegExp(r'\r?\n'));
+    final ignored = _read('.gitignore').split(RegExp(r'\r?\n'));
     expect(
       ignored,
-      containsAll(['key.properties', '**/*.jks', '**/*.keystore', '**/*.p12']),
+      containsAll(['key.properties', '*.jks', '*.keystore', '*.p12']),
     );
   });
 

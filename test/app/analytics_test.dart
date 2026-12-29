@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
+import 'package:magpence/ui/analytics_screen.dart';
 import 'package:magpence/ui/charts.dart';
+import 'package:magpence/ui/theme.dart';
 import 'package:magpence/ui/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -50,8 +52,13 @@ void main() {
       await app.tap('June');
       app.sees('Overspent in June');
       app.sees('Rs 70');
+      Color? amount(String text) =>
+          app.tester.widget<Text>(find.text(text)).style?.color;
+      final colors = palettes['magpie']!.$1;
+      expect(amount('Rs 70'), overspentColor(colors));
       app.sees('You saved Rs 270 in May');
       await app.button('Earlier');
+      expect(amount('Rs 270'), colors.heroInk);
       app.sees('You overspent Rs 100 in April');
       await app.button('Earlier');
       app.sees('Rs 20 less than in March');

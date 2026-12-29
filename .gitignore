@@ -46,3 +46,9 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# The release key and its password, wherever they are
+key.properties
+*.keystore
+*.jks
+*.p12

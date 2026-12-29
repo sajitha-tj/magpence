@@ -73,6 +73,19 @@ android {
     }
 }
 
+// Says so when a release is built without its key.
+if (releaseKey == null) {
+    gradle.taskGraph.whenReady {
+        if (allTasks.any { it.project == project && it.name in listOf("packageRelease", "bundleRelease") }) {
+            // Flutter runs Gradle quietly, which hides anything less than this.
+            logger.error(
+                "WARNING: There is no android/key.properties, so this release is signed with the " +
+                    "debug key. Don't publish it: it can't update Magpence.",
+            )
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
