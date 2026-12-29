@@ -28,6 +28,31 @@ Future<void> openEntryScreen(BuildContext context, {Entry? entry}) {
   );
 }
 
+/// Moves [entry] to the trash after asking, and closes the screen or panel
+/// that [context] is on.
+Future<void> deleteEntry(BuildContext context, Entry entry) async {
+  final store = context.readStore;
+  final messenger = ScaffoldMessenger.of(context);
+  final navigator = Navigator.of(context);
+  // A skipped record never counted, so there is nothing to lose.
+  if (!entry.pending &&
+      !await confirm(
+        context,
+        title: 'Delete this transaction?',
+        text: 'You can bring it back from the trash for 30 days.',
+        action: 'Delete',
+      )) {
+    return;
+  }
+  await store.moveToTrash(entry.id);
+  navigator.pop();
+  say(
+    messenger,
+    entry.pending ? 'Skipped' : 'Moved to trash',
+    onUndo: () => store.restore(entry.id),
+  );
+}
+
 class EntryScreen extends StatefulWidget {
   const EntryScreen({super.key, this.entry});
 
@@ -184,29 +209,6 @@ class _EntryScreenState extends State<EntryScreen>
         onUndo: () => _store.saveEntry(old),
       );
     }
-  }
-
-  Future<void> _delete() async {
-    final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
-    final id = _old!.id;
-    // A skipped record never counted, so there is nothing to lose.
-    if (!_old!.pending &&
-        !await confirm(
-          context,
-          title: 'Delete this transaction?',
-          text: 'You can bring it back from the trash for 30 days.',
-          action: 'Delete',
-        )) {
-      return;
-    }
-    await _store.moveToTrash(id);
-    navigator.pop();
-    say(
-      messenger,
-      _old!.pending ? 'Skipped' : 'Moved to trash',
-      onUndo: () => _store.restore(id),
-    );
   }
 
   Future<void> _pickDate() async {
@@ -427,7 +429,7 @@ class _EntryScreenState extends State<EntryScreen>
             IconTap(
               'trash',
               _old!.pending ? 'Skip transaction' : 'Delete transaction',
-              () => once(_delete),
+              () => once(() => deleteEntry(context, _old!)),
               color: context.colors.expense,
             ),
           const SizedBox(width: 4),

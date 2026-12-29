@@ -12,6 +12,7 @@ import 'budget_card.dart';
 import 'budget_screen.dart';
 import 'budget_status.dart';
 import 'entry_screen.dart';
+import 'entry_view.dart';
 import 'icons.dart';
 import 'recurring_screen.dart';
 import 'scope.dart';
@@ -255,7 +256,7 @@ class HomeScreen extends StatelessWidget {
             ),
           ),
           for (final e in entries.take(5))
-            EntryTile(e, onTap: () => openEntryScreen(context, entry: e)),
+            EntryTile(e, onTap: () => openEntryView(context, e)),
         ],
       ),
     ];

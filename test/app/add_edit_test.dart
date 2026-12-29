@@ -158,7 +158,7 @@ void main() {
       ),
     ]);
     await app.tab('Transactions');
-    await app.tap('Taxi');
+    await app.edit('Taxi');
     app.sees('Edit transaction');
     app.sees('Rs 1,250.50');
     app.sees('Transport');
@@ -183,7 +183,7 @@ void main() {
   appTest('closing without saving changes nothing', (app) async {
     await app.save([record(10, note: 'Tea')]);
     await app.tab('Transactions');
-    await app.tap('Tea');
+    await app.edit('Tea');
     await app.keys('99');
     await app.button('Close');
     expect(app.store.entries.single.amount, 10000);
@@ -192,7 +192,7 @@ void main() {
   appTest('deletes a record, and brings it back with Undo', (app) async {
     await app.save([record(10, note: 'Tea')]);
     await app.tab('Transactions');
-    await app.tap('Tea');
+    await app.edit('Tea');
     await app.button('Delete transaction');
     app.sees('Delete this transaction?');
     await app.tap('Cancel');
@@ -229,7 +229,7 @@ void main() {
     Future<void> edit(AppDriver app, String shown) async {
       await app.store.setCurrency('JPY');
       await app.tab('Transactions');
-      await app.tap('Tea');
+      await app.edit('Tea');
       app.sees(shown);
       await app.type('Note', 'Green tea');
       await app.tap('Save changes');
@@ -252,7 +252,7 @@ void main() {
       await app.save([record(12.5, note: 'Tea')]);
       await app.store.setCurrency('JPY');
       await app.tab('Transactions');
-      await app.tap('Tea');
+      await app.edit('Tea');
       await app.keys('⌫4');
       await app.tap('Save changes');
       expect(app.store.entries.single.amount, 14000);
@@ -267,7 +267,7 @@ void main() {
       record(50, type: EntryType.transfer, to: card, note: 'Move'),
     ]);
     await app.tab('Transactions');
-    await app.tap('Move');
+    await app.edit('Move');
     app.sees('Card');
     await app.type('Note', 'Pay off');
     await app.tap('Save changes');
@@ -285,7 +285,7 @@ void main() {
       record(50, type: EntryType.transfer, to: bank, note: 'Move'),
     ]);
     await app.tab('Transactions');
-    await app.tap('Move');
+    await app.edit('Move');
     await app.tap('Expense');
     await app.tap('Save changes');
     final e = app.store.entries.single;
@@ -297,7 +297,7 @@ void main() {
   appTest('editing keeps where the record came from', (app) async {
     await app.save([record(10, note: 'Tea', source: 'sms')]);
     await app.tab('Transactions');
-    await app.tap('Tea');
+    await app.edit('Tea');
     await app.keys('5');
     await app.tap('Save changes');
     expect(app.store.entries.single.amount, 105000);
@@ -333,7 +333,7 @@ void main() {
   appTest('a double tap on delete goes back one screen only', (app) async {
     await app.save([record(10, note: 'Tea')]);
     await app.tab('Transactions');
-    await app.tap('Tea');
+    await app.edit('Tea');
     await app.doubleTap(find.byTooltip('Delete transaction'));
     await app.doubleTap('Delete');
     app.sees('December 2026');
@@ -366,7 +366,7 @@ void main() {
       record(10, note: 'Tea', tags: [trip, work]),
     ]);
     await app.tab('Transactions');
-    await app.tap('Tea');
+    await app.edit('Tea');
     await app.tap('Tags');
     await app.tap(find.widgetWithText(ListTile, '#trip'));
     await app.tap('Done');
@@ -413,7 +413,7 @@ void main() {
       await app.store.setAccountArchived(bank, true);
       await app.store.setCategoryArchived(food, true);
       await app.tab('Transactions');
-      await app.tap('Tea');
+      await app.edit('Tea');
       app.sees('Food');
       app.sees('Bank');
       await app.tap('Category');

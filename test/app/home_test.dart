@@ -87,6 +87,9 @@ void main() {
     await app.scrollTo(find.text('Day 2'));
     app.doesNotSee('Day 1');
     await app.tap('Day 6');
+    app.sees('Sunday, 6 December 2026, 12:00 AM');
+    app.sees('−Rs 6');
+    await app.tap(find.widgetWithText(FilledButton, 'Edit'));
     app.sees('Edit transaction');
     app.sees('Rs 6');
   });

@@ -5,7 +5,7 @@ import '../domain/entry.dart';
 import '../domain/entry_filter.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
-import 'entry_screen.dart';
+import 'entry_view.dart';
 import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -192,7 +192,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
               ],
             ),
             for (final e in day)
-              EntryTile(e, onTap: () => openEntryScreen(context, entry: e)),
+              EntryTile(e, onTap: () => openEntryView(context, e)),
           ],
         );
       },

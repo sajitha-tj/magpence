@@ -309,6 +309,10 @@ ThemeData buildTheme(Palette p, Brightness brightness) {
         textStyle: buttonText,
       ),
     ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: p.card,
+      modalBackgroundColor: p.card,
+    ),
     dialogTheme: DialogThemeData(
       backgroundColor: p.card,
       surfaceTintColor: Colors.transparent,

@@ -171,6 +171,13 @@ class AppDriver {
     await settle();
   }
 
+  /// Opens the record that shows [text], and then its edit screen.
+  Future<void> edit(String text) async {
+    await tap(text);
+    await tap(find.widgetWithText(FilledButton, 'Edit'));
+    sees('Edit transaction');
+  }
+
   /// Presses a button twice, the second time before the first one's work is
   /// done. Two taps are too far apart for that, as the test database is quick.
   Future<void> doubleTap(Object what) async {

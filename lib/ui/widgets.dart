@@ -241,17 +241,18 @@ class IconBadge extends StatelessWidget {
 const _neutral = Color(0xFF7B838F);
 
 class CategoryBadge extends StatelessWidget {
-  const CategoryBadge(this.categoryId, {super.key});
+  const CategoryBadge(this.categoryId, {super.key, this.size = 40});
 
   /// Null for a transfer.
   final String? categoryId;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final category = context.store.category(categoryId);
     return category == null
-        ? const IconBadge('swap', _neutral)
-        : IconBadge(category.icon, Color(category.color));
+        ? IconBadge('swap', _neutral, size: size)
+        : IconBadge(category.icon, Color(category.color), size: size);
   }
 }
 

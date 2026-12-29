@@ -48,6 +48,8 @@ const _paths = <String, String>{
   'next': 'M4 12h16M13 5l7 7-7 7',
   'down': 'M6 9l6 6 6-6',
   'check': 'M5 12l5 5 9-10',
+  'edit': 'M4 20l1-5L16 4l4 4L9 19z',
+  'note': 'M5 4h14v16H5zM9 9h6M9 13h6',
   'trash': 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5',
   'restore': 'M4 12a8 8 0 1 0 3-6.2M4 4v4h4',
   'swap': 'M4 8h15l-4-4M20 16H5l4 4',
