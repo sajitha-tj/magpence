@@ -12,6 +12,8 @@ void main() {
     const first = 'Keep an eye on\nyour money.';
     const titles = [
       first,
+      'Know what’s\nsafe to spend.',
+      'Bills that add\nthemselves.',
       'See where\nit goes.',
       'It stays on\nyour phone.',
       'Ready when\nyou are.',
@@ -22,7 +24,7 @@ void main() {
     appTest('shows the pages, and then asks for the currency', currency: null, (
       app,
     ) async {
-      for (final title in titles.take(3)) {
+      for (final title in titles.take(5)) {
         app.sees(title);
         app.sees('Skip');
         app.doesNotSee(start);
@@ -67,7 +69,7 @@ void main() {
       app.sees(titles.last);
       app.doesNotSee(question);
       await swipe(300);
-      app.sees(titles[2]);
+      app.sees(titles[4]);
       app.sees('Skip');
       await app.button('Next page');
       app.sees(titles.last);
@@ -75,7 +77,13 @@ void main() {
 
     appTest('a tap anywhere turns the page, but does not start', (app) async {
       // On the headline, the picture and an empty edge.
-      const places = [Offset(100, 130), Offset(100, 600), Offset(385, 400)];
+      const places = [
+        Offset(100, 130),
+        Offset(100, 600),
+        Offset(385, 400),
+        Offset(200, 240),
+        Offset(10, 830),
+      ];
       for (final (i, place) in places.indexed) {
         app.sees(titles[i]);
         await app.tester.tapAt(place);
@@ -139,15 +147,15 @@ void main() {
                 .last,
           )
           .width;
-      for (var page = 1; page <= 3; page++) {
+      for (var page = 1; page <= 5; page++) {
         expect(
           app.tester.getSemantics(find.byTooltip('Next page')),
-          isSemantics(value: 'Page $page of 4', isButton: true),
+          isSemantics(value: 'Page $page of 6', isButton: true),
         );
         final ring = app.tester.widget<TweenAnimationBuilder<double>>(
           find.byType(TweenAnimationBuilder<double>),
         );
-        expect(ring.tween.end, page / 4);
+        expect(ring.tween.end, page / 6);
         expect(wide(), 60);
         await app.button('Next page');
       }

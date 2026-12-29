@@ -31,10 +31,16 @@ void main() {
           double headline(String text) =>
               app.tester.getSize(find.text(text)).height;
           final lines = headline('Keep an eye on\nyour money.');
-          for (var page = 0; page < 3; page++) {
+          for (var page = 0; page < 5; page++) {
             // The end of the text can be reached, clear of the button.
             final text = find.textContaining(
-              const ['Magpence tracks', 'Your whole month', 'No sign-up'][page],
+              const [
+                'Magpence tracks',
+                'Set a budget',
+                'Set up rent',
+                'Compare your months',
+                'No sign-up',
+              ][page],
             );
             final words = find.ancestor(
               of: text,
