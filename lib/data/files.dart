@@ -8,14 +8,12 @@ const _channel = MethodChannel('magpence/files');
 /// false when nothing was picked, and throws a [FileProblem] when it failed.
 ///
 /// The app never sees any other file, so it needs no permission.
-Future<bool> saveFile(String name, String type, Uint8List bytes) async {
+Future<bool> saveFile(String name, String type, Uint8List bytes) =>
+    _save('save', {'name': name, 'type': type, 'bytes': bytes});
+
+Future<bool> _save(String method, Map<String, Object?> arguments) async {
   try {
-    return await _channel.invokeMethod<bool>('save', {
-          'name': name,
-          'type': type,
-          'bytes': bytes,
-        }) ??
-        false;
+    return await _channel.invokeMethod<bool>(method, arguments) ?? false;
   } on PlatformException catch (e) {
     throw FileProblem(switch (e.code) {
       'keep' =>
@@ -45,6 +43,51 @@ Future<({String name, Uint8List bytes})?> openFile() async {
     );
   } on MissingPluginException {
     throw _notHere;
+  }
+}
+
+/// A file as it was before a save over it that didn't finish. The app keeps it
+/// when it can't put it back.
+class KeptFile {
+  const KeptFile({required this.id, required this.name, required this.savedAt});
+
+  final String id;
+  final String name;
+
+  /// When the save that didn't finish was started.
+  final DateTime savedAt;
+}
+
+Future<List<KeptFile>> keptFiles() async {
+  try {
+    final files = await _channel.invokeListMethod<Map<Object?, Object?>>(
+      'kept',
+    );
+    return [
+      for (final f in files ?? const <Map<Object?, Object?>>[])
+        KeptFile(
+          id: f['id']! as String,
+          name: f['name'] as String? ?? 'Magpence file',
+          savedAt: DateTime.fromMillisecondsSinceEpoch(f['savedAt']! as int),
+        ),
+    ];
+  } on PlatformException {
+    return const [];
+  } on MissingPluginException {
+    return const [];
+  }
+}
+
+/// Saves a kept file where the person picks, like [saveFile]. The app stops
+/// keeping it once it is there.
+Future<bool> saveKeptFile(KeptFile file) =>
+    _save('saveKept', {'id': file.id, 'name': file.name});
+
+Future<void> dropKeptFile(KeptFile file) async {
+  try {
+    await _channel.invokeMethod<void>('dropKept', file.id);
+  } on PlatformException {
+    throw const FileProblem('The file couldn’t be deleted.');
   }
 }
 

@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -21,10 +22,27 @@ import kotlin.concurrent.thread
 class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandler {
     private var waiting: MethodChannel.Result? = null
     private var toSave: ByteArray? = null
+
+    /** The kept file that is saved somewhere now. */
+    private var keptId: String? = null
     private val files by lazy { activity.contentResolver }
     private val saver by lazy { SafeSave(activity.noBackupFilesDir) }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "kept" ->
+                return answer(result) {
+                    saver.kept.map {
+                        mapOf("id" to it.id, "name" to it.name, "savedAt" to it.savedAt)
+                    }
+                }
+            "dropKept" ->
+                return answer(result) {
+                    val id = call.arguments as String
+                    saver.drop(id)
+                    null
+                }
+        }
         if (waiting != null) return result.error("busy", null, null)
         val intent =
             when (call.method) {
@@ -34,6 +52,17 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
                         .setType(call.argument<String>("type"))
                         .putExtra(Intent.EXTRA_TITLE, call.argument<String>("name"))
                 }
+                "saveKept" -> {
+                    keptId = call.argument<String>("id")
+                    val name = call.argument<String>("name")!!
+                    // Without the right type, a second one is "name.json (1)".
+                    val type =
+                        MimeTypeMap.getSingleton()
+                            .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+                    Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .setType(type ?: "application/octet-stream")
+                        .putExtra(Intent.EXTRA_TITLE, name)
+                }
                 // Phones disagree on the type of a CSV file, so it asks for any.
                 "open" -> Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
                 else -> return result.notImplemented()
@@ -42,12 +71,25 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
         try {
             activity.startActivityForResult(
                 intent.addCategory(Intent.CATEGORY_OPENABLE),
-                if (call.method == "save") SAVE else OPEN,
+                if (call.method == "open") OPEN else SAVE,
             )
         } catch (_: ActivityNotFoundException) {
             waiting = null
             toSave = null
+            keptId = null
             result.error("failed", null, null)
+        }
+    }
+
+    /** Answers with what [get] gives, once no file is being saved. */
+    private fun answer(result: MethodChannel.Result, get: () -> Any?) {
+        thread {
+            val answer = runCatching { synchronized(saving) { get() } }
+            activity.runOnUiThread {
+                answer
+                    .onSuccess { result.success(it) }
+                    .onFailure { result.error("failed", null, null) }
+            }
         }
     }
 
@@ -56,8 +98,10 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
         if (request != SAVE && request != OPEN) return false
         val result = waiting ?: return true
         val bytes = toSave
+        val kept = keptId
         waiting = null
         toSave = null
+        keptId = null
         val uri = data?.data
         if (code != Activity.RESULT_OK || uri == null) {
             result.success(if (request == SAVE) false else null)
@@ -65,7 +109,14 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
         }
         // A file can be in the cloud, so this may take a while.
         thread {
-            val answer = runCatching { if (request == SAVE) save(uri, bytes!!) else open(uri) }
+            val answer =
+                runCatching {
+                    when {
+                        request == OPEN -> open(uri)
+                        kept != null -> saveKept(uri, kept)
+                        else -> save(uri, bytes!!)
+                    }
+                }
             activity.runOnUiThread {
                 answer
                     .onSuccess { result.success(it) }
@@ -96,6 +147,14 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
             true
         }
 
+    /** Saves a kept file to [uri], and drops it once it is there. */
+    private fun saveKept(uri: Uri, id: String): Boolean =
+        synchronized(saving) {
+            save(uri, saver.read(id) ?: throw IOException())
+            saver.drop(id)
+            true
+        }
+
     /** Undoes the saves that were cut off when the app stopped. */
     fun finishSaving() {
         if (saver.isEmpty) return
@@ -105,14 +164,18 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
                     files.persistedUriPermissions.filter { it.isWritePermission }.map { it.uri.toString() }
                 val ended =
                     saver.finish { if (it in reachable) Picked(Uri.parse(it)) else null }
-                for ((address, ending) in ended) {
-                    if (ending != Ending.WAITS) letGo(Uri.parse(address))
+                for ((address) in ended) {
+                    if (!saver.isUnfinished(address)) letGo(Uri.parse(address))
                 }
                 val news = ended.filter { it.third }.map { it.second }
                 if (news.isEmpty()) return@thread
-                val isBack = news.all { it == Ending.UNDONE }
+                val text =
+                    when {
+                        news.all { it == Ending.UNDONE } -> R.string.save_undone
+                        saver.kept.isNotEmpty() -> R.string.save_kept
+                        else -> R.string.save_broken
+                    }
                 activity.runOnUiThread {
-                    val text = if (isBack) R.string.save_undone else R.string.save_broken
                     Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
                 }
             }
@@ -125,6 +188,8 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
 
     private inner class Picked(private val uri: Uri) : PickedFile {
         override val address = uri.toString()
+
+        override val name get() = query(uri, OpenableColumns.DISPLAY_NAME) { getString(0) }
 
         override fun size() = query(uri, OpenableColumns.SIZE) { getLong(0) }
 

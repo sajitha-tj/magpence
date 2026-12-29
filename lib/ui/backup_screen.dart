@@ -22,6 +22,47 @@ class BackupScreen extends StatefulWidget {
 }
 
 class _BackupScreenState extends State<BackupScreen> with OneAtATime {
+  List<KeptFile> _kept = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _findKept();
+  }
+
+  Future<void> _findKept() async {
+    final kept = await keptFiles();
+    if (mounted) setState(() => _kept = kept);
+  }
+
+  Future<void> _saveKept(KeptFile file) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      if (await saveKeptFile(file)) say(messenger, 'File saved');
+    } on FileProblem catch (e) {
+      say(messenger, e.text);
+    }
+    await _findKept();
+  }
+
+  Future<void> _dropKept(KeptFile file) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final yes = await confirm(
+      context,
+      title: 'Delete this copy?',
+      text:
+          'If ${file.name} is damaged, this is the only good copy from before.',
+      action: 'Delete',
+    );
+    if (!yes) return;
+    try {
+      await dropKeptFile(file);
+    } on FileProblem catch (e) {
+      say(messenger, e.text);
+    }
+    await _findKept();
+  }
+
   Future<void> _save() async {
     final store = context.readStore;
     final messenger = ScaffoldMessenger.of(context);
@@ -38,6 +79,8 @@ class _BackupScreenState extends State<BackupScreen> with OneAtATime {
     } on FileProblem catch (e) {
       say(messenger, e.text);
     }
+    // It can have replaced a kept file, or left one behind.
+    await _findKept();
   }
 
   Future<void> _open(
@@ -103,6 +146,38 @@ class _BackupScreenState extends State<BackupScreen> with OneAtATime {
               'The file isn’t encrypted. Anyone who has it can read your '
               'records, so keep it somewhere safe and not only on this phone.',
             ),
+            if (_kept.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text('From a save that didn’t finish', style: context.title),
+              const SizedBox(height: 4),
+              Text(
+                'The file may be damaged, so Magpence kept it as it was '
+                'before. Tap it to save it somewhere.',
+                style: context.muted,
+              ),
+              const SizedBox(height: 12),
+              Panel(
+                gap: 0,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
+                children: [
+                  for (final f in _kept)
+                    LinkRow(
+                      leading: const MagIcon('restore'),
+                      title: f.name,
+                      subtitle: dateAndTime(context, f.savedAt),
+                      onTap: () => once(() => _saveKept(f)),
+                      trailing: IconTap(
+                        'close',
+                        'Delete this copy',
+                        () => once(() => _dropKept(f)),
+                      ),
+                    ),
+                ],
+              ),
+            ],
             if (store.keptCopies.isNotEmpty) ...[
               const SizedBox(height: 16),
               Text('Kept on this phone', style: context.title),

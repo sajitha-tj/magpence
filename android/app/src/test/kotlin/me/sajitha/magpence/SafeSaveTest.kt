@@ -15,8 +15,7 @@ import kotlin.test.assertTrue
 
 class SafeSaveTest {
     private val folder: File = Files.createTempDirectory("magpence").toFile()
-    private var now = System.currentTimeMillis()
-    private val saver = SafeSave(folder) { now }
+    private val saver = SafeSave(folder)
 
     /** A file that stops working after [good] letters, as often as [failures]. */
     private class Fake(
@@ -28,6 +27,8 @@ class SafeSaveTest {
         override val address: String = "content://files/1",
         val problem: () -> Throwable = { IOException("full") },
     ) : PickedFile {
+        override val name = "backup.json"
+
         override fun size() = size
 
         override fun read() =
@@ -125,7 +126,7 @@ class SafeSaveTest {
 
     /** What happens when the app starts again. */
     private fun finish(vararg files: Fake) =
-        SafeSave(folder) { now }.finish { a -> files.find { it.address == a } }.map { it.second to it.third }
+        SafeSave(folder).finish { a -> files.find { it.address == a } }.map { it.second to it.third }
 
     @Test
     fun `undoes a save that was cut off when the app starts again`() {
@@ -147,21 +148,106 @@ class SafeSaveTest {
     }
 
     @Test
-    fun `leaves a file alone that is complete or was changed since`() {
+    fun `leaves a file alone that is complete`() {
         for (old in listOf("old backup", "")) {
-            for (left in listOf("new backup", "something else", "new backup, longer")) {
-                val file = Fake(old)
-                cutOff(file)
-                file.text = left
-                assertEquals(listOf(Ending.NOTHING_TO_DO to false), finish(file))
-                assertEquals(left, file.text)
-                assertNothingLeft()
-            }
+            val file = Fake(old)
+            cutOff(file)
+            file.text = "new backup"
+            assertEquals(listOf(Ending.NOTHING_TO_DO to false), finish(file))
+            assertEquals("new backup", file.text)
+            assertNothingLeft()
         }
     }
 
     @Test
-    fun `keeps trying for a month, and says so once`() {
+    fun `keeps the old file when it can't tell what happened, and says so once`() {
+        // A mix of both, zeros after a power cut, and what a person wrote.
+        for (left in listOf("new backup, a longer one", "new\u0000\u0000\u0000\u0000", "something else")) {
+            val file = Fake("old backup, a longer one")
+            cutOff(file)
+            file.text = left
+            assertEquals(listOf(Ending.KEPT to true), finish(file))
+            assertEquals(listOf(Ending.KEPT to false), finish(file))
+            assertEquals(left, file.text)
+            val kept = saver.kept.single()
+            assertEquals("backup.json", kept.name)
+            assertEquals("old backup, a longer one", String(saver.read(kept.id)!!))
+            saver.drop(kept.id)
+            assertNull(saver.read(kept.id))
+            assertNothingLeft()
+        }
+        val file = Fake("")
+        cutOff(file)
+        file.text = "something else"
+        assertEquals(listOf(Ending.LOST to true), finish(file))
+        assertEquals("something else", file.text)
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `drops the kept file once the person has replaced the other one`() {
+        val file = Fake("old backup")
+        cutOff(file)
+        file.text = "something else"
+        assertEquals(listOf(Ending.KEPT to true), finish(file))
+        file.failures = 1
+        assertFailsWith<IOException> { saver.save(file, new) }
+        assertEquals("something else", file.text)
+        assertEquals("old backup", String(saver.read(saver.kept.single().id)!!))
+        saver.save(file, new)
+        assertEquals("new backup", file.text)
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `undoes two cut-off saves to one file, the last one first`() {
+        val file = Fake("old backup")
+        cutOff(file)
+        file.text = "something else"
+        finish(file)
+        File(folder, "saves").listFiles()!!.single().resolve("address").setLastModified(1000)
+        cutOff(file)
+        file.text = ""
+        assertEquals(listOf(Ending.UNDONE to true, Ending.KEPT to false), finish(file))
+        assertEquals("something else", file.text)
+        assertEquals("old backup", String(saver.read(saver.kept.single().id)!!))
+    }
+
+    /** What 0.1.0-beta.1+14 left behind when it was stopped. */
+    private fun leftBefore(old: String?) {
+        old?.let { File(folder, "replaced").writeText(it) }
+        File(folder, "replaced-address").writeText("content://files/1")
+    }
+
+    @Test
+    fun `takes over a save that the version before was cut off in`() {
+        for (left in listOf("", "old b")) {
+            leftBefore("old backup")
+            assertTrue(!saver.isEmpty)
+            val file = Fake(left)
+            assertEquals(listOf(Ending.UNDONE to true), finish(file))
+            assertEquals("old backup", file.text)
+            assertNothingLeft()
+        }
+        // It didn't keep what it was saving, so this can't be told apart.
+        leftBefore("old backup")
+        val file = Fake("new b")
+        assertEquals(listOf(Ending.KEPT to true), finish(file))
+        assertEquals("new b", file.text)
+        assertEquals("old backup", String(saver.read(saver.kept.single().id)!!))
+        saver.drop(saver.kept.single().id)
+
+        leftBefore(null)
+        val empty = Fake("")
+        assertEquals(listOf(Ending.UNDONE to true), finish(empty))
+        assertNull(empty.text)
+        leftBefore("")
+        assertEquals(listOf(Ending.LOST to true), finish(Fake("new b")))
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `keeps trying, and says so once`() {
         val file = Fake("old backup")
         cutOff(file)
         file.isReadable = false
@@ -172,16 +258,20 @@ class SafeSaveTest {
         assertEquals("old backup", file.text)
         assertNothingLeft()
 
+        // However long it takes.
         cutOff(file)
         file.isReadable = false
-        now += 31L * 24 * 60 * 60 * 1000
-        assertEquals(listOf(Ending.LOST to true), finish(file))
-        assertNothingLeft()
+        File(folder, "saves").listFiles()!!.single().resolve("address").setLastModified(1000)
+        assertEquals(listOf(Ending.WAITS to true), finish(file))
+        assertEquals("old backup", String(saver.read(saver.kept.single().id)!!))
     }
 
     @Test
-    fun `gives up on a file that it can't get to any more`() {
+    fun `keeps the old file of one that it can't get to any more`() {
         cutOff(Fake("old backup"))
+        assertEquals(listOf(Ending.KEPT to true), finish())
+        saver.drop(saver.kept.single().id)
+        cutOff(Fake(""))
         assertEquals(listOf(Ending.LOST to true), finish())
         assertNothingLeft()
     }

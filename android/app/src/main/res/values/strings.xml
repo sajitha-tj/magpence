@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="save_undone">The last save didn’t finish. Your files are as they were before it.</string>
-    <string name="save_broken">The last save didn’t finish, and the file may be damaged. Please save it again.</string>
+    <string name="save_kept">A save didn’t finish. The old file is kept in Settings, under Backup.</string>
+    <string name="save_broken">The last save didn’t finish. Please save the file again.</string>
 </resources>

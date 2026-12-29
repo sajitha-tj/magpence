@@ -106,6 +106,37 @@ void main() {
     expect(store.recordsForCheck(2026, {cash: 900000}), isEmpty);
   });
 
+  test('records from before a flight west count, and later ones not', () async {
+    final store = await withLastYear();
+    Future<void> on(DateTime d, Future<void> Function() body) =>
+        withClock(Clock.fixed(d), body);
+    await on(DateTime(2027, 1, 5, 22), () async {
+      await store.saveEntry(record(100, when: DateTime(2027, 1, 5, 22)));
+      await store.saveEntry(record(7, when: DateTime(2027, 1, 6, 9)));
+      expect(store.balanceNow(cash), 900000);
+    });
+    // The same evening, ten hours to the west.
+    await on(DateTime(2027, 1, 5, 13), () async {
+      await store.catchUp();
+      expect(store.balanceNow(cash), 900000);
+      await store.saveEntry(record(1, when: DateTime(2027, 1, 5, 13)));
+      expect(store.balanceNow(cash), 899000);
+      expect(store.recordsForCheck(2026, {cash: 899000}), isEmpty);
+    });
+    await on(DateTime(2027, 1, 6, 10), () async {
+      expect(store.balanceNow(cash), 892000);
+    });
+  });
+
+  test('a clock that was far ahead once does not matter', () async {
+    final store = await withLastYear();
+    await withClock(Clock.fixed(DateTime(2027, 3, 1)), store.catchUp);
+    await withClock(Clock.fixed(january), () async {
+      await store.saveEntry(record(5, when: DateTime(2027, 1, 20)));
+      expect(store.balanceNow(cash), 1000000);
+    });
+  });
+
   at('a second run adds nothing', () async {
     final store = await withLastYear();
     final found = store.recordsForCheck(2026, {cash: 1125500});

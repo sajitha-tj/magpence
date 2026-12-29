@@ -510,6 +510,19 @@ void main() {
     ('a small phone with the largest text', const Size(320, 568), 2.0),
     ('a phone on its side', const Size(844, 390), 1.0),
   ]) {
+    appTest('a kept file fits on $name', size: size, textScale: scale, (
+      app,
+    ) async {
+      FakeFiles(app.tester).kept.add({
+        'id': 'a',
+        'name': 'Magpence backup 2026-12-29 with a long name (1).json',
+        'savedAt': DateTime(2026, 12, 20, 9).millisecondsSinceEpoch,
+      });
+      await app.tab('Settings');
+      await app.tap('Backup');
+      await app.scrollTo(find.byTooltip('Delete this copy'));
+    });
+
     appTest('archived accounts fit on $name', size: size, textScale: scale, (
       app,
     ) async {

@@ -252,4 +252,36 @@ void main() {
       );
     });
   });
+
+  appTest('a file from before an unfinished save can be saved', (app) async {
+    final files = FakeFiles(app.tester)
+      ..kept.addAll([
+        for (final id in ['a', 'b'])
+          {
+            'id': id,
+            'name': 'Backup $id.json',
+            'savedAt': DateTime(2026, 12, 20, 9).millisecondsSinceEpoch,
+          },
+      ]);
+    await app.tab('Settings');
+    await app.tap('Backup');
+    app.sees('From a save that didn’t finish');
+    files.cancels = true;
+    await app.tap('Backup a.json');
+    app.sees('Backup a.json');
+    files.cancels = false;
+    await app.tap('Backup a.json');
+    expect(files.name, 'Backup a.json');
+    app.sees('File saved');
+    app.doesNotSee('Backup a.json');
+
+    await app.button('Delete this copy');
+    app.sees('Delete this copy?');
+    await app.tap('Cancel');
+    app.sees('Backup b.json');
+    await app.button('Delete this copy');
+    await app.tap('Delete');
+    app.doesNotSee('From a save that didn’t finish');
+    expect(files.kept, isEmpty);
+  });
 }

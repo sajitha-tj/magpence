@@ -119,6 +119,7 @@ class AppStore extends ChangeNotifier {
   /// automatic budget. The app calls this whenever it is opened.
   Future<void> catchUp() async {
     unawaited(refreshRates());
+    await _seeTime();
     final now = clock.now();
     final today = DateTime(now.year, now.month, now.day);
     final due = recurring.where(
@@ -328,13 +329,36 @@ class AppStore extends ChangeNotifier {
 
   bool isLocked(Entry e) => archivedIn(e).isNotEmpty;
 
-  /// Refuses to change a record of an archived account. The screens never ask
-  /// for that.
-  void _checkOpen(Entry? e) {
-    if (e != null && isLocked(e)) {
+  /// Refuses to change the record [id] while an account of it is archived, or
+  /// to change it into [next] when that is in one. The screens never ask for
+  /// that. This reads the database, in the transaction of the change, since an
+  /// account can be archived just before it.
+  Future<void> _checkOpen(String id, [Entry? next]) async {
+    final archived = {
+      for (final a in await (_db.select(
+        _db.accounts,
+      )..where((a) => a.archived.equals(true))).get())
+        a.id,
+    };
+    if (archived.isEmpty) return;
+    final old = await (_db.select(
+      _db.entries,
+    )..where((e) => e.id.equals(id))).getSingleOrNull();
+    if ({
+      old?.accountId,
+      old?.toAccountId,
+      next?.accountId,
+      next?.toAccountId,
+    }.any(archived.contains)) {
       throw StateError('The account of this record is archived');
     }
   }
+
+  Future<bool> _isArchived(String accountId) async =>
+      (await (_db.select(
+        _db.accounts,
+      )..where((a) => a.id.equals(accountId))).getSingleOrNull())?.archived ??
+      false;
 
   /// Whether a recurring record adds nothing now: it is paused, or its account
   /// is archived.
@@ -408,8 +432,8 @@ class AppStore extends ChangeNotifier {
 
   Future<void> _putEntry(Entry e) async {
     // Neither into an archived account, nor out of one.
-    _checkOpen(e);
-    _checkOpen(_byId[e.id]);
+    await _checkOpen(e.id, e);
+    await _seeTime();
     await _db
         .into(_db.entries)
         .insertOnConflictUpdate(
@@ -446,10 +470,15 @@ class AppStore extends ChangeNotifier {
   Future<void> unapprove(String entryId) => _setPending(entryId, true);
 
   Future<void> _setPending(String entryId, bool pending) async {
-    _checkOpen(_byId[entryId]);
-    await (_db.update(_db.entries)..where((e) => e.id.equals(entryId))).write(
-      EntriesCompanion(pending: Value(pending), updatedAt: Value(clock.now())),
-    );
+    await _db.transaction(() async {
+      await _checkOpen(entryId);
+      await (_db.update(_db.entries)..where((e) => e.id.equals(entryId))).write(
+        EntriesCompanion(
+          pending: Value(pending),
+          updatedAt: Value(clock.now()),
+        ),
+      );
+    });
     await _refresh();
   }
 
@@ -459,10 +488,12 @@ class AppStore extends ChangeNotifier {
   Future<void> restore(String entryId) => _setDeletedAt(entryId, null);
 
   Future<void> _setDeletedAt(String entryId, DateTime? at) async {
-    _checkOpen(_byId[entryId]);
-    await (_db.update(_db.entries)..where((e) => e.id.equals(entryId))).write(
-      EntriesCompanion(deletedAt: Value(at), updatedAt: Value(clock.now())),
-    );
+    await _db.transaction(() async {
+      await _checkOpen(entryId);
+      await (_db.update(_db.entries)..where((e) => e.id.equals(entryId))).write(
+        EntriesCompanion(deletedAt: Value(at), updatedAt: Value(clock.now())),
+      );
+    });
     await _refresh();
   }
 
@@ -470,8 +501,10 @@ class AppStore extends ChangeNotifier {
   /// possible in an archived account too.
   Future<void> deleteForever(String entryId) async {
     final e = _byId[entryId];
-    if (e?.deletedAt == null) _checkOpen(e);
-    await (_db.delete(_db.entries)..where((e) => e.id.equals(entryId))).go();
+    await _db.transaction(() async {
+      if (e?.deletedAt == null) await _checkOpen(entryId);
+      await (_db.delete(_db.entries)..where((e) => e.id.equals(entryId))).go();
+    });
     await _refresh();
   }
 
@@ -489,11 +522,35 @@ class AppStore extends ChangeNotifier {
 
   String? get _checkedYear => _settings['checkedYear'];
 
+  /// The latest time that this phone's clock has shown. After flying west the
+  /// clock is behind it for some hours, and records from just before the flight
+  /// have a time that is still to come.
+  DateTime get _latestTime {
+    final now = clock.now();
+    final seen = DateTime.tryParse(_settings[_seenTimeKey] ?? '');
+    // Further ahead than any time zone, so the clock was wrong back then.
+    if (seen == null || seen.difference(now) > const Duration(hours: 26)) {
+      return now;
+    }
+    return seen.isAfter(now) ? seen : now;
+  }
+
+  static const _seenTimeKey = 'seenTime';
+
+  Future<void> _seeTime() async {
+    final latest = _localTime(_latestTime);
+    if (_settings[_seenTimeKey] == latest) return;
+    await _put(_seenTimeKey, latest);
+    _settings = {..._settings, _seenTimeKey: latest};
+  }
+
+  /// Whether a record is about something that is still to come.
+  bool isToCome(Entry e) => e.when.isAfter(_latestTime);
+
   /// What an account holds now, without the records that have a later date.
   int balanceNow(String accountId) {
-    final now = clock.now();
     return records
-        .where((e) => !e.when.isAfter(now))
+        .where((e) => !isToCome(e))
         .fold(
           account(accountId)?.openingBalance ?? 0,
           (sum, e) => sum + e.effectOn(accountId),
@@ -574,19 +631,19 @@ class AppStore extends ChangeNotifier {
             ),
           );
     } else {
-      if (account(id)?.archived ?? false) {
-        throw StateError('This account is archived');
-      }
-      await _writeAccount(
-        id,
-        AccountsCompanion(
-          name: Value(name),
-          icon: Value(icon),
-          openingBalance: Value(openingBalance),
-          currency: Value(currency),
-          separate: Value(separate),
-        ),
-      );
+      await _db.transaction(() async {
+        if (await _isArchived(id)) throw StateError('This account is archived');
+        await _writeAccount(
+          id,
+          AccountsCompanion(
+            name: Value(name),
+            icon: Value(icon),
+            openingBalance: Value(openingBalance),
+            currency: Value(currency),
+            separate: Value(separate),
+          ),
+        );
+      });
     }
     await _refresh();
     unawaited(refreshRates(currency));
@@ -828,6 +885,8 @@ class AppStore extends ChangeNotifier {
 
   /// Adds a record for each date up to [today] that has none.
   Future<void> _addDue(Recurring r, DateTime today) async {
+    // Its account can have been archived a moment ago.
+    if (await _isArchived(r.accountId)) return;
     for (final date in r.dates(after: r.addedUntil, until: today)) {
       // The same on every phone and every time, so a date is never added twice.
       final id = '${r.id}-${_localDate(date)}';

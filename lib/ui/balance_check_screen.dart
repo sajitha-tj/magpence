@@ -111,9 +111,8 @@ class _BalanceCheckScreenState extends State<BalanceCheckScreen>
   Widget build(BuildContext context) {
     final store = context.store;
     final accounts = store.ordinaryAccounts;
-    final now = clock.now();
     final waiting = store.pending
-        .where((e) => !store.isSeparate(e.accountId) && !e.when.isAfter(now))
+        .where((e) => !store.isSeparate(e.accountId) && !store.isToCome(e))
         .length;
     final texts = accounts.map(_textOf).where((t) => t.isNotEmpty);
     final ready =

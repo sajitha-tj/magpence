@@ -206,6 +206,50 @@ void main() {
     await expectLater(other.moveToTrash('a'), throwsStateError);
   });
 
+  at('refuse what comes in the same moment as archiving', () async {
+    await store.saveEntry(record(1, id: 'a', account: bank));
+    await store.saveEntry(record(2, id: 'gone', account: bank));
+    await store.moveToTrash('gone');
+    for (final change in [
+      () => store.saveEntry(record(5, account: bank)),
+      () => store.saveEntry(record(5, type: EntryType.transfer, to: bank)),
+      () => store.saveEntry(record(5, id: 'a')),
+      () => store.moveToTrash('a'),
+      () => store.deleteForever('a'),
+      () => store.unapprove('a'),
+      () => store.restore('gone'),
+      () => store.saveAccount(
+        id: bank,
+        name: 'New',
+        icon: 'bank',
+        openingBalance: 1,
+      ),
+    ]) {
+      final archiving = store.archiveAccount(bank);
+      // The app has not seen yet that it is archived.
+      expect(store.account(bank)!.archived, isFalse);
+      await expectLater(change(), throwsStateError);
+      await archiving;
+      expect((store.records.length, store.trash.length), (1, 1));
+      expect(store.balanceOf(bank), 49000);
+      await store.useAgain([bank]);
+    }
+  });
+
+  at('add nothing that repeats in the same moment as archiving', () async {
+    final archiving = store.archiveAccount(bank);
+    await store.saveRecurring(bill(5, account: bank, repeat: Repeat.day));
+    await archiving;
+    expect(store.records, isEmpty);
+    expect(store.hasStopped(store.recurring.single), isTrue);
+    await store.useAgain([bank]);
+    final archivingAgain = store.archiveAccount(bank);
+    final before = store.records.length;
+    await after(const Duration(days: 3), store.catchUp);
+    await archivingAgain;
+    expect(store.records, hasLength(before));
+  });
+
   at('take nothing from a yearly check that was open', () async {
     await store.saveEntry(record(1, account: bank, when: DateTime(2026, 5)));
     await after(const Duration(days: 9), () async {
