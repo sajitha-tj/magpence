@@ -13,13 +13,12 @@ import '../support/app.dart';
 /// Accounts, categories, tags, the currency, the themes and the trash.
 void main() {
   group('first opening', () {
-    const first = 'Keep an eye on\nyour money.';
+    const first = 'Know what’s\nsafe to spend.';
     const titles = [
       first,
-      'Know what’s\nsafe to spend.',
-      'Bills that add\nthemselves.',
       'See where\nit goes.',
-      'It stays on\nyour phone.',
+      'Your bills,\nremembered.',
+      'It’s yours\nalone.',
       'Ready when\nyou are.',
     ];
     const start = 'Start using Magpence';
@@ -28,7 +27,7 @@ void main() {
     appTest('shows the pages, and then asks for the currency', currency: null, (
       app,
     ) async {
-      for (final title in titles.take(5)) {
+      for (final title in titles.take(4)) {
         app.sees(title);
         app.sees('Skip');
         app.doesNotSee(start);
@@ -73,7 +72,7 @@ void main() {
       app.sees(titles.last);
       app.doesNotSee(question);
       await swipe(300);
-      app.sees(titles[4]);
+      app.sees(titles[3]);
       app.sees('Skip');
       await app.button('Next page');
       app.sees(titles.last);
@@ -85,7 +84,6 @@ void main() {
         Offset(100, 130),
         Offset(100, 600),
         Offset(385, 400),
-        Offset(200, 240),
         Offset(10, 830),
       ];
       for (final (i, place) in places.indexed) {
@@ -151,15 +149,15 @@ void main() {
                 .last,
           )
           .width;
-      for (var page = 1; page <= 5; page++) {
+      for (var page = 1; page <= 4; page++) {
         expect(
           app.tester.getSemantics(find.byTooltip('Next page')),
-          isSemantics(value: 'Page $page of 6', isButton: true),
+          isSemantics(value: 'Page $page of 5', isButton: true),
         );
         final ring = app.tester.widget<TweenAnimationBuilder<double>>(
           find.byType(TweenAnimationBuilder<double>),
         );
-        expect(ring.tween.end, page / 6);
+        expect(ring.tween.end, page / 5);
         expect(wide(), 60);
         await app.button('Next page');
       }

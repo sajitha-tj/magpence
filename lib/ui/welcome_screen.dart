@@ -11,7 +11,7 @@ import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// What a new user sees: five pages about the app and one to start from.
+/// What a new user sees: four pages about the app and one to start from.
 /// The choice of currency comes after them.
 class WelcomeScreen extends StatefulWidget {
   const WelcomeScreen({super.key});
@@ -23,47 +23,40 @@ class WelcomeScreen extends StatefulWidget {
 class _WelcomeScreenState extends State<WelcomeScreen> {
   static const _pages = [
     _Page(
-      title: 'Keep an eye on\nyour money.',
-      text: 'Magpence tracks what you spend, earn and keep.',
+      title: 'Know what’s\nsafe to spend.',
+      text: 'Magpence shows how much you can use each day and stay in budget.',
       color: Brand.gold,
       ink: Brand.ink,
       button: Brand.ink,
       picture: _BirdPicture.new,
-      textWidth: 310,
     ),
     _Page(
-      title: 'Know what’s\nsafe to spend.',
-      text: 'Set a budget for the month and see how much you can use each day.',
+      title: 'See where\nit goes.',
+      text: 'Your spending by category, for any month, any year or all time.',
       color: Brand.blue,
       ink: Color(0xFF071A33),
       button: Brand.ink,
-      picture: _JarPicture.new,
+      picture: _TowersPicture.new,
     ),
     _Page(
-      title: 'Bills that add\nthemselves.',
-      text: 'Set up rent or salary once. Each one can wait for your OK.',
+      title: 'Your bills,\nremembered.',
+      text:
+          'Rent, subscriptions and salary come up on their day. One tap adds '
+          'them.',
       color: Brand.white,
       ink: Brand.ink,
       button: Brand.ink,
       picture: _CalendarPicture.new,
     ),
     _Page(
-      title: 'See where\nit goes.',
+      title: 'It’s yours\nalone.',
       text:
-          'Compare your months and categories, and find your most expensive '
-          'days.',
-      color: Brand.gold,
-      ink: Brand.ink,
-      button: Brand.ink,
-      picture: _LensPicture.new,
-    ),
-    _Page(
-      title: 'It stays on\nyour phone.',
-      text: 'No sign-up, and it works without the internet.',
+          'No sign-up. Your records stay on this phone, and you can back them '
+          'up.',
       color: Brand.deepBlue,
       ink: Brand.white,
       button: Brand.gold,
-      picture: _PhonePicture.new,
+      picture: _ShieldPicture.new,
     ),
     _Page(
       title: 'Ready when\nyou are.',
@@ -365,7 +358,6 @@ class _Page extends StatelessWidget {
     required this.ink,
     required this.button,
     required this.picture,
-    this.textWidth = 320,
     this.start = false,
   });
 
@@ -375,9 +367,6 @@ class _Page extends StatelessWidget {
   final Color ink;
   final Color button;
   final _Picture Function(double buttonRoom) picture;
-
-  /// How wide the sentence gets, for where its line breaks.
-  final double textWidth;
 
   /// Whether the button is stretched on this page.
   final bool start;
@@ -425,7 +414,7 @@ class _Page extends StatelessWidget {
               ),
               ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxWidth: MediaQuery.textScalerOf(context).scale(textWidth),
+                  maxWidth: MediaQuery.textScalerOf(context).scale(320),
                 ),
                 child: Text(
                   text,
@@ -436,7 +425,8 @@ class _Page extends StatelessWidget {
           );
           final art = ClipRect(
             child: CustomPaint(
-              painter: picture(buttonRoom),
+              // On its side, the button is under the words.
+              painter: picture(sideways && !start ? 0 : buttonRoom),
               size: Size.infinite,
             ),
           );
@@ -486,7 +476,7 @@ class _Page extends StatelessWidget {
 abstract class _Picture extends CustomPainter {
   const _Picture(this.buttonRoom);
 
-  /// What the button takes up at the bottom.
+  /// What the button takes up at the bottom, or 0 when it is elsewhere.
   final double buttonRoom;
 
   static const _width = 390.0;
@@ -500,15 +490,47 @@ abstract class _Picture extends CustomPainter {
 
   void draw(Canvas canvas);
 
-  double scaleFor(Size size) =>
-      min(size.width / _width, size.height / (_height - _top));
+  /// Where the drawing itself starts.
+  double get top => _top;
+
+  /// The corners of the drawing that must stay out of the button: each one is
+  /// left of it or above it.
+  List<Offset> get corners => const [];
+
+  /// How much higher than in the design it is drawn, to stay above the button,
+  /// which is higher up on some phones.
+  double _lift(Size size, double scale) {
+    if (buttonRoom == 0) return 0;
+    final left = size.width - 24 - _buttonSize;
+    return corners
+        .where((c) => c.dx * scale > left)
+        .fold(
+          0,
+          (lift, c) => max(lift, buttonRoom - 8 - (_height - c.dy) * scale),
+        );
+  }
+
+  /// How large it is drawn, and how much higher than in the design. Null when
+  /// there is no room worth using.
+  (double, double)? _fit(Size size) {
+    for (
+      var scale = min(size.width / _width, size.height / (_height - _top));
+      scale >= _smallest;
+      scale -= 0.01
+    ) {
+      final lift = _lift(size, scale);
+      if ((_height - top) * scale + lift <= size.height) return (scale, lift);
+    }
+    return null;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = scaleFor(size);
-    if (scale < _smallest) return;
+    final fit = _fit(size);
+    if (fit == null) return;
+    final (scale, lift) = fit;
     canvas
-      ..translate(0, size.height - _height * scale)
+      ..translate(0, size.height - _height * scale - lift)
       ..scale(scale);
     draw(canvas);
   }
@@ -544,20 +566,20 @@ abstract class _Picture extends CustomPainter {
     );
   }
 
-  /// Draws a bar of a chart from [at] down to [bottom].
-  void bar(Canvas canvas, Offset at, double width, double bottom, Color color) {
-    final corner = Radius.circular(width / 5);
-    canvas.drawRRect(
-      RRect.fromLTRBAndCorners(
-        at.dx,
-        at.dy,
-        at.dx + width,
-        bottom,
-        topLeft: corner,
-        topRight: corner,
-      ),
-      Paint()..color = color,
-    );
+  /// Draws a round badge with an icon in it.
+  void badge(
+    Canvas canvas,
+    Offset at,
+    double radius,
+    String icon, {
+    Color fill = Brand.white,
+    Color ink = Brand.ink,
+  }) {
+    canvas
+      ..drawCircle(at, radius + 4, Paint()..color = Brand.ink)
+      ..drawCircle(at, radius - 4, Paint()..color = fill);
+    final size = radius * 1.1;
+    paintIcon(canvas, icon, at - Offset(size / 2, size / 2), size, ink, 1.9);
   }
 
   /// Draws a coin with a dollar sign, turned by [degrees].
@@ -606,250 +628,181 @@ class _BirdPicture extends _Picture {
   void draw(Canvas canvas) => bird(canvas, const Offset(-254, 322), 590);
 }
 
-/// A jar of coins with a dashed line for the limit, and a coin about to drop.
-class _JarPicture extends _Picture {
-  const _JarPicture(super.buttonRoom);
+/// Three towers of coins, for what went to transport, food and home.
+class _TowersPicture extends _Picture {
+  const _TowersPicture(super.buttonRoom);
+
+  @override
+  double get top => 400;
+
+  // They run off the bottom, so they can only be left of the button.
+  @override
+  List<Offset> get corners => const [Offset(279, double.infinity)];
 
   @override
   void draw(Canvas canvas) {
-    const glass = Rect.fromLTWH(-60, 462, 322, 440);
-    outlined(canvas, glass, 58, Brand.white, null);
     // The coins do not lie quite straight.
     const shifts = [4.0, -3.0, 2.0, 5.0, 6.0, -1.0];
     for (final (left, coins, first) in const [
-      (-46.0, 11, 4),
-      (50.0, 9, 5),
-      (146.0, 10, 0),
+      (10.0, 8, 0),
+      (101.0, 15, 1),
+      (192.0, 11, 3),
     ]) {
       for (var i = 0; i < coins; i++) {
         final shift = shifts[(first + i) % shifts.length];
         outlined(
           canvas,
-          Rect.fromLTWH(left + shift, 858 - 26.0 * i, 92, 32),
+          Rect.fromLTWH(left + shift, 858 - 26.0 * i, 78, 32),
           10,
           Brand.gold,
           6,
         );
       }
     }
-    for (var x = -60.0; x < glass.right; x += 34) {
-      canvas.drawRect(
-        Rect.fromLTRB(x, 562.5, min(x + 20, glass.right), 569.5),
-        Paint()..color = Brand.deepBlue,
-      );
-    }
-    outlined(canvas, glass, 58, null, 10);
-    outlined(
+    badge(canvas, const Offset(51, 624), 37, 'bus');
+    badge(
       canvas,
-      const Rect.fromLTWH(-40, 424, 282, 50),
-      20,
-      Brand.white,
-      10,
+      const Offset(142, 442),
+      37,
+      'food',
+      fill: Brand.deepBlue,
+      ink: Brand.white,
     );
-    dollar(canvas, const Offset(150, 360), 46, -14);
+    badge(canvas, const Offset(233, 546), 37, 'house');
   }
 }
 
-/// A calendar with a coin that comes back every month.
+/// The first of the month, with the rent on it and a big tick.
 class _CalendarPicture extends _Picture {
   const _CalendarPicture(super.buttonRoom);
 
-  static const _page = Rect.fromLTWH(-70, 366, 410, 346);
-  static final _heads = parsePath(
-    'M236 558L276 566L270 526ZM142 608L102 600L108 640Z',
-  );
-  static final _arcs = parsePath(
-    'M121.5 550A75 75 0 0 1 258 554M256.5 616A75 75 0 0 1 120 612',
-  );
-
-  /// Where the drawing ends, with a little room below it.
-  static const _bottom = 724.0;
-
-  /// How large it can be next to the button.
-  double _besideButton(Size size) =>
-      (size.width - _buttonSize - 32) / (_page.right + 5);
-
-  /// Next to the button or above it, whichever leaves it larger.
-  @override
-  double scaleFor(Size size) => min(
-    super.scaleFor(size),
-    max(_besideButton(size), (size.height - buttonRoom) / (_bottom - 330)),
-  );
+  static const _page = Rect.fromLTWH(-70, 384, 334, 392);
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final scale = scaleFor(size);
-    if (scale <= 0) return;
-    // Kept above the button, which is higher up on some phones.
-    if (scale > _besideButton(size)) {
-      final gap = (_Picture._height - _bottom) * scale;
-      canvas.translate(0, -max(0.0, buttonRoom - gap));
-    }
-    super.paint(canvas, size);
-  }
+  double get top => 354;
+
+  @override
+  List<Offset> get corners => const [Offset(269, 781), Offset(331, 737)];
 
   @override
   void draw(Canvas canvas) {
-    final blue = Paint()..color = Brand.deepBlue;
+    final ink = Paint()..color = Brand.ink;
     canvas
       ..save()
-      ..clipRRect(RRect.fromRectAndRadius(_page, const Radius.circular(46)))
-      ..drawRect(_page, Paint()..color = Brand.white);
-    for (final top in const [488.0, 558.0, 628.0]) {
-      for (var left = -34.0; left < _page.right; left += 66) {
-        outlined(
-          canvas,
-          Rect.fromLTWH(left, top, 50, 50),
-          14,
-          const Color(0xFFD3E5FB),
-          null,
-        );
-      }
-    }
-    canvas
-      ..drawRect(const Rect.fromLTRB(-70, 366, 340, 460), blue)
-      ..restore();
-    outlined(canvas, _page, 46, null, 10);
-    canvas.drawRect(
-      const Rect.fromLTRB(-70, 455, 340, 465),
-      Paint()..color = Brand.ink,
-    );
-    for (final left in const [56.0, 226.0]) {
-      outlined(canvas, Rect.fromLTWH(left, 336, 24, 62), 12, Brand.ink, null);
-    }
-    const middle = Offset(189, 583);
-    canvas
-      ..drawCircle(middle, 98, Paint()..color = Brand.white)
-      ..drawPath(
-        _arcs,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 15
-          ..strokeCap = StrokeCap.round
-          ..color = Brand.deepBlue,
+      ..clipRRect(RRect.fromRectAndRadius(_page, const Radius.circular(44)))
+      ..drawRect(_page, Paint()..color = Brand.white)
+      ..drawRect(
+        const Rect.fromLTRB(-70, 384, 264, 472),
+        Paint()..color = Brand.deepBlue,
       )
-      ..drawPath(_heads, blue)
+      ..restore()
+      ..drawRect(const Rect.fromLTRB(-70, 467, 264, 477), ink);
+    outlined(canvas, _page, 44, null, 10);
+    for (final left in const [22.0, 178.0]) {
+      outlined(canvas, Rect.fromLTWH(left, 354, 24, 62), 12, Brand.ink, null);
+    }
+    final day = TextPainter(
+      text: const TextSpan(
+        text: '1',
+        style: TextStyle(
+          fontSize: 250,
+          height: 1,
+          fontWeight: FontWeight.w900,
+          color: Brand.ink,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final line = day.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    day
+      ..paint(canvas, Offset(70 - day.width / 2, 716 - line))
+      ..dispose();
+    badge(canvas, const Offset(186, 556), 48, 'house', fill: Brand.blue);
+    const tick = Offset(266, 672);
+    canvas
+      ..drawCircle(tick, 65, ink)
+      ..drawCircle(tick, 55, Paint()..color = Brand.gold)
       ..drawPath(
-        _heads,
+        Path()
+          ..moveTo(240.8, 674.4)
+          ..lineTo(260, 693.6)
+          ..lineTo(293, 654),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 6
+          ..strokeWidth = 14
+          ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round
-          ..color = Brand.deepBlue,
-      );
-    dollar(canvas, middle, 48, 0);
-  }
-}
-
-/// A magnifying glass over a bar chart.
-class _LensPicture extends _Picture {
-  const _LensPicture(super.buttonRoom);
-
-  @override
-  void draw(Canvas canvas) {
-    for (final (left, top) in const [
-      (-22.0, 640.0),
-      (38.0, 550.0),
-      (98.0, 680.0),
-      (158.0, 600.0),
-      (218.0, 510.0),
-    ]) {
-      bar(canvas, Offset(left, top), 42, 870, Brand.white);
-    }
-    const middle = Offset(176, 514);
-    canvas
-      ..drawLine(
-        const Offset(84, 616),
-        const Offset(-24, 736),
-        Paint()
-          ..strokeWidth = 46
-          ..strokeCap = StrokeCap.round
           ..color = Brand.ink,
-      )
-      ..drawCircle(middle, 146, Paint()..color = Brand.ink)
-      ..drawCircle(middle, 126, Paint()..color = Brand.white)
-      ..save()
-      ..clipPath(Path()..addOval(Rect.fromCircle(center: middle, radius: 126)));
-    bar(canvas, const Offset(62, 490), 60, 600, Brand.blue);
-    bar(canvas, const Offset(146, 424), 60, 600, Brand.deepBlue);
-    bar(canvas, const Offset(230, 520), 60, 600, Brand.blue);
-    canvas.restore();
+      );
   }
 }
 
-/// A phone with a coin and a chart in it, behind a shield.
-class _PhonePicture extends _Picture {
-  const _PhonePicture(super.buttonRoom);
+/// A phone with a coin and a chart in it, in front of a large shield.
+class _ShieldPicture extends _Picture {
+  const _ShieldPicture(super.buttonRoom);
 
   static final _shield = parsePath(
     'M100 0C130 22 162 32 200 34V112C200 176 158 216 100 240'
     'C42 216 0 176 0 112V34C38 32 70 22 100 0Z',
   );
   static final _shade = parsePath('M100 0H210V250H60C112 180 128 90 100 0Z');
-  static final _keyhole = parsePath(
-    'M0 -26a19 19 0 0 1 10 35.2l5 25a5 5 0 0 1 -5 6h-20a5 5 0 0 1 -5 -6'
-    'l5 -25A19 19 0 0 1 0 -26Z',
-  );
 
   @override
-  void paint(Canvas canvas, Size size) {
-    if (scaleFor(size) < _Picture._smallest) return;
-    super.paint(canvas, size);
-    // Kept above the button, which is higher up on some phones.
-    const shieldBottom = 738.0;
-    final room = buttonRoom / scaleFor(size);
-    final lift = max(0.0, shieldBottom - (_Picture._height - room));
+  double get top => 330;
+
+  // Along its round side, down to the tip.
+  @override
+  List<Offset> get corners => const [
+    Offset(319, 560),
+    Offset(301, 640),
+    Offset(270, 700),
+    Offset(214, 750),
+    Offset(133, 788),
+  ];
+
+  @override
+  void draw(Canvas canvas) {
     canvas
-      ..translate(176, 518 - lift)
-      ..scale(0.88)
+      ..save()
+      ..translate(-58, 336)
+      ..scale(1.86)
       ..drawPath(_shield, Paint()..color = Brand.white)
-      ..drawPath(
-        _shield,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 18.2
-          ..strokeJoin = StrokeJoin.round
-          ..color = Brand.white,
-      )
       ..save()
       ..clipPath(_shield)
       ..drawPath(_shade, Paint()..color = Brand.blue)
       ..restore()
-      ..translate(100, 116)
-      ..scale(1.15)
-      ..drawPath(_keyhole, Paint()..color = Brand.ink);
-  }
-
-  @override
-  void draw(Canvas canvas) {
-    final phone = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(-110, 312, 382, 700),
-      const Radius.circular(62),
-    );
-    final glass = phone.deflate(10);
-    canvas
-      ..drawRRect(phone, Paint()..color = Brand.ink)
-      ..drawRRect(glass, Paint()..color = Brand.gold)
-      ..drawRRect(
-        RRect.fromRectAndRadius(
-          const Rect.fromLTWH(35, 337, 92, 26),
-          const Radius.circular(13),
-        ),
-        Paint()..color = Brand.ink,
+      ..drawPath(
+        _shield,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5.4
+          ..strokeJoin = StrokeJoin.round
+          ..color = Brand.ink,
       )
-      ..save()
-      ..clipRRect(glass);
+      ..restore();
+    outlined(
+      canvas,
+      const Rect.fromLTWH(58, 414, 140, 254),
+      30,
+      Brand.gold,
+      10,
+    );
+    outlined(canvas, const Rect.fromLTWH(106, 430, 44, 13), 6, Brand.ink, null);
+    dollar(canvas, const Offset(128, 506), 36, -10);
     for (final (left, top, color) in const [
-      (-20.0, 700.0, Brand.white),
-      (38.0, 624.0, Brand.white),
-      (96.0, 674.0, Brand.deepBlue),
-      (154.0, 766.0, Brand.white),
-      (212.0, 798.0, Brand.white),
+      (76.0, 594.0, Brand.white),
+      (103.0, 566.0, Brand.deepBlue),
+      (130.0, 608.0, Brand.white),
+      (157.0, 584.0, Brand.white),
     ]) {
-      bar(canvas, Offset(left, top), 42, 870, color);
+      outlined(
+        canvas,
+        Rect.fromLTRB(left, top, left + 22, 646),
+        6,
+        color,
+        null,
+      );
     }
-    canvas.restore();
-    dollar(canvas, const Offset(92, 498), 60, -14);
   }
 }
 

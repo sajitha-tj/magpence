@@ -126,6 +126,26 @@ final _cache = <String, Path>{};
 Path _pathFor(String name) =>
     _cache.putIfAbsent(name, () => parsePath(_paths[name] ?? _paths['tag']!));
 
+/// Draws the icon [name] at [at] in a larger picture.
+void paintIcon(
+  Canvas canvas,
+  String name,
+  Offset at,
+  double size,
+  Color color,
+  double weight,
+) {
+  canvas
+    ..save()
+    ..translate(at.dx, at.dy);
+  _StrokePainter(
+    _pathFor(name),
+    color,
+    weight,
+  ).paint(canvas, Size.square(size));
+  canvas.restore();
+}
+
 class _PathSink extends PathProxy {
   final path = Path();
 

@@ -32,15 +32,14 @@ void main() {
           await app.settle();
           double headline(String text) =>
               app.tester.getSize(find.text(text)).height;
-          final lines = headline('Keep an eye on\nyour money.');
-          for (var page = 0; page < 5; page++) {
+          final lines = headline('Know what’s\nsafe to spend.');
+          for (var page = 0; page < 4; page++) {
             // The end of the text can be reached, clear of the button.
             final text = find.textContaining(
               const [
-                'Magpence tracks',
-                'Set a budget',
-                'Set up rent',
-                'Compare your months',
+                'Magpence shows',
+                'Your spending',
+                'Rent, subscriptions',
                 'No sign-up',
               ][page],
             );
