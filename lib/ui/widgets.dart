@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/money.dart';
 import 'icons.dart';
@@ -262,8 +263,18 @@ Color? colorOfType(BuildContext context, EntryType type) => switch (type) {
   EntryType.transfer => null,
 };
 
-String signedAmount(BuildContext context, EntryType type, int amount) {
-  final number = formatNumber(amount, context.store.currency);
+/// The amount with its sign. The symbol is there only when it is not in the
+/// [currency] of the app.
+String signedAmount(
+  BuildContext context,
+  EntryType type,
+  int amount, [
+  Currency? currency,
+]) {
+  final own = context.store.currency;
+  final number = currency == null || currency.code == own.code
+      ? formatNumber(amount, own)
+      : formatMoney(amount, currency);
   return switch (type) {
     EntryType.income => '+$number',
     EntryType.expense => '−$number',
@@ -279,6 +290,7 @@ class EntryTile extends StatelessWidget {
     this.onTap,
     this.trailing,
     this.date,
+    this.seenFrom,
   });
 
   final Entry entry;
@@ -290,21 +302,54 @@ class EntryTile extends StatelessWidget {
   /// Said on the second line when the list does not group by date.
   final String? date;
 
+  /// The separate account whose records are listed, so that money moved out of
+  /// it is less and money moved in is more.
+  final String? seenFrom;
+
   @override
   Widget build(BuildContext context) {
     final store = context.store;
     final e = entry;
-    final category = store.category(e.categoryId)?.name;
+    final transfer = e.type == EntryType.transfer;
+    final category = transfer ? null : store.category(e.categoryId)?.name;
     final account = store.account(e.accountId)?.name ?? '';
-    final amount = signedAmount(context, e.type, e.amount);
+    final to = store.account(e.toAccountId)?.name ?? '';
+    final left = transfer && seenFrom == e.accountId;
+    final arrived = transfer && seenFrom != null && !left;
+    final other = left ? to : account;
+    final amount = signedAmount(
+      context,
+      left
+          ? EntryType.expense
+          : arrived
+          ? EntryType.income
+          : e.type,
+      arrived ? e.toAmount ?? e.amount : e.amount,
+      store.currencyOf(arrived ? e.toAccountId : e.accountId),
+    );
+    final original = e.original;
+    final title = left || arrived
+        ? '${left ? 'To' : 'From'} $other'
+        : category ?? 'Transfer';
     final details = [
       if (trailing != null) amount,
       ?date,
-      if (e.type == EntryType.transfer)
-        '$account to ${store.account(e.toAccountId)?.name ?? ''}'
+      if (left || arrived) ...[
+        if (e.note.isNotEmpty) title,
+        if (e.toAmount != null)
+          left
+              ? '${formatMoney(e.toAmount!, store.currencyOf(e.toAccountId))} '
+                    'received'
+              : '${formatMoney(e.amount, store.currencyOf(e.accountId))} sent',
+      ] else if (transfer)
+        '$account to $to'
       else ...[
         if (e.note.isNotEmpty) ?category,
-        account,
+        if (original != null)
+          '${store.account(original.accountId)?.name} to '
+              '${store.account(original.toAccountId)?.name}'
+        else if (seenFrom == null)
+          account,
       ],
       for (final id in e.tagIds) '#${store.tag(id)?.name ?? ''}',
     ].join(', ');
@@ -316,14 +361,14 @@ class EntryTile extends StatelessWidget {
         child: Row(
           spacing: 12,
           children: [
-            CategoryBadge(e.categoryId),
+            CategoryBadge(transfer ? null : e.categoryId),
             Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    e.note.isNotEmpty ? e.note : category ?? 'Transfer',
+                    e.note.isNotEmpty ? e.note : title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -331,12 +376,13 @@ class EntryTile extends StatelessWidget {
                       fontWeight: FontWeight.w500,
                     ),
                   ),
-                  Text(
-                    details,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.muted,
-                  ),
+                  if (details.isNotEmpty)
+                    Text(
+                      details,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.muted,
+                    ),
                 ],
               ),
             ),
@@ -374,36 +420,40 @@ class LinkRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(12),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 60),
-      child: Row(
-        spacing: 12,
-        children: [
-          leading,
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
+  // Its own place for a screen reader, which would else take the whole panel.
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 60),
+        child: Row(
+          spacing: 12,
+          children: [
+            leading,
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
-                ),
-                if (subtitle != null) Text(subtitle!, style: context.muted),
-              ],
+                  if (subtitle != null) Text(subtitle!, style: context.muted),
+                ],
+              ),
             ),
-          ),
-          if (trailing != null)
-            FitAmount(trailing!)
-          else
-            MagIcon('right', color: context.colors.mute),
-        ],
+            if (trailing != null)
+              FitAmount(trailing!)
+            else
+              MagIcon('right', color: context.colors.mute),
+          ],
+        ),
       ),
     ),
   );

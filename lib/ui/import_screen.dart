@@ -94,10 +94,14 @@ class _ImportScreenState extends State<ImportScreen> {
   Widget build(BuildContext context) {
     final own = _own;
     if (own != null) {
+      final reading = readSheet(widget.rows, heading: _heading, columns: own);
       return _CheckScreen(
         widget.name,
-        readSheet(widget.rows, heading: _heading, columns: own),
-        _currency,
+        reading,
+        _onlyOne([
+          for (final r in reading.records)
+            if (!r.separate.contains(nameKey(r.account ?? ''))) ?r.currency,
+        ]),
       );
     }
     final asks = needsDateOrder(_dates);
@@ -217,13 +221,15 @@ class _ImportScreenState extends State<ImportScreen> {
   String? get _currency {
     final i = _titles.indexWhere((t) => nameKey(t) == 'currency');
     if (i < 0) return null;
-    final codes = {
+    return _onlyOne([
       for (final row in widget.rows.skip(_heading + 1))
         if (i < row.length && row[i].trim().isNotEmpty)
           row[i].trim().toUpperCase(),
-    };
-    return codes.length == 1 ? codes.single : null;
+    ]);
   }
+
+  static String? _onlyOne(List<String> codes) =>
+      codes.toSet().length == 1 ? codes.first : null;
 }
 
 const _names = {

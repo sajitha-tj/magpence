@@ -91,7 +91,12 @@ enum SheetColumn {
     'details', 'title', 'narration', 'payee',
   ]),
   tags('Tags', ['tags', 'tag', 'labels', 'label']),
-  id('ID', []);
+  id('ID', []),
+
+  // Only in files with an account that is kept separate.
+  received('Received', []),
+  receivedCurrency('Received currency', []),
+  separate('Kept separate', []);
 
   const SheetColumn(this.title, this.names);
 
@@ -101,6 +106,9 @@ enum SheetColumn {
   /// Headings of other apps, in small letters and without spaces.
   final List<String> names;
 }
+
+/// The columns of every file that Magpence makes.
+final usualColumns = SheetColumn.values.sublist(0, SheetColumn.id.index + 1);
 
 /// The columns that a person can choose for a file from elsewhere.
 const choosableColumns = [
@@ -150,7 +158,7 @@ Map<SheetColumn, int>? ownColumns(List<String> heading) {
     for (final c in SheetColumn.values)
       if (titles.contains(c.title)) c: titles.indexOf(c.title),
   };
-  return found.length == SheetColumn.values.length ? found : null;
+  return usualColumns.every(found.containsKey) ? found : null;
 }
 
 /// The row with the headings. Files from a bank often have some lines above it.
@@ -329,6 +337,10 @@ class SheetRecord {
     this.note = '',
     this.tags = const [],
     this.id,
+    this.currency,
+    this.received,
+    this.receivedCurrency,
+    this.separate = const {},
   });
 
   /// Its row in the file, with 1 as the first.
@@ -343,6 +355,14 @@ class SheetRecord {
   final String note;
   final List<String> tags;
   final String? id;
+
+  // Only from a file that Magpence made.
+  final String? currency;
+  final int? received;
+  final String? receivedCurrency;
+
+  /// The accounts in this row that are kept separate, by [nameKey].
+  final Set<String> separate;
 }
 
 class SheetReading {
@@ -439,6 +459,12 @@ SheetReading readSheet(
       final name = tag.trim().replaceFirst(RegExp('^#'), '');
       if (name.isNotEmpty) tags.putIfAbsent(nameKey(name), () => name);
     }
+    final received = parseSheetAmount(cell(row, SheetColumn.received) ?? '');
+    final separateText = cell(row, SheetColumn.separate);
+    final separate = {
+      if (separateText != null)
+        for (final name in fromCsv(separateText).first) nameKey(name),
+    };
     records.add(
       SheetRecord(
         row: number,
@@ -452,9 +478,16 @@ SheetReading readSheet(
           minute,
         ),
         hasTime: hasTime,
-        category: type == EntryType.transfer
+        category: type == EntryType.transfer && separate.isEmpty
             ? null
             : cell(row, SheetColumn.category),
+        currency: cell(row, SheetColumn.currency)?.toUpperCase(),
+        received: received == 0 ? null : received?.abs(),
+        receivedCurrency: cell(
+          row,
+          SheetColumn.receivedCurrency,
+        )?.toUpperCase(),
+        separate: separate,
         account: account,
         toAccount: type == EntryType.transfer ? toAccount : null,
         note: cell(row, SheetColumn.note) ?? '',

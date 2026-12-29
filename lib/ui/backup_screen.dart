@@ -204,8 +204,8 @@ class _RestoreScreenState extends State<_RestoreScreen> with OneAtATime {
               children: [
                 Text('In Magpence now', style: context.title),
                 Text('This will be replaced', style: context.muted),
-                FactLine('Records', '${store.entries.length}'),
-                FactLine('Last record', day(store.entries.firstOrNull?.when)),
+                FactLine('Records', '${store.records.length}'),
+                FactLine('Last record', day(store.records.firstOrNull?.when)),
                 FactLine('Accounts', '${store.accounts.length}'),
                 FactLine('Budgets', '${store.budgetCount}'),
                 FactLine('Recurring', '${store.recurring.length}'),

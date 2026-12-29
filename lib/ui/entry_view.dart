@@ -9,8 +9,10 @@ import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// Shows [entry] on a panel that slides up, with a button to edit it.
-Future<void> openEntryView(BuildContext context, Entry entry) async {
+/// Shows [shown] on a panel that slides up, with a button to edit it.
+Future<void> openEntryView(BuildContext context, Entry shown) async {
+  // Money moved in or out of a separate account opens as what it is.
+  final entry = shown.original ?? shown;
   // A message from the last change would lie behind the panel.
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
   final edit = await showModalBottomSheet<bool>(
@@ -43,6 +45,8 @@ class _EntryViewState extends State<_EntryView> with OneAtATime<_EntryView> {
     final transfer = e.type == EntryType.transfer;
     final from = store.account(e.accountId);
     final to = store.account(e.toAccountId);
+    final currency = store.currencyOf(e.accountId);
+    final counts = transfer ? store.countsAs(e.accountId, e.toAccountId) : null;
     final sign = switch (e.type) {
       EntryType.income => '+',
       EntryType.expense => '−',
@@ -57,6 +61,20 @@ class _EntryViewState extends State<_EntryView> with OneAtATime<_EntryView> {
     final rows = [
       (from?.icon, transfer ? 'From' : 'Account', words(from?.name ?? '')),
       if (transfer) (to?.icon, 'To', words(to?.name ?? '')),
+      if (e.toAmount case final arrived?)
+        (
+          'coins',
+          'Received',
+          words(formatMoney(arrived, store.currencyOf(e.toAccountId))),
+        ),
+      if (counts != null)
+        (
+          store.category(e.categoryId)?.icon ?? 'bag',
+          counts == EntryType.income ? 'Income in' : 'Spending in',
+          words(
+            store.category(e.categoryId ?? store.otherCategory(counts))!.name,
+          ),
+        ),
       if (e.note.isNotEmpty) ('note', 'Note', words(e.note)),
       if (e.tagIds.isNotEmpty)
         (
@@ -103,7 +121,7 @@ class _EntryViewState extends State<_EntryView> with OneAtATime<_EntryView> {
                     Row(
                       spacing: 14,
                       children: [
-                        CategoryBadge(e.categoryId, size: 52),
+                        CategoryBadge(transfer ? null : e.categoryId, size: 52),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -130,7 +148,7 @@ class _EntryViewState extends State<_EntryView> with OneAtATime<_EntryView> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          '$sign${formatMoney(e.amount, store.currency)}',
+                          '$sign${formatMoney(e.amount, currency)}',
                           style: TextStyle(
                             fontSize: 38,
                             height: 1.2,

@@ -28,6 +28,9 @@ needs no sign-up, and keeps your data on your phone.
   them from Magpence or another app, after showing you what will be added
 - Keeps deleted records in a trash for 30 days
 - Shows amounts in the currency you choose
+- Keeps an account separate if you like, also one in another currency, so that
+  only what you move out of it or into it counts
+- Looks up live exchange rates for such an account, only if you turn that on
 - Lets you choose the cards on Home and drag them into your own order
 - Has five colour themes, each in light and dark
 
@@ -79,9 +82,9 @@ flutter test
 | Folder | What it checks |
 | --- | --- |
 | `test/domain` | The calculator, money, periods, totals, filters, budgets and repeating dates |
-| `test/data` | Saving, the trash, accounts, categories, tags, budgets, recurring records, backups, and exported and imported files, and that databases from earlier versions still open |
+| `test/data` | Saving, the trash, accounts, exchange rates, categories, tags, budgets, recurring records, backups, and exported and imported files, and that databases from earlier versions still open |
 | `test/ui` | That every theme is easy to read |
-| `test/platform` | That the app ID stays the same, that git ignores the release key, and that Android keeps records out of cloud backups |
+| `test/platform` | That the app ID stays the same, that git ignores the release key, that only one file can use the internet, and that Android keeps records out of cloud backups |
 | `test/app` | The whole app, used through its screens on a phone at a fixed date |
 
 The app tests tap and type through `AppDriver` in `test/support/app.dart`.
@@ -93,7 +96,7 @@ feature or fix.
 | Folder | What is in it |
 | --- | --- |
 | `lib/domain` | Money, the calculator, periods and records, with no Flutter in them |
-| `lib/data` | The SQLite database, the store that the screens read from, and the backup, xlsx and csv files |
+| `lib/data` | The SQLite database, the store that the screens read from, the backup, xlsx and csv files, and the live rates |
 | `lib/ui` | The screens, themes and icons |
 | `test` | The tests, described above |
 

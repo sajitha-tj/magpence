@@ -85,6 +85,32 @@ class $AccountsTable extends Accounts
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _currencyMeta = const VerificationMeta(
+    'currency',
+  );
+  @override
+  late final GeneratedColumn<String> currency = GeneratedColumn<String>(
+    'currency',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _separateMeta = const VerificationMeta(
+    'separate',
+  );
+  @override
+  late final GeneratedColumn<bool> separate = GeneratedColumn<bool>(
+    'separate',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("separate" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -94,6 +120,8 @@ class $AccountsTable extends Accounts
     position,
     archived,
     updatedAt,
+    currency,
+    separate,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -159,6 +187,18 @@ class $AccountsTable extends Accounts
     } else if (isInserting) {
       context.missing(_updatedAtMeta);
     }
+    if (data.containsKey('currency')) {
+      context.handle(
+        _currencyMeta,
+        currency.isAcceptableOrUnknown(data['currency']!, _currencyMeta),
+      );
+    }
+    if (data.containsKey('separate')) {
+      context.handle(
+        _separateMeta,
+        separate.isAcceptableOrUnknown(data['separate']!, _separateMeta),
+      );
+    }
     return context;
   }
 
@@ -196,6 +236,14 @@ class $AccountsTable extends Accounts
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
       )!,
+      currency: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}currency'],
+      ),
+      separate: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}separate'],
+      )!,
     );
   }
 
@@ -213,6 +261,14 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
   final int position;
   final bool archived;
   final DateTime updatedAt;
+
+  /// The code of its currency, or null for the one of the app. Added in
+  /// version 4.
+  final String? currency;
+
+  /// Kept out of totals, budgets and Analytics. One in another currency always
+  /// is. Added in version 4.
+  final bool separate;
   const AccountRow({
     required this.id,
     required this.name,
@@ -221,6 +277,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     required this.position,
     required this.archived,
     required this.updatedAt,
+    this.currency,
+    required this.separate,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -232,6 +290,10 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     map['position'] = Variable<int>(position);
     map['archived'] = Variable<bool>(archived);
     map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || currency != null) {
+      map['currency'] = Variable<String>(currency);
+    }
+    map['separate'] = Variable<bool>(separate);
     return map;
   }
 
@@ -244,6 +306,10 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       position: Value(position),
       archived: Value(archived),
       updatedAt: Value(updatedAt),
+      currency: currency == null && nullToAbsent
+          ? const Value.absent()
+          : Value(currency),
+      separate: Value(separate),
     );
   }
 
@@ -260,6 +326,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       position: serializer.fromJson<int>(json['position']),
       archived: serializer.fromJson<bool>(json['archived']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      currency: serializer.fromJson<String?>(json['currency']),
+      separate: serializer.fromJson<bool>(json['separate']),
     );
   }
   @override
@@ -273,6 +341,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       'position': serializer.toJson<int>(position),
       'archived': serializer.toJson<bool>(archived),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'currency': serializer.toJson<String?>(currency),
+      'separate': serializer.toJson<bool>(separate),
     };
   }
 
@@ -284,6 +354,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     int? position,
     bool? archived,
     DateTime? updatedAt,
+    Value<String?> currency = const Value.absent(),
+    bool? separate,
   }) => AccountRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -292,6 +364,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     position: position ?? this.position,
     archived: archived ?? this.archived,
     updatedAt: updatedAt ?? this.updatedAt,
+    currency: currency.present ? currency.value : this.currency,
+    separate: separate ?? this.separate,
   );
   AccountRow copyWithCompanion(AccountsCompanion data) {
     return AccountRow(
@@ -304,6 +378,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       position: data.position.present ? data.position.value : this.position,
       archived: data.archived.present ? data.archived.value : this.archived,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      currency: data.currency.present ? data.currency.value : this.currency,
+      separate: data.separate.present ? data.separate.value : this.separate,
     );
   }
 
@@ -316,7 +392,9 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
           ..write('openingBalance: $openingBalance, ')
           ..write('position: $position, ')
           ..write('archived: $archived, ')
-          ..write('updatedAt: $updatedAt')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('currency: $currency, ')
+          ..write('separate: $separate')
           ..write(')'))
         .toString();
   }
@@ -330,6 +408,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     position,
     archived,
     updatedAt,
+    currency,
+    separate,
   );
   @override
   bool operator ==(Object other) =>
@@ -341,7 +421,9 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
           other.openingBalance == this.openingBalance &&
           other.position == this.position &&
           other.archived == this.archived &&
-          other.updatedAt == this.updatedAt);
+          other.updatedAt == this.updatedAt &&
+          other.currency == this.currency &&
+          other.separate == this.separate);
 }
 
 class AccountsCompanion extends UpdateCompanion<AccountRow> {
@@ -352,6 +434,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
   final Value<int> position;
   final Value<bool> archived;
   final Value<DateTime> updatedAt;
+  final Value<String?> currency;
+  final Value<bool> separate;
   final Value<int> rowid;
   const AccountsCompanion({
     this.id = const Value.absent(),
@@ -361,6 +445,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     this.position = const Value.absent(),
     this.archived = const Value.absent(),
     this.updatedAt = const Value.absent(),
+    this.currency = const Value.absent(),
+    this.separate = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   AccountsCompanion.insert({
@@ -371,6 +457,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     required int position,
     this.archived = const Value.absent(),
     required DateTime updatedAt,
+    this.currency = const Value.absent(),
+    this.separate = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -385,6 +473,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     Expression<int>? position,
     Expression<bool>? archived,
     Expression<DateTime>? updatedAt,
+    Expression<String>? currency,
+    Expression<bool>? separate,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -395,6 +485,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
       if (position != null) 'position': position,
       if (archived != null) 'archived': archived,
       if (updatedAt != null) 'updated_at': updatedAt,
+      if (currency != null) 'currency': currency,
+      if (separate != null) 'separate': separate,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -407,6 +499,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     Value<int>? position,
     Value<bool>? archived,
     Value<DateTime>? updatedAt,
+    Value<String?>? currency,
+    Value<bool>? separate,
     Value<int>? rowid,
   }) {
     return AccountsCompanion(
@@ -417,6 +511,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
       position: position ?? this.position,
       archived: archived ?? this.archived,
       updatedAt: updatedAt ?? this.updatedAt,
+      currency: currency ?? this.currency,
+      separate: separate ?? this.separate,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -445,6 +541,12 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
+    if (currency.present) {
+      map['currency'] = Variable<String>(currency.value);
+    }
+    if (separate.present) {
+      map['separate'] = Variable<bool>(separate.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -461,6 +563,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
           ..write('position: $position, ')
           ..write('archived: $archived, ')
           ..write('updatedAt: $updatedAt, ')
+          ..write('currency: $currency, ')
+          ..write('separate: $separate, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1366,6 +1470,17 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, EntryRow> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _toAmountMeta = const VerificationMeta(
+    'toAmount',
+  );
+  @override
+  late final GeneratedColumn<int> toAmount = GeneratedColumn<int>(
+    'to_amount',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1380,6 +1495,7 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, EntryRow> {
     updatedAt,
     deletedAt,
     pending,
+    toAmount,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1469,6 +1585,12 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, EntryRow> {
         pending.isAcceptableOrUnknown(data['pending']!, _pendingMeta),
       );
     }
+    if (data.containsKey('to_amount')) {
+      context.handle(
+        _toAmountMeta,
+        toAmount.isAcceptableOrUnknown(data['to_amount']!, _toAmountMeta),
+      );
+    }
     return context;
   }
 
@@ -1528,6 +1650,10 @@ class $EntriesTable extends Entries with TableInfo<$EntriesTable, EntryRow> {
         DriftSqlType.bool,
         data['${effectivePrefix}pending'],
       )!,
+      toAmount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}to_amount'],
+      ),
     );
   }
 
@@ -1558,6 +1684,9 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
 
   /// Waits for approval. Added in version 2.
   final bool pending;
+
+  /// What arrived, for a transfer between two currencies. Added in version 4.
+  final int? toAmount;
   const EntryRow({
     required this.id,
     required this.type,
@@ -1571,6 +1700,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     required this.updatedAt,
     this.deletedAt,
     required this.pending,
+    this.toAmount,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1595,6 +1725,9 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       map['deleted_at'] = Variable<DateTime>(deletedAt);
     }
     map['pending'] = Variable<bool>(pending);
+    if (!nullToAbsent || toAmount != null) {
+      map['to_amount'] = Variable<int>(toAmount);
+    }
     return map;
   }
 
@@ -1618,6 +1751,9 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
           ? const Value.absent()
           : Value(deletedAt),
       pending: Value(pending),
+      toAmount: toAmount == null && nullToAbsent
+          ? const Value.absent()
+          : Value(toAmount),
     );
   }
 
@@ -1641,6 +1777,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
       pending: serializer.fromJson<bool>(json['pending']),
+      toAmount: serializer.fromJson<int?>(json['toAmount']),
     );
   }
   @override
@@ -1661,6 +1798,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
       'pending': serializer.toJson<bool>(pending),
+      'toAmount': serializer.toJson<int?>(toAmount),
     };
   }
 
@@ -1677,6 +1815,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     DateTime? updatedAt,
     Value<DateTime?> deletedAt = const Value.absent(),
     bool? pending,
+    Value<int?> toAmount = const Value.absent(),
   }) => EntryRow(
     id: id ?? this.id,
     type: type ?? this.type,
@@ -1690,6 +1829,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
     pending: pending ?? this.pending,
+    toAmount: toAmount.present ? toAmount.value : this.toAmount,
   );
   EntryRow copyWithCompanion(EntriesCompanion data) {
     return EntryRow(
@@ -1709,6 +1849,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
       pending: data.pending.present ? data.pending.value : this.pending,
+      toAmount: data.toAmount.present ? data.toAmount.value : this.toAmount,
     );
   }
 
@@ -1726,7 +1867,8 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
           ..write('source: $source, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
-          ..write('pending: $pending')
+          ..write('pending: $pending, ')
+          ..write('toAmount: $toAmount')
           ..write(')'))
         .toString();
   }
@@ -1745,6 +1887,7 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
     updatedAt,
     deletedAt,
     pending,
+    toAmount,
   );
   @override
   bool operator ==(Object other) =>
@@ -1761,7 +1904,8 @@ class EntryRow extends DataClass implements Insertable<EntryRow> {
           other.source == this.source &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt &&
-          other.pending == this.pending);
+          other.pending == this.pending &&
+          other.toAmount == this.toAmount);
 }
 
 class EntriesCompanion extends UpdateCompanion<EntryRow> {
@@ -1777,6 +1921,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
   final Value<bool> pending;
+  final Value<int?> toAmount;
   final Value<int> rowid;
   const EntriesCompanion({
     this.id = const Value.absent(),
@@ -1791,6 +1936,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.pending = const Value.absent(),
+    this.toAmount = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   EntriesCompanion.insert({
@@ -1806,6 +1952,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     required DateTime updatedAt,
     this.deletedAt = const Value.absent(),
     this.pending = const Value.absent(),
+    this.toAmount = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        type = Value(type),
@@ -1826,6 +1973,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
     Expression<bool>? pending,
+    Expression<int>? toAmount,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1841,6 +1989,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (pending != null) 'pending': pending,
+      if (toAmount != null) 'to_amount': toAmount,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1858,6 +2007,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     Value<DateTime>? updatedAt,
     Value<DateTime?>? deletedAt,
     Value<bool>? pending,
+    Value<int?>? toAmount,
     Value<int>? rowid,
   }) {
     return EntriesCompanion(
@@ -1873,6 +2023,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
       pending: pending ?? this.pending,
+      toAmount: toAmount ?? this.toAmount,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1918,6 +2069,9 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
     if (pending.present) {
       map['pending'] = Variable<bool>(pending.value);
     }
+    if (toAmount.present) {
+      map['to_amount'] = Variable<int>(toAmount.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1939,6 +2093,7 @@ class EntriesCompanion extends UpdateCompanion<EntryRow> {
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('pending: $pending, ')
+          ..write('toAmount: $toAmount, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4106,6 +4261,624 @@ class SettingsCompanion extends UpdateCompanion<SettingRow> {
   }
 }
 
+class $ExchangeRatesTable extends ExchangeRates
+    with TableInfo<$ExchangeRatesTable, ExchangeRateRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ExchangeRatesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _currencyMeta = const VerificationMeta(
+    'currency',
+  );
+  @override
+  late final GeneratedColumn<String> currency = GeneratedColumn<String>(
+    'currency',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _baseMeta = const VerificationMeta('base');
+  @override
+  late final GeneratedColumn<String> base = GeneratedColumn<String>(
+    'base',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _typedMeta = const VerificationMeta('typed');
+  @override
+  late final GeneratedColumn<double> typed = GeneratedColumn<double>(
+    'typed',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _typedAtMeta = const VerificationMeta(
+    'typedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> typedAt = GeneratedColumn<DateTime>(
+    'typed_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _liveMeta = const VerificationMeta('live');
+  @override
+  late final GeneratedColumn<double> live = GeneratedColumn<double>(
+    'live',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _liveDateMeta = const VerificationMeta(
+    'liveDate',
+  );
+  @override
+  late final GeneratedColumn<String> liveDate = GeneratedColumn<String>(
+    'live_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fetchedAtMeta = const VerificationMeta(
+    'fetchedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> fetchedAt = GeneratedColumn<DateTime>(
+    'fetched_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _askedAtMeta = const VerificationMeta(
+    'askedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> askedAt = GeneratedColumn<DateTime>(
+    'asked_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _addressMeta = const VerificationMeta(
+    'address',
+  );
+  @override
+  late final GeneratedColumn<String> address = GeneratedColumn<String>(
+    'address',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pathMeta = const VerificationMeta('path');
+  @override
+  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+    'path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    currency,
+    base,
+    typed,
+    typedAt,
+    live,
+    liveDate,
+    fetchedAt,
+    askedAt,
+    address,
+    path,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'exchange_rates';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ExchangeRateRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('currency')) {
+      context.handle(
+        _currencyMeta,
+        currency.isAcceptableOrUnknown(data['currency']!, _currencyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_currencyMeta);
+    }
+    if (data.containsKey('base')) {
+      context.handle(
+        _baseMeta,
+        base.isAcceptableOrUnknown(data['base']!, _baseMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_baseMeta);
+    }
+    if (data.containsKey('typed')) {
+      context.handle(
+        _typedMeta,
+        typed.isAcceptableOrUnknown(data['typed']!, _typedMeta),
+      );
+    }
+    if (data.containsKey('typed_at')) {
+      context.handle(
+        _typedAtMeta,
+        typedAt.isAcceptableOrUnknown(data['typed_at']!, _typedAtMeta),
+      );
+    }
+    if (data.containsKey('live')) {
+      context.handle(
+        _liveMeta,
+        live.isAcceptableOrUnknown(data['live']!, _liveMeta),
+      );
+    }
+    if (data.containsKey('live_date')) {
+      context.handle(
+        _liveDateMeta,
+        liveDate.isAcceptableOrUnknown(data['live_date']!, _liveDateMeta),
+      );
+    }
+    if (data.containsKey('fetched_at')) {
+      context.handle(
+        _fetchedAtMeta,
+        fetchedAt.isAcceptableOrUnknown(data['fetched_at']!, _fetchedAtMeta),
+      );
+    }
+    if (data.containsKey('asked_at')) {
+      context.handle(
+        _askedAtMeta,
+        askedAt.isAcceptableOrUnknown(data['asked_at']!, _askedAtMeta),
+      );
+    }
+    if (data.containsKey('address')) {
+      context.handle(
+        _addressMeta,
+        address.isAcceptableOrUnknown(data['address']!, _addressMeta),
+      );
+    }
+    if (data.containsKey('path')) {
+      context.handle(
+        _pathMeta,
+        path.isAcceptableOrUnknown(data['path']!, _pathMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {currency, base};
+  @override
+  ExchangeRateRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ExchangeRateRow(
+      currency: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}currency'],
+      )!,
+      base: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}base'],
+      )!,
+      typed: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}typed'],
+      ),
+      typedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}typed_at'],
+      ),
+      live: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}live'],
+      ),
+      liveDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}live_date'],
+      ),
+      fetchedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}fetched_at'],
+      ),
+      askedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}asked_at'],
+      ),
+      address: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}address'],
+      ),
+      path: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}path'],
+      ),
+    );
+  }
+
+  @override
+  $ExchangeRatesTable createAlias(String alias) {
+    return $ExchangeRatesTable(attachedDatabase, alias);
+  }
+}
+
+class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
+  final String currency;
+  final String base;
+
+  /// The one that the person typed.
+  final double? typed;
+  final DateTime? typedAt;
+
+  /// The one that was looked up last, with its day as `2026-12-28`.
+  final double? live;
+  final String? liveDate;
+  final DateTime? fetchedAt;
+
+  /// When a site last answered, also when the answer was of no use.
+  final DateTime? askedAt;
+
+  /// The address of the person's bank, and where the rate is in its answer.
+  /// See [FoundRate.path].
+  final String? address;
+  final String? path;
+  const ExchangeRateRow({
+    required this.currency,
+    required this.base,
+    this.typed,
+    this.typedAt,
+    this.live,
+    this.liveDate,
+    this.fetchedAt,
+    this.askedAt,
+    this.address,
+    this.path,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['currency'] = Variable<String>(currency);
+    map['base'] = Variable<String>(base);
+    if (!nullToAbsent || typed != null) {
+      map['typed'] = Variable<double>(typed);
+    }
+    if (!nullToAbsent || typedAt != null) {
+      map['typed_at'] = Variable<DateTime>(typedAt);
+    }
+    if (!nullToAbsent || live != null) {
+      map['live'] = Variable<double>(live);
+    }
+    if (!nullToAbsent || liveDate != null) {
+      map['live_date'] = Variable<String>(liveDate);
+    }
+    if (!nullToAbsent || fetchedAt != null) {
+      map['fetched_at'] = Variable<DateTime>(fetchedAt);
+    }
+    if (!nullToAbsent || askedAt != null) {
+      map['asked_at'] = Variable<DateTime>(askedAt);
+    }
+    if (!nullToAbsent || address != null) {
+      map['address'] = Variable<String>(address);
+    }
+    if (!nullToAbsent || path != null) {
+      map['path'] = Variable<String>(path);
+    }
+    return map;
+  }
+
+  ExchangeRatesCompanion toCompanion(bool nullToAbsent) {
+    return ExchangeRatesCompanion(
+      currency: Value(currency),
+      base: Value(base),
+      typed: typed == null && nullToAbsent
+          ? const Value.absent()
+          : Value(typed),
+      typedAt: typedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(typedAt),
+      live: live == null && nullToAbsent ? const Value.absent() : Value(live),
+      liveDate: liveDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(liveDate),
+      fetchedAt: fetchedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fetchedAt),
+      askedAt: askedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(askedAt),
+      address: address == null && nullToAbsent
+          ? const Value.absent()
+          : Value(address),
+      path: path == null && nullToAbsent ? const Value.absent() : Value(path),
+    );
+  }
+
+  factory ExchangeRateRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ExchangeRateRow(
+      currency: serializer.fromJson<String>(json['currency']),
+      base: serializer.fromJson<String>(json['base']),
+      typed: serializer.fromJson<double?>(json['typed']),
+      typedAt: serializer.fromJson<DateTime?>(json['typedAt']),
+      live: serializer.fromJson<double?>(json['live']),
+      liveDate: serializer.fromJson<String?>(json['liveDate']),
+      fetchedAt: serializer.fromJson<DateTime?>(json['fetchedAt']),
+      askedAt: serializer.fromJson<DateTime?>(json['askedAt']),
+      address: serializer.fromJson<String?>(json['address']),
+      path: serializer.fromJson<String?>(json['path']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'currency': serializer.toJson<String>(currency),
+      'base': serializer.toJson<String>(base),
+      'typed': serializer.toJson<double?>(typed),
+      'typedAt': serializer.toJson<DateTime?>(typedAt),
+      'live': serializer.toJson<double?>(live),
+      'liveDate': serializer.toJson<String?>(liveDate),
+      'fetchedAt': serializer.toJson<DateTime?>(fetchedAt),
+      'askedAt': serializer.toJson<DateTime?>(askedAt),
+      'address': serializer.toJson<String?>(address),
+      'path': serializer.toJson<String?>(path),
+    };
+  }
+
+  ExchangeRateRow copyWith({
+    String? currency,
+    String? base,
+    Value<double?> typed = const Value.absent(),
+    Value<DateTime?> typedAt = const Value.absent(),
+    Value<double?> live = const Value.absent(),
+    Value<String?> liveDate = const Value.absent(),
+    Value<DateTime?> fetchedAt = const Value.absent(),
+    Value<DateTime?> askedAt = const Value.absent(),
+    Value<String?> address = const Value.absent(),
+    Value<String?> path = const Value.absent(),
+  }) => ExchangeRateRow(
+    currency: currency ?? this.currency,
+    base: base ?? this.base,
+    typed: typed.present ? typed.value : this.typed,
+    typedAt: typedAt.present ? typedAt.value : this.typedAt,
+    live: live.present ? live.value : this.live,
+    liveDate: liveDate.present ? liveDate.value : this.liveDate,
+    fetchedAt: fetchedAt.present ? fetchedAt.value : this.fetchedAt,
+    askedAt: askedAt.present ? askedAt.value : this.askedAt,
+    address: address.present ? address.value : this.address,
+    path: path.present ? path.value : this.path,
+  );
+  ExchangeRateRow copyWithCompanion(ExchangeRatesCompanion data) {
+    return ExchangeRateRow(
+      currency: data.currency.present ? data.currency.value : this.currency,
+      base: data.base.present ? data.base.value : this.base,
+      typed: data.typed.present ? data.typed.value : this.typed,
+      typedAt: data.typedAt.present ? data.typedAt.value : this.typedAt,
+      live: data.live.present ? data.live.value : this.live,
+      liveDate: data.liveDate.present ? data.liveDate.value : this.liveDate,
+      fetchedAt: data.fetchedAt.present ? data.fetchedAt.value : this.fetchedAt,
+      askedAt: data.askedAt.present ? data.askedAt.value : this.askedAt,
+      address: data.address.present ? data.address.value : this.address,
+      path: data.path.present ? data.path.value : this.path,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ExchangeRateRow(')
+          ..write('currency: $currency, ')
+          ..write('base: $base, ')
+          ..write('typed: $typed, ')
+          ..write('typedAt: $typedAt, ')
+          ..write('live: $live, ')
+          ..write('liveDate: $liveDate, ')
+          ..write('fetchedAt: $fetchedAt, ')
+          ..write('askedAt: $askedAt, ')
+          ..write('address: $address, ')
+          ..write('path: $path')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    currency,
+    base,
+    typed,
+    typedAt,
+    live,
+    liveDate,
+    fetchedAt,
+    askedAt,
+    address,
+    path,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ExchangeRateRow &&
+          other.currency == this.currency &&
+          other.base == this.base &&
+          other.typed == this.typed &&
+          other.typedAt == this.typedAt &&
+          other.live == this.live &&
+          other.liveDate == this.liveDate &&
+          other.fetchedAt == this.fetchedAt &&
+          other.askedAt == this.askedAt &&
+          other.address == this.address &&
+          other.path == this.path);
+}
+
+class ExchangeRatesCompanion extends UpdateCompanion<ExchangeRateRow> {
+  final Value<String> currency;
+  final Value<String> base;
+  final Value<double?> typed;
+  final Value<DateTime?> typedAt;
+  final Value<double?> live;
+  final Value<String?> liveDate;
+  final Value<DateTime?> fetchedAt;
+  final Value<DateTime?> askedAt;
+  final Value<String?> address;
+  final Value<String?> path;
+  final Value<int> rowid;
+  const ExchangeRatesCompanion({
+    this.currency = const Value.absent(),
+    this.base = const Value.absent(),
+    this.typed = const Value.absent(),
+    this.typedAt = const Value.absent(),
+    this.live = const Value.absent(),
+    this.liveDate = const Value.absent(),
+    this.fetchedAt = const Value.absent(),
+    this.askedAt = const Value.absent(),
+    this.address = const Value.absent(),
+    this.path = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ExchangeRatesCompanion.insert({
+    required String currency,
+    required String base,
+    this.typed = const Value.absent(),
+    this.typedAt = const Value.absent(),
+    this.live = const Value.absent(),
+    this.liveDate = const Value.absent(),
+    this.fetchedAt = const Value.absent(),
+    this.askedAt = const Value.absent(),
+    this.address = const Value.absent(),
+    this.path = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : currency = Value(currency),
+       base = Value(base);
+  static Insertable<ExchangeRateRow> custom({
+    Expression<String>? currency,
+    Expression<String>? base,
+    Expression<double>? typed,
+    Expression<DateTime>? typedAt,
+    Expression<double>? live,
+    Expression<String>? liveDate,
+    Expression<DateTime>? fetchedAt,
+    Expression<DateTime>? askedAt,
+    Expression<String>? address,
+    Expression<String>? path,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (currency != null) 'currency': currency,
+      if (base != null) 'base': base,
+      if (typed != null) 'typed': typed,
+      if (typedAt != null) 'typed_at': typedAt,
+      if (live != null) 'live': live,
+      if (liveDate != null) 'live_date': liveDate,
+      if (fetchedAt != null) 'fetched_at': fetchedAt,
+      if (askedAt != null) 'asked_at': askedAt,
+      if (address != null) 'address': address,
+      if (path != null) 'path': path,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ExchangeRatesCompanion copyWith({
+    Value<String>? currency,
+    Value<String>? base,
+    Value<double?>? typed,
+    Value<DateTime?>? typedAt,
+    Value<double?>? live,
+    Value<String?>? liveDate,
+    Value<DateTime?>? fetchedAt,
+    Value<DateTime?>? askedAt,
+    Value<String?>? address,
+    Value<String?>? path,
+    Value<int>? rowid,
+  }) {
+    return ExchangeRatesCompanion(
+      currency: currency ?? this.currency,
+      base: base ?? this.base,
+      typed: typed ?? this.typed,
+      typedAt: typedAt ?? this.typedAt,
+      live: live ?? this.live,
+      liveDate: liveDate ?? this.liveDate,
+      fetchedAt: fetchedAt ?? this.fetchedAt,
+      askedAt: askedAt ?? this.askedAt,
+      address: address ?? this.address,
+      path: path ?? this.path,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (currency.present) {
+      map['currency'] = Variable<String>(currency.value);
+    }
+    if (base.present) {
+      map['base'] = Variable<String>(base.value);
+    }
+    if (typed.present) {
+      map['typed'] = Variable<double>(typed.value);
+    }
+    if (typedAt.present) {
+      map['typed_at'] = Variable<DateTime>(typedAt.value);
+    }
+    if (live.present) {
+      map['live'] = Variable<double>(live.value);
+    }
+    if (liveDate.present) {
+      map['live_date'] = Variable<String>(liveDate.value);
+    }
+    if (fetchedAt.present) {
+      map['fetched_at'] = Variable<DateTime>(fetchedAt.value);
+    }
+    if (askedAt.present) {
+      map['asked_at'] = Variable<DateTime>(askedAt.value);
+    }
+    if (address.present) {
+      map['address'] = Variable<String>(address.value);
+    }
+    if (path.present) {
+      map['path'] = Variable<String>(path.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ExchangeRatesCompanion(')
+          ..write('currency: $currency, ')
+          ..write('base: $base, ')
+          ..write('typed: $typed, ')
+          ..write('typedAt: $typedAt, ')
+          ..write('live: $live, ')
+          ..write('liveDate: $liveDate, ')
+          ..write('fetchedAt: $fetchedAt, ')
+          ..write('askedAt: $askedAt, ')
+          ..write('address: $address, ')
+          ..write('path: $path, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $KeptCopiesTable extends KeptCopies
     with TableInfo<$KeptCopiesTable, KeptCopyRow> {
   @override
@@ -4476,6 +5249,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $RecurringItemsTable recurringItems = $RecurringItemsTable(this);
   late final $RecurringTagsTable recurringTags = $RecurringTagsTable(this);
   late final $SettingsTable settings = $SettingsTable(this);
+  late final $ExchangeRatesTable exchangeRates = $ExchangeRatesTable(this);
   late final $KeptCopiesTable keptCopies = $KeptCopiesTable(this);
   late final Index entriesLocalTime = Index(
     'entries_local_time',
@@ -4500,6 +5274,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     recurringItems,
     recurringTags,
     settings,
+    exchangeRates,
     keptCopies,
     entriesLocalTime,
     keptCopiesMadeAt,

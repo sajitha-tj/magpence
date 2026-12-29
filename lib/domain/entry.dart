@@ -16,6 +16,8 @@ class Entry {
     this.source = 'manual',
     this.pending = false,
     this.deletedAt,
+    this.toAmount,
+    this.original,
   });
 
   final String id;
@@ -28,7 +30,11 @@ class Entry {
   /// Set for transfers only.
   final String? toAccountId;
 
-  /// Set for income and expenses only.
+  /// What arrived, when that is another currency than what was sent.
+  final int? toAmount;
+
+  /// Set for income and expenses, and for a transfer that counts as one of the
+  /// two because it goes to or from a separate account.
   final String? categoryId;
 
   /// The local date and time shown on the clock when it happened.
@@ -45,13 +51,36 @@ class Entry {
   /// Set while the record is in the trash.
   final DateTime? deletedAt;
 
+  /// The transfer that this income or expense stands for. See [asCounted].
+  final Entry? original;
+
+  /// How a transfer counts between an ordinary account and one that is kept
+  /// separate: money that comes out is income, and money that goes in is an
+  /// expense, both in the ordinary account.
+  Entry asCounted(EntryType type, String category) => Entry(
+    id: id,
+    type: type,
+    amount: type == EntryType.income ? toAmount ?? amount : amount,
+    accountId: type == EntryType.income ? toAccountId! : accountId,
+    categoryId: category,
+    when: when,
+    note: note,
+    tagIds: tagIds,
+    source: source,
+    pending: pending,
+    deletedAt: deletedAt,
+    original: this,
+  );
+
   /// How this record changes the balance of [account].
   int effectOn(String account) {
     var effect = 0;
     if (accountId == account) {
       effect += type == EntryType.income ? amount : -amount;
     }
-    if (type == EntryType.transfer && toAccountId == account) effect += amount;
+    if (type == EntryType.transfer && toAccountId == account) {
+      effect += toAmount ?? amount;
+    }
     return effect;
   }
 }

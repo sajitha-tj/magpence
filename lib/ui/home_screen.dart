@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/store.dart';
+import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/entry_filter.dart';
 import '../domain/home_cards.dart';
@@ -179,7 +180,7 @@ class HomeScreen extends StatelessWidget {
     final until = DateTime(now.year, now.month, now.day + 7);
     final coming = [
       for (final r in store.recurring)
-        if (!r.paused)
+        if (!r.paused && !store.isSeparate(r.accountId))
           for (final date in r.dates(after: today, until: until)) (date, r),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     if (coming.isEmpty) return const [];
@@ -528,7 +529,7 @@ class _AccountsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accounts = store.activeAccounts;
+    final accounts = store.ordinaryAccounts;
     final total = accounts.fold(0, (sum, a) => sum + store.balanceOf(a.id));
     final c = context.colors;
     return Panel(
@@ -600,14 +601,17 @@ class _AccountsCard extends StatelessWidget {
 
 /// A balance, in red when it is below zero.
 class BalanceText extends StatelessWidget {
-  const BalanceText(this.balance, {super.key, this.style});
+  const BalanceText(this.balance, {super.key, this.style, this.currency});
 
   final int balance;
   final TextStyle? style;
 
+  /// The one of the app when this is null.
+  final Currency? currency;
+
   @override
   Widget build(BuildContext context) => Text(
-    formatMoney(balance, context.store.currency),
+    formatMoney(balance, currency ?? context.store.currency),
     style: (style ?? context.amount.copyWith(fontWeight: FontWeight.w500))
         .copyWith(color: balance < 0 ? context.colors.expense : null),
   );

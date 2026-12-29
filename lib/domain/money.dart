@@ -70,3 +70,39 @@ String _group(String whole) =>
 /// The amount as plain digits for a text field, without grouping.
 String editableNumber(int amount, Currency currency) =>
     formatNumber(amount, currency).replaceAll(',', '').replaceAll('−', '-');
+
+/// [amount] without its cents, for one that is only an estimate.
+int wholeUnits(int amount) => amount.abs() < 100 * unitScale
+    ? amount
+    : (amount / unitScale).round() * unitScale;
+
+/// A rate as digits: two decimals, or more for a small one.
+String plainRate(double value) {
+  if (value >= 10) return _trimmed(value.toStringAsFixed(2));
+  if (value >= 1) return _trimmed(value.toStringAsFixed(4));
+  // Four digits that say something, as in 0.003021.
+  final zeros = (-math.log(value) / math.ln10).floor();
+  return _trimmed(value.toStringAsFixed((zeros + 4).clamp(4, 12)));
+}
+
+/// Keeps two decimals, or none.
+String _trimmed(String digits) {
+  final whole = digits.replaceFirst(RegExp(r'\.0+$'), '');
+  if (!whole.contains('.')) return whole;
+  final [units, decimals] = whole.replaceFirst(RegExp(r'0+$'), '').split('.');
+  return '$units.${decimals.padRight(2, '0')}';
+}
+
+/// `Rs 329.15`, in the currency that the rate gives.
+String formatRate(double value, Currency currency) {
+  final [whole, ...rest] = plainRate(value).split('.');
+  return _withSymbol([_group(whole), ...rest].join('.'), currency);
+}
+
+/// Reads a rate typed by hand. Null when it isn't one.
+double? parseRate(String text) {
+  final value = double.tryParse(text.replaceAll(RegExp(r'[,\s]'), ''));
+  return value != null && value.isFinite && value > 0 && value < 1e9
+      ? value
+      : null;
+}

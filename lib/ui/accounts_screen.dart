@@ -1,10 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
+import '../domain/currencies.dart';
 import '../domain/money.dart';
+import 'currency_screen.dart';
+import 'file_widgets.dart';
 import 'home_screen.dart';
 import 'icons.dart';
+import 'pickers.dart';
+import 'rate_widgets.dart';
 import 'scope.dart';
+import 'separate_account_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -16,13 +22,35 @@ class AccountsScreen extends StatelessWidget {
     final store = context.store;
     final active = store.activeAccounts;
     final archived = store.accounts.where((a) => a.archived).toList();
-    final total = active.fold(0, (sum, a) => sum + store.balanceOf(a.id));
+    final total = active
+        .where((a) => !a.separate)
+        .fold(0, (sum, a) => sum + store.balanceOf(a.id));
+
+    void open(Widget screen) => Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => screen),
+    );
 
     Widget row(AccountRow a) => LinkRow(
       leading: IconBadge(a.icon, context.colors.link),
       title: a.name,
-      trailing: BalanceText(store.balanceOf(a.id), style: context.amount),
-      onTap: () => editAccount(context, a),
+      subtitle: a.separate ? 'Kept separate' : null,
+      trailing: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          BalanceText(
+            store.balanceOf(a.id),
+            style: context.amount,
+            currency: store.currencyOf(a.id),
+          ),
+          if (aboutWorth(store, a.id) case final worth?)
+            Text(worth, style: context.muted),
+        ],
+      ),
+      onTap: () => a.separate
+          ? open(SeparateAccountScreen(a.id))
+          : editAccount(context, a),
     );
     return Scaffold(
       appBar: AppBar(title: const Text('Accounts')),
@@ -60,6 +88,17 @@ class AccountsScreen extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               children: [for (final a in active) row(a)],
             ),
+            for (final c in store.otherCurrencies)
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => open(const CurrencyScreen()),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  alignment: Alignment.centerLeft,
+                  child: Text(rateLine(store, c), style: context.muted),
+                ),
+              ),
             const SizedBox(height: 12),
             FilledButton(
               onPressed: () => editAccount(context, null),
@@ -108,17 +147,22 @@ class _AccountFormState extends State<_AccountForm>
   /// The opening balance as it was typed when the form opened.
   late final _oldOpening = switch (widget.account?.openingBalance ?? 0) {
     0 => '',
-    final amount => editableNumber(amount, context.readStore.currency),
+    final amount => editableNumber(amount, _currency),
   };
   late final _opening = TextEditingController(text: _oldOpening);
+  final _rate = TextEditingController();
+  late Currency _currency = context.readStore.currencyOf(widget.account?.id);
+  late bool _separate = widget.account?.separate ?? false;
   late String _icon = widget.account?.icon ?? 'bank';
   String? _nameError;
   String? _openingError;
+  String? _rateError;
 
   @override
   void dispose() {
     _name.dispose();
     _opening.dispose();
+    _rate.dispose();
     super.dispose();
   }
 
@@ -137,7 +181,10 @@ class _AccountFormState extends State<_AccountForm>
         ? widget.account?.openingBalance ?? 0
         : text.isEmpty
         ? 0
-        : parseAmount(text, store.currency);
+        : parseAmount(text, _currency);
+    final foreign = _currency.code != store.currency.code;
+    final rateText = foreign ? _rate.text.trim() : '';
+    final rate = parseRate(rateText);
     setState(() {
       _nameError = name.isEmpty
           ? 'Give the account a name'
@@ -145,16 +192,48 @@ class _AccountFormState extends State<_AccountForm>
           ? 'You already have an account with this name'
           : null;
       _openingError = opening == null ? 'Enter a number, like 1250.50' : null;
+      _rateError = rateText.isNotEmpty && rate == null
+          ? 'Enter a rate, like 329.15'
+          : null;
     });
-    if (_nameError != null || opening == null) return;
+    if (_nameError != null || opening == null || _rateError != null) return;
     final navigator = Navigator.of(context);
     await store.saveAccount(
       id: widget.account?.id,
       name: name,
       icon: _icon,
       openingBalance: opening,
+      separate: foreign || _separate,
+      // One that is in the currency of the app follows it when that changes.
+      currency: foreign ? _currency.code : null,
     );
+    if (rate != null) await store.setOwnRate(_currency.code, rate);
     navigator.pop();
+    // An ordinary account has no page of its own.
+    if (widget.account?.separate == true && !foreign && !_separate) {
+      navigator.pop();
+    }
+  }
+
+  Future<void> _pickCurrency() async {
+    final picked = await Navigator.push(
+      context,
+      MaterialPageRoute<Currency>(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: const Text('Currency of the account')),
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: CurrencyList(
+                selected: _currency,
+                onPick: (c) => Navigator.pop(context, c),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (picked != null && mounted) setState(() => _currency = picked);
   }
 
   Future<void> _archive(bool archived) async {
@@ -165,15 +244,30 @@ class _AccountFormState extends State<_AccountForm>
 
   Future<void> _remove() async {
     final navigator = Navigator.of(context);
+    final separate = widget.account!.separate;
     await context.readStore.removeAccount(widget.account!.id);
     navigator.pop();
+    // The page of the account, which is gone now.
+    if (separate) navigator.pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final store = context.store;
     final account = widget.account;
-    final last = store.activeAccounts.length == 1;
+    // There is always an account that counts.
+    final last =
+        account != null &&
+        !account.separate &&
+        !account.archived &&
+        store.ordinaryAccounts.length == 1;
+    final foreign = _currency.code != store.currency.code;
+    final used = account != null && store.accountInUse(account.id);
+    final records = store.records
+        .where(
+          (e) => e.accountId == account?.id || e.toAccountId == account?.id,
+        )
+        .length;
     return SingleChildScrollView(
       padding: const EdgeInsets.only(top: 8),
       child: Column(
@@ -197,7 +291,7 @@ class _AccountFormState extends State<_AccountForm>
               signed: true,
             ),
             decoration: InputDecoration(
-              labelText: 'Opening balance (${store.currency.symbol})',
+              labelText: 'Opening balance (${_currency.symbol})',
               helperText:
                   'What it held before your first record. Use a minus '
                   'for money owed.',
@@ -205,6 +299,71 @@ class _AccountFormState extends State<_AccountForm>
               errorText: _openingError,
             ),
           ),
+          // Amounts are never converted, so this can't change later.
+          if (!last && !used)
+            FieldBox(
+              label: 'Currency',
+              text: '${_currency.name} (${_currency.symbol})',
+              onTap: () => once(_pickCurrency),
+            )
+          else if (foreign)
+            Text(
+              'In ${_currency.name}. That can’t change once an account has '
+              'records.',
+              style: context.muted,
+            ),
+          if (foreign && store.rateOf(_currency.code) == null) ...[
+            TextField(
+              controller: _rate,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText:
+                    'Your rate for ${oneOf(_currency)} '
+                    '(${store.currency.symbol})',
+                errorText: _rateError,
+              ),
+            ),
+            if (store.liveRates)
+              Text('Leave it empty to use the live rate.', style: context.muted)
+            else
+              TextButton(
+                onPressed: () => once(() => askForLiveRates(context)),
+                child: const Text('Or look up live rates'),
+              ),
+          ],
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              'Keep separate',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+            ),
+            subtitle: Text(
+              last
+                  ? 'Not possible for the only account that counts.'
+                  : foreign
+                  ? 'Always on for an account in another currency.'
+                  : 'Leave it out of the total, income, expenses, budgets and '
+                        'Analytics.',
+              style: context.muted,
+            ),
+            value: foreign || _separate,
+            onChanged: last || foreign
+                ? null
+                : (on) => setState(() => _separate = on),
+          ),
+          if (account != null &&
+              records > 0 &&
+              (foreign || _separate) != account.separate)
+            Caution(
+              account.separate
+                  ? 'Its ${counted(records, 'record', 'records')} will count '
+                        'again, also in past months.'
+                  : 'Its ${counted(records, 'record', 'records')} will no '
+                        'longer count, also in past months. Money moved in or '
+                        'out of it will.',
+            ),
           IconPicker(
             icons: accountIcons,
             selected: _icon,
@@ -218,7 +377,7 @@ class _AccountFormState extends State<_AccountForm>
               child: const Text('Use this account again'),
             )
           else if (account != null && !last)
-            store.accountInUse(account.id)
+            used
                 ? TextButton(
                     onPressed: () => once(() => _archive(true)),
                     child: const Text('Archive and keep its records'),

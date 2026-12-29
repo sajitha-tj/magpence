@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../domain/currencies.dart';
 import '../domain/entry.dart';
+import '../domain/rate_text.dart';
 import '../domain/recurring.dart';
 import 'database.dart';
 
@@ -23,8 +25,15 @@ const _damaged = FileProblem('This backup is damaged, so it can’t be used.');
 const _format = 1;
 
 /// Settings about this phone's files, which are not a part of the records.
-const _notInBackup = {lastBackupKey};
+const _notInBackup = {lastBackupKey, liveRatesKey, agreedSitesKey};
 const lastBackupKey = 'lastBackup';
+
+/// Whether the app may look up rates. A backup from another phone must not
+/// turn that on here.
+const liveRatesKey = 'liveRates';
+
+/// The banks whose sites the person agreed to contact, on this phone.
+const agreedSitesKey = 'agreedSites';
 
 /// Everything in the app at one moment: every table, row by row, under the
 /// names that the database gives them. It is plain text, so that any phone or
@@ -79,8 +88,16 @@ class Backup {
       for (final table in _tablesOf(db))
         table.actualTableName: _checked(table, tables[table.actualTableName]),
     });
+    // An amount in another currency must never get into a total.
+    if (backup._tables['accounts']!.any(
+      (a) => a['currency'] != null && a['separate'] != 1,
+    )) {
+      throw _damaged;
+    }
     // The app can't work without an account to put a record in.
-    if (!backup._tables['accounts']!.any((a) => a['archived'] != 1) ||
+    if (!backup._tables['accounts']!.any(
+          (a) => a['archived'] != 1 && a['separate'] != 1,
+        ) ||
         backup._tables['categories']!.isEmpty) {
       throw _damaged;
     }
@@ -143,8 +160,12 @@ Iterable<TableInfo> _tablesOf(AppDatabase db) =>
 bool _isLeftOut(TableInfo table, Map<String, Object?> row) =>
     table.actualTableName == 'settings' && _notInBackup.contains(row['key']);
 
+const _aboveZero = {'amount', 'to_amount', 'every'};
+
 /// Text that has to be a date, or a date with a time.
-const _dates = {'local_time', 'start_date', 'end_date', 'added_until'};
+const _dates = {
+  'local_time', 'start_date', 'end_date', 'added_until', 'live_date', //
+};
 final _date = RegExp(r'^\d{4}-\d\d-\d\d(T\d\d:\d\d)?$');
 
 List<Map<String, Object?>> _checked(TableInfo table, Object? rows) {
@@ -172,12 +193,25 @@ Map<String, Object?> _checkedRow(
         ? column.$nullable
         : column.type == DriftSqlType.string
         ? value is String
+        : column.type == DriftSqlType.double
+        ? value is num && value.isFinite && value > 0
         : value is int;
     if (!fits) throw _damaged;
     if (value is String && _dates.contains(name)) {
       if (!_date.hasMatch(value) || DateTime.tryParse(value) == null) {
         throw _damaged;
       }
+    }
+    if ((name == 'currency' || name == 'base') &&
+        value != null &&
+        !currencies.any((c) => c.code == value)) {
+      throw _damaged;
+    }
+    // The app opens this address, if the person agrees to it again.
+    if (name == 'address' &&
+        value is String &&
+        parseBankAddress(value) == null) {
+      throw _damaged;
     }
     final names = switch (name) {
       'type' => EntryType.values.asNameMap(),
@@ -186,7 +220,7 @@ Map<String, Object?> _checkedRow(
     };
     if (names != null && !names.containsKey(value)) throw _damaged;
     // No amount is zero or less, and nothing repeats every 0 months.
-    if (value is int && (name == 'amount' || name == 'every') && value < 1) {
+    if (value is int && _aboveZero.contains(name) && value < 1) {
       throw _damaged;
     }
   }

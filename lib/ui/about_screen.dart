@@ -83,7 +83,8 @@ class _AboutScreenState extends State<AboutScreen> {
                 'where your money goes. Note down what you spend and earn, '
                 'set a budget for the month, and see how much is safe to '
                 'spend each day. It works offline and needs no sign-up. Your '
-                'records stay on your phone, in your hands.',
+                'records stay on your phone, in your hands. It goes online '
+                'only for exchange rates, and only if you turn that on.',
               ),
               const Text('It is free and open source, licensed under GPL-3.0.'),
               Row(

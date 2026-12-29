@@ -180,7 +180,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   /// What is in each account, and how the total got there.
   List<Widget> _accounts(BuildContext context, DateTime now) {
     final store = context.store;
-    final accounts = store.activeAccounts;
+    final accounts = store.ordinaryAccounts;
     final have = accounts.fold(0, (sum, a) => sum + store.balanceOf(a.id));
     final money = MoneyOverTime(store.entries, have: have, now: now);
     final change = money.change;

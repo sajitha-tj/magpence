@@ -20,7 +20,7 @@ import '../support/app.dart';
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   final versions = [
-    for (final n in [1, 2, 3])
+    for (final n in [1, 2, 3, 4])
       File('test/fixtures/database_v$n.sql').readAsStringSync(),
   ];
 
@@ -121,6 +121,19 @@ void main() {
     expect(store.entries, hasLength(4));
     expect(store.keptCopies.single.records, 4);
     expect(store.keptCopies.single.beforeImport, isTrue);
+  });
+
+  test('a database from version 4 opens with everything in it', () async {
+    final store = await open(versions[3]);
+    expect(store.records, hasLength(5));
+    expect(store.isSeparate('usd'), isTrue);
+    expect(store.currencyOf('usd').code, 'USD');
+    expect(store.balanceOf('usd'), 1605000 - 365000);
+    final move = store.entries.firstWhere((e) => e.id == 'move');
+    expect((move.type, move.amount), (EntryType.income, 120139000));
+    expect(store.liveRate('USD')!.value, 330.25);
+    expect(store.bankAddress('USD')!.host, 'rates.bank.lk');
+    expect(store.liveRates, isFalse);
   });
 
   group('Housing becomes Rent', () {

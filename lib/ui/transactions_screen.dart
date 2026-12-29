@@ -263,7 +263,8 @@ class _FilterSheetState extends State<_FilterSheet> {
         spacing: 12,
         children: [
           _choice('Account', _account, {
-            for (final a in store.accounts) a.id: a.name,
+            for (final a in store.accounts)
+              if (!a.separate) a.id: a.name,
           }, (v) => _account = v),
           _choice('Category', _category, {
             for (final c in store.categories)

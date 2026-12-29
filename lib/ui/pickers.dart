@@ -135,6 +135,7 @@ Future<String?> pickAccount(
   BuildContext context,
   String? current, {
   String title = 'Choose an account',
+  bool separateToo = false,
 }) => showPanel<String>(
   context,
   title: title,
@@ -144,11 +145,14 @@ Future<String?> pickAccount(
       shrinkWrap: true,
       children: [
         for (final a in store.accounts)
-          if (!a.archived || a.id == current)
+          if ((!a.archived && (separateToo || !a.separate)) || a.id == current)
             _SheetChoice(
               leading: IconBadge(a.icon, context.colors.link),
               label: a.name,
-              detail: formatMoney(store.balanceOf(a.id), store.currency),
+              detail: formatMoney(
+                store.balanceOf(a.id),
+                store.currencyOf(a.id),
+              ),
               selected: a.id == current,
               onTap: () => Navigator.pop(context, a.id),
             ),

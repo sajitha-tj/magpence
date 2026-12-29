@@ -158,7 +158,7 @@ class _ExportScreenState extends State<ExportScreen> with OneAtATime {
 
   @override
   Widget build(BuildContext context) {
-    final records = context.store.entries.where(_has).toList();
+    final records = context.store.records.where(_has).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Export records')),
       body: SafeArea(

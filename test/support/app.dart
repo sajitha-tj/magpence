@@ -4,6 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/app.dart';
 import 'package:magpence/data/database.dart';
+import 'package:magpence/data/live_rates.dart';
 import 'package:magpence/data/store.dart';
 import 'package:magpence/domain/budget.dart';
 import 'package:magpence/domain/entry.dart';
@@ -20,13 +21,34 @@ const other = 'expense-other';
 const salary = 'income-salary';
 
 /// A store with an empty database that lives in memory.
-Future<AppStore> newStore([AppDatabase? database]) async {
+Future<AppStore> newStore([AppDatabase? database, FetchText? fetch]) async {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   final db = database ?? AppDatabase(NativeDatabase.memory());
   addTearDown(db.close);
-  final store = AppStore(db);
+  final store = AppStore(
+    db,
+    // Fails every test that uses the internet without saying so.
+    fetch: fetch ?? (address) => fail('The app opened $address'),
+  );
   await store.load();
   return store;
+}
+
+/// Adds an account in dollars, which is kept separate, and returns its ID.
+Future<String> dollars(
+  AppStore store, {
+  num opening = 1605,
+  double? rate = 330,
+}) async {
+  await store.saveAccount(
+    name: 'USD savings',
+    icon: 'coins',
+    openingBalance: (opening * 1000).round(),
+    currency: 'USD',
+    separate: true,
+  );
+  if (rate != null) await store.setOwnRate('USD', rate);
+  return store.accounts.last.id;
 }
 
 /// A record in rupees. An expense for food, paid in cash, unless told
@@ -42,6 +64,7 @@ Entry record(
   List<String> tags = const [],
   DateTime? when,
   String source = 'manual',
+  num? received,
 }) => Entry(
   id: id ?? newId(),
   type: type,
@@ -51,8 +74,9 @@ Entry record(
   categoryId: switch (type) {
     EntryType.expense => category ?? food,
     EntryType.income => category ?? salary,
-    EntryType.transfer => null,
+    EntryType.transfer => category,
   },
+  toAmount: received == null ? null : (received * 1000).round(),
   note: note,
   tagIds: tags,
   when: when ?? testNow,
@@ -117,6 +141,7 @@ void appTest(
   double textScale = 1,
   Locale locale = const Locale('en', 'LK'),
   String? currency = 'LKR',
+  FetchText? fetch,
 }) {
   // A tap that misses its target fails the test.
   WidgetController.hitTestWarningShouldBeFatal = true;
@@ -130,7 +155,7 @@ void appTest(
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     await withClock(Clock.fixed(now ?? testNow), () async {
       final db = AppDatabase(NativeDatabase.memory());
-      final store = await newStore(db);
+      final store = await newStore(db, fetch);
       if (currency != null) await store.setCurrency(currency);
       await tester.pumpWidget(MagpenceApp(store: store));
       await tester.pumpAndSettle();
@@ -203,6 +228,13 @@ class AppDriver {
     );
     await settle();
     return store.accounts.last.id;
+  }
+
+  /// Adds an account in dollars, which is kept separate, and returns its ID.
+  Future<String> addDollars({num opening = 1605, double? rate = 330}) async {
+    final id = await dollars(store, opening: opening, rate: rate);
+    await settle();
+    return id;
   }
 
   Future<void> button(String tooltip) => tap(find.byTooltip(tooltip));

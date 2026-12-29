@@ -56,11 +56,23 @@ void main() {
     );
   });
 
-  test('the published app has no internet permission', () {
-    expect(
-      _read('$_main/AndroidManifest.xml'),
-      isNot(contains('uses-permission')),
-    );
+  test('the published app asks for the internet and nothing else', () {
+    final asked = RegExp(r'<uses-permission[^>]*android:name="([^"]+)"')
+        .allMatches(_read('$_main/AndroidManifest.xml'));
+    expect(asked.map((m) => m[1]), ['android.permission.INTERNET']);
+  });
+
+  // It is used in one file, which AppStore calls after the person agreed.
+  test('only one file can open an internet connection', () {
+    final files = [
+      for (final f in Directory('lib').listSync(recursive: true))
+        if (f is File &&
+            f.path.endsWith('.dart') &&
+            RegExp(r'HttpClient|Socket\.|SecureSocket|package:http')
+                .hasMatch(f.readAsStringSync()))
+          f.path.replaceAll(r'\', '/'),
+    ];
+    expect(files, ['lib/data/live_rates.dart']);
   });
 
   // The welcome screens promise that records stay on the phone.

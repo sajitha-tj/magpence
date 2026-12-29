@@ -12,7 +12,7 @@ import '../support/app.dart';
 
 void main() {
   Future<(AppStore, AppDatabase)> full() async {
-    final sql = File('test/fixtures/database_v3.sql').readAsStringSync();
+    final sql = File('test/fixtures/database_v4.sql').readAsStringSync();
     final db = AppDatabase(
       NativeDatabase.memory(setup: (raw) => raw.execute(sql)),
     );
@@ -81,7 +81,7 @@ void main() {
     expect(store.entries, isEmpty);
     expect(store.currency.code, 'USD');
     final copy = store.keptCopies.firstWhere((c) => !c.beforeImport);
-    expect(copy.records, 4);
+    expect(copy.records, 5);
     await store.restoreBackup(
       await store.readKeptCopy(copy.id),
       fromFile: false,
@@ -159,7 +159,7 @@ void main() {
     );
     expect(await tables(db), before);
     expect(store.keptCopies, hasLength(1));
-    expect(store.entries, hasLength(4));
+    expect(store.entries, hasLength(5));
   });
 
   at('a backup from before a column was added still opens', () async {
@@ -184,7 +184,7 @@ void main() {
       fromFile: true,
     );
     expect(store.pending, isEmpty);
-    expect(store.entries, hasLength(5));
+    expect(store.entries, hasLength(6));
     expect(store.recurring, isEmpty);
   });
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../domain/entry.dart';
@@ -12,7 +13,14 @@ const xlsxType =
 const csvType = 'text/csv';
 const backupType = 'application/json';
 
-final _heading = [for (final c in SheetColumn.values) c.title];
+/// The columns about separate accounts are there only when they are needed.
+List<String> _heading(bool separate) => [
+  for (final c in separate ? SheetColumn.values : usualColumns) c.title,
+];
+
+bool _hasSeparate(AppStore store, Iterable<Entry> entries) => entries.any(
+  (e) => store.isSeparate(e.accountId) || store.isSeparate(e.toAccountId),
+);
 
 /// The oldest record first, as in a book of accounts.
 List<Entry> _inOrder(Iterable<Entry> entries) => entries.toList()
@@ -27,56 +35,91 @@ String _typeName(EntryType type) => switch (type) {
   EntryType.transfer => 'Transfer',
 };
 
-/// The tags in one cell. One with a comma in its name is put in quotes.
-String _tags(AppStore store, Entry e) => e.tagIds.isEmpty
-    ? ''
-    : toCsv([
-        [for (final id in e.tagIds) store.tag(id)!.name],
-      ]).trimRight();
+/// Names in one cell. One with a comma in it is put in quotes.
+String _list(List<String> names) =>
+    names.isEmpty ? '' : toCsv([names]).trimRight();
 
 String _day(DateTime d) => d.toIso8601String().substring(0, 10);
 String _time(DateTime d) => d.toIso8601String().substring(11, 16);
 
 /// The cells after the amount, which are text in both kinds of file.
 List<String> _texts(AppStore store, Entry e) => [
-  store.currency.code,
+  store.currencyOf(e.accountId).code,
   store.category(e.categoryId)?.name ?? '',
   store.account(e.accountId)!.name,
   store.account(e.toAccountId)?.name ?? '',
   e.note,
-  _tags(store, e),
+  _list([for (final id in e.tagIds) store.tag(id)!.name]),
   e.id,
 ];
 
+/// The cells after the ID when there are separate accounts.
+List<String> _moreTexts(AppStore store, Entry e) => [
+  e.type == EntryType.transfer ? store.currencyOf(e.toAccountId).code : '',
+  _list([
+    for (final id in [e.accountId, e.toAccountId])
+      if (store.isSeparate(id)) store.account(id)!.name,
+  ]),
+];
+
+String _received(Entry e) =>
+    e.type == EntryType.transfer ? _amount(e.toAmount ?? e.amount) : '';
+
 /// The records as CSV. The mark at the start tells Excel how to read letters
 /// that aren't English.
-Uint8List recordsToCsv(AppStore store, Iterable<Entry> entries) => utf8.encode(
-  '\uFEFF${toCsv([
-    _heading,
-    for (final e in _inOrder(entries)) [_day(e.when), _time(e.when), _typeName(e.type), _amount(store, e), ..._texts(store, e)],
-  ])}',
-);
+Uint8List recordsToCsv(AppStore store, Iterable<Entry> entries) {
+  final separate = _hasSeparate(store, entries);
+  final rows = [
+    _heading(separate),
+    for (final e in _inOrder(entries))
+      [
+        _day(e.when),
+        _time(e.when),
+        _typeName(e.type),
+        _amount(e.amount),
+        ..._texts(store, e),
+        if (separate) ...[_received(e), ..._moreTexts(store, e)],
+      ],
+  ];
+  return utf8.encode('\uFEFF${toCsv(rows)}');
+}
 
 /// Exact to the last thousandth, also after a change to a currency with fewer
 /// decimal places.
-String _amount(AppStore store, Entry e) =>
-    (e.amount / 1000).toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
+String _amount(int amount) =>
+    (amount / 1000).toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
 
-Uint8List recordsToXlsx(AppStore store, Iterable<Entry> entries) => toXlsx(
-  _heading,
-  [
-    for (final e in _inOrder(entries))
-      [
-        DayCell(e.when),
-        TimeCell(e.when),
-        TextCell(_typeName(e.type)),
-        NumberCell(_amount(store, e)),
-        for (final text in _texts(store, e)) TextCell(text),
-      ],
-  ],
-  widths: const [12, 8, 10, 14, 10, 18, 16, 16, 30, 20, 36],
-  decimals: store.currency.decimals,
-);
+Uint8List recordsToXlsx(AppStore store, Iterable<Entry> entries) {
+  final separate = _hasSeparate(store, entries);
+  return toXlsx(
+    _heading(separate),
+    [
+      for (final e in _inOrder(entries))
+        [
+          DayCell(e.when),
+          TimeCell(e.when),
+          TextCell(_typeName(e.type)),
+          NumberCell(_amount(e.amount)),
+          for (final text in _texts(store, e)) TextCell(text),
+          if (separate) ...[
+            _received(e).isEmpty
+                ? const TextCell('')
+                : NumberCell(_received(e)),
+            for (final text in _moreTexts(store, e)) TextCell(text),
+          ],
+        ],
+    ],
+    widths: [
+      ...const [12, 8, 10, 14, 10, 18, 16, 16, 30, 20, 36],
+      if (separate) ...const [14, 18, 18],
+    ],
+    // Enough for every currency in the file.
+    decimals: [
+      store.currency.decimals,
+      for (final a in store.accounts) store.currencyOf(a.id).decimals,
+    ].reduce(max),
+  );
+}
 
 /// The rows of an Excel or CSV file.
 Sheet sheetFromFile(Uint8List bytes) {

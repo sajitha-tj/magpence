@@ -12,8 +12,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        // Hands a web address to the browser, so the app itself never needs the
-        // internet permission. Answers whether something could open it.
+        // Hands a web address to the browser, so the app itself never opens it.
+        // Answers whether something could.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "magpence/browser")
             .setMethodCallHandler { call, result ->
                 if (call.method != "open") return@setMethodCallHandler result.notImplemented()

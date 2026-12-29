@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io' show SocketException;
 import 'dart:math';
 
 import 'package:clock/clock.dart';
@@ -8,11 +10,16 @@ import '../domain/budget.dart';
 import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/home_cards.dart';
+import '../domain/rate.dart';
+import '../domain/rate_text.dart';
+import '../domain/money.dart';
+import '../domain/period.dart';
 import '../domain/recurring.dart';
 import '../domain/sheet.dart';
 import 'backup.dart';
 import 'database.dart';
 import 'import_plan.dart';
+import 'live_rates.dart';
 
 /// How long a deleted record can still be brought back.
 const trashDays = 30;
@@ -45,16 +52,25 @@ class KeptCopy {
 /// Everything the screens show, read from the phone's database. Each change is
 /// saved first, and the screens then update from what was saved.
 class AppStore extends ChangeNotifier {
-  AppStore(this._db);
+  AppStore(this._db, {this.fetch = fetchText});
 
   final AppDatabase _db;
+
+  /// Opens a page on the internet. Tests put their own in its place.
+  final FetchText fetch;
 
   /// All accounts, categories and tags, archived ones included.
   List<AccountRow> accounts = const [];
   List<CategoryRow> categories = const [];
   List<TagRow> tags = const [];
 
-  /// Records, newest first.
+  /// Every record as it was saved, newest first, those of separate accounts
+  /// included.
+  List<Entry> records = const [];
+
+  /// What counts as income and spending, newest first. Records of separate
+  /// accounts are left out, and money moved between one of those and an
+  /// ordinary account is an income or an expense.
   List<Entry> entries = const [];
 
   /// Records that wait for approval, the oldest first.
@@ -78,6 +94,7 @@ class AppStore extends ChangeNotifier {
   Map<String, CategoryRow> _categoryById = const {};
   Map<String, TagRow> _tagById = const {};
   Map<String, Budget> _budgets = const {};
+  Map<String, ExchangeRateRow> _rates = const {};
 
   Future<void> load() async {
     final limit = clock.now().subtract(const Duration(days: trashDays));
@@ -94,6 +111,7 @@ class AppStore extends ChangeNotifier {
   /// Adds the recurring records that are due, and starts a new month with the
   /// automatic budget. The app calls this whenever it is opened.
   Future<void> catchUp() async {
+    unawaited(refreshRates());
     final now = clock.now();
     final today = DateTime(now.year, now.month, now.day);
     final due = recurring.where(
@@ -165,9 +183,10 @@ class AppStore extends ChangeNotifier {
           source: r.source,
           pending: r.pending,
           deletedAt: r.deletedAt,
+          toAmount: r.toAmount,
         ),
     ];
-    entries = all.where((e) => e.deletedAt == null && !e.pending).toList()
+    records = all.where((e) => e.deletedAt == null && !e.pending).toList()
       ..sort((a, b) {
         final byTime = b.when.compareTo(a.when);
         return byTime != 0 ? byTime : b.id.compareTo(a.id);
@@ -180,6 +199,11 @@ class AppStore extends ChangeNotifier {
     _accountById = {for (final a in accounts) a.id: a};
     _categoryById = {for (final c in categories) c.id: c};
     _tagById = {for (final t in tags) t.id: t};
+    entries = [for (final e in records) ?_counted(e)];
+    _rates = {
+      for (final r in await _db.select(_db.exchangeRates).get())
+        if (r.base == currency.code) r.currency: r,
+    };
     recurring =
         [
           for (final r in await _db.select(_db.recurringItems).get())
@@ -228,7 +252,7 @@ class AppStore extends ChangeNotifier {
     };
 
     final balances = {for (final a in accounts) a.id: a.openingBalance};
-    for (final e in entries) {
+    for (final e in records) {
       balances[e.accountId] =
           (balances[e.accountId] ?? 0) + e.effectOn(e.accountId);
       final to = e.toAccountId;
@@ -264,8 +288,8 @@ class AppStore extends ChangeNotifier {
     month: month.month,
     now: clock.now(),
     entries: entries,
-    pending: pending,
-    recurring: recurring,
+    pending: pending.where((e) => !isSeparate(e.accountId)),
+    recurring: recurring.where((r) => !isSeparate(r.accountId)),
   );
 
   /// What a recurring record is called: its note, or else its category.
@@ -276,6 +300,49 @@ class AppStore extends ChangeNotifier {
 
   List<AccountRow> get activeAccounts =>
       accounts.where((a) => !a.archived).toList();
+
+  /// The accounts in use that count. There is always at least one.
+  List<AccountRow> get ordinaryAccounts =>
+      activeAccounts.where((a) => !a.separate).toList();
+
+  bool isSeparate(String? id) => account(id)?.separate ?? false;
+
+  Currency currencyOf(String? accountId) {
+    final code = account(accountId)?.currency;
+    return code == null ? currency : currencyByCode(code);
+  }
+
+  /// Whether money moved from one account to another counts as income, as an
+  /// expense or, when this is null, as neither.
+  EntryType? countsAs(String? from, String? to) =>
+      isSeparate(from) == isSeparate(to)
+      ? null
+      : isSeparate(from)
+      ? EntryType.income
+      : EntryType.expense;
+
+  /// How a record counts, or null when it doesn't.
+  Entry? _counted(Entry e) {
+    if (e.type != EntryType.transfer) return isSeparate(e.accountId) ? null : e;
+    final type = countsAs(e.accountId, e.toAccountId);
+    if (type == null) return isSeparate(e.accountId) ? null : e;
+    // An account can become separate after money was moved.
+    final fits = category(e.categoryId)?.type == type;
+    return e.asCounted(type, fits ? e.categoryId! : otherCategory(type));
+  }
+
+  /// The category for a record without one: Other, or else the last one.
+  String otherCategory(EntryType type) {
+    final all = activeCategories(type);
+    return all
+            .where((c) => c.name.trim().toLowerCase() == 'other')
+            .firstOrNull
+            ?.id ??
+        (all.isNotEmpty
+                ? all.last
+                : categories.lastWhere((c) => c.type == type))
+            .id;
+  }
 
   List<CategoryRow> activeCategories(EntryType type) =>
       categories.where((c) => c.type == type && !c.archived).toList();
@@ -292,7 +359,13 @@ class AppStore extends ChangeNotifier {
   Future<void> saveEntry(Entry e) async {
     await _db.transaction(() async {
       await _putEntry(e);
-      await _put('lastAccount', e.accountId);
+      if (!isSeparate(e.accountId)) await _put('lastAccount', e.accountId);
+      final counts = e.type == EntryType.transfer
+          ? countsAs(e.accountId, e.toAccountId)
+          : null;
+      if (counts != null && e.categoryId != null) {
+        await _put('moved.${counts.name}', e.categoryId!);
+      }
     });
     await _refresh();
   }
@@ -314,6 +387,7 @@ class AppStore extends ChangeNotifier {
             updatedAt: clock.now(),
             deletedAt: Value(e.deletedAt),
             pending: Value(e.pending),
+            toAmount: Value(e.toAmount),
           ),
         );
     await (_db.delete(
@@ -364,6 +438,8 @@ class AppStore extends ChangeNotifier {
     required String name,
     required String icon,
     required int openingBalance,
+    String? currency,
+    bool separate = false,
   }) async {
     final now = clock.now();
     if (id == null) {
@@ -377,6 +453,8 @@ class AppStore extends ChangeNotifier {
               openingBalance: Value(openingBalance),
               position: _nextPosition(accounts.map((a) => a.position)),
               updatedAt: now,
+              currency: Value(currency),
+              separate: Value(separate),
             ),
           );
     } else {
@@ -386,10 +464,13 @@ class AppStore extends ChangeNotifier {
           name: Value(name),
           icon: Value(icon),
           openingBalance: Value(openingBalance),
+          currency: Value(currency),
+          separate: Value(separate),
         ),
       );
     }
     await _refresh();
+    unawaited(refreshRates());
   }
 
   Future<void> setAccountArchived(String id, bool archived) async {
@@ -403,7 +484,7 @@ class AppStore extends ChangeNotifier {
       recurring.any((r) => r.accountId == id);
 
   /// Every record there is: the ones that count, wait or are in the trash.
-  Iterable<Entry> get _all => entries.followedBy(pending).followedBy(trash);
+  Iterable<Entry> get _all => records.followedBy(pending).followedBy(trash);
 
   /// Removes an account that no record uses.
   Future<void> removeAccount(String id) async {
@@ -734,11 +815,17 @@ class AppStore extends ChangeNotifier {
     final last = fromFile
         ? backup.savedAt.toIso8601String()
         : _settings[lastBackupKey];
+    final kept = {
+      for (final key in [liveRatesKey, agreedSitesKey]) key: ?_settings[key],
+    };
     try {
       await _db.transaction(() async {
         await _keepCopy('restore');
         await backup.write(_db);
         if (last != null) await _put(lastBackupKey, last);
+        for (final MapEntry(:key, :value) in kept.entries) {
+          await _put(key, value);
+        }
         // Reads it all back, so that rows the app can't use are found now.
         await _refresh();
       });
@@ -785,6 +872,8 @@ class AppStore extends ChangeNotifier {
                   icon: 'wallet',
                   position: position++,
                   updatedAt: now,
+                  separate: Value(plan.separate.containsKey(nameKey(name))),
+                  currency: Value(plan.separate[nameKey(name)]),
                 ),
               );
         }
@@ -840,6 +929,248 @@ class AppStore extends ChangeNotifier {
     await _refresh();
   }
 
+  // Exchange rates
+
+  bool get liveRates => _settings[liveRatesKey] == 'on';
+
+  /// The currencies of accounts in use, other than the one of the app.
+  List<Currency> get otherCurrencies => {
+    for (final a in activeAccounts)
+      if (currencyOf(a.id).code != currency.code) currencyOf(a.id),
+  }.toList();
+
+  bool _lookingUp = false;
+  DateTime? _triedAt;
+
+  /// The person has to have said yes to this, as it uses the internet.
+  Future<void> setLiveRates(bool on) async {
+    _triedAt = null;
+    await _set(liveRatesKey, on ? 'on' : 'off');
+    await refreshRates();
+  }
+
+  Set<String> get _agreedSites =>
+      (_settings[agreedSitesKey] ?? '').split(' ').toSet();
+
+  /// The address of the bank that the rate of [code] is read from.
+  Uri? bankAddress(String code) {
+    final address = _rates[code]?.address;
+    return address == null ? null : parseBankAddress(address);
+  }
+
+  /// Whether the person agreed, on this phone, to contact the site that the
+  /// rate of [code] is from.
+  bool hasAgreed(String code) {
+    final bank = bankAddress(code);
+    return bank == null || _agreedSites.contains(bank.host);
+  }
+
+  /// Whether the site answered last time, but not with a rate.
+  bool rateFailed(String code) {
+    final row = _rates[code];
+    final asked = row?.askedAt;
+    final fetched = row?.fetchedAt;
+    return asked != null && (fetched == null || fetched.isBefore(asked));
+  }
+
+  /// Opens the address of a bank, which the person has just agreed to, and
+  /// gives the numbers that could be the rate of [code]. Null when there is
+  /// nothing to read, and throws a [SocketException] without internet.
+  Future<List<FoundRate>?> lookUpBank(String code, Uri address) async {
+    if (!_agreedSites.contains(address.host)) {
+      await _set(
+        agreedSitesKey,
+        {..._agreedSites, address.host}.where((s) => s.isNotEmpty).join(' '),
+      );
+    }
+    final text = await fetch(address);
+    if (text == null) return null;
+    final found = findRates(text, code, currency.code);
+    return found.isEmpty ? null : found;
+  }
+
+  /// Reads the rate of [code] from a bank from now on.
+  Future<void> useBank(String code, Uri address, FoundRate rate) async {
+    final now = clock.now();
+    await _putRate(
+      ExchangeRatesCompanion.insert(
+        currency: code,
+        base: currency.code,
+        live: Value(rate.value),
+        liveDate: Value(_day(now)),
+        fetchedAt: Value(now),
+        askedAt: Value(now),
+        address: Value(address.toString()),
+        path: Value(rate.path),
+      ),
+    );
+    await _refresh();
+  }
+
+  /// Goes back to the usual site.
+  Future<void> stopBank(String code) async {
+    _triedAt = null;
+    await _putRate(
+      ExchangeRatesCompanion.insert(
+        currency: code,
+        base: currency.code,
+        live: const Value(null),
+        liveDate: const Value(null),
+        fetchedAt: const Value(null),
+        askedAt: const Value(null),
+        address: const Value(null),
+        path: const Value(null),
+      ),
+    );
+    await _refresh();
+    await refreshRates();
+  }
+
+  static String _day(DateTime d) => d.toIso8601String().substring(0, 10);
+
+  /// Looks up the rates that are needed, once a day, and only when the person
+  /// has turned that on.
+  Future<void> refreshRates() async {
+    if (!liveRates || _lookingUp) return;
+    final now = clock.now();
+    final base = currency.code;
+    final needed = [
+      for (final c in otherCurrencies)
+        if (hasAgreed(c.code) &&
+            (_rates[c.code]?.askedAt == null ||
+                !sameDay(_rates[c.code]!.askedAt!, now)))
+          c.code,
+    ];
+    if (needed.isEmpty) return;
+    // Opening the app again and again without internet doesn't try each time.
+    final tried = _triedAt;
+    if (tried != null && now.difference(tried).inMinutes.abs() < 15) return;
+    _triedAt = now;
+    _lookingUp = true;
+    // Two currencies can be at one address.
+    final texts = <Uri, String?>{};
+    try {
+      for (final code in needed) {
+        final bank = bankAddress(code);
+        final address = bank ?? rateAddress(code, base);
+        if (!texts.containsKey(address)) {
+          texts[address] = await fetch(address);
+        }
+        // The person may have changed their mind in the meantime.
+        if (!liveRates || currency.code != base) return;
+        if (bankAddress(code) != bank) continue;
+        final text = texts[address];
+        final found = text == null
+            ? null
+            : bank == null
+            ? readRate(text, code, base)
+            : _fromBank(code, text, now);
+        await _putRate(
+          ExchangeRatesCompanion.insert(
+            currency: code,
+            base: base,
+            askedAt: Value(now),
+            live: found == null ? const Value.absent() : Value(found.value),
+            liveDate: found == null ? const Value.absent() : Value(found.day),
+            fetchedAt: found == null ? const Value.absent() : Value(now),
+          ),
+        );
+      }
+      await _refresh();
+    } on SocketException {
+      // No internet. The rates that were found before stay.
+      await _refresh();
+    } finally {
+      _lookingUp = false;
+    }
+  }
+
+  /// The rate in the answer of a bank. One that is far from the last one is
+  /// more likely another number that has taken its place.
+  ({double value, String day})? _fromBank(
+    String code,
+    String text,
+    DateTime now,
+  ) {
+    final row = _rates[code]!;
+    final value = readFound(text, row.path ?? '');
+    if (value == null) return null;
+    final last = row.live ?? ownRate(code)?.value;
+    final fits = last == null || (value - last).abs() <= last / 4;
+    return fits ? (value: value, day: _day(now)) : null;
+  }
+
+  /// Saves the rate that the person typed.
+  Future<void> setOwnRate(String code, double value) async {
+    await _putRate(
+      ExchangeRatesCompanion.insert(
+        currency: code,
+        base: currency.code,
+        typed: Value(value),
+        typedAt: Value(clock.now()),
+      ),
+    );
+    await _refresh();
+  }
+
+  Future<void> _putRate(ExchangeRatesCompanion rate) =>
+      _db.into(_db.exchangeRates).insertOnConflictUpdate(rate);
+
+  Rate? liveRate(String code) {
+    final row = _rates[code];
+    return row?.live == null
+        ? null
+        : Rate(row!.live!, DateTime.parse(row.liveDate!), RateKind.live);
+  }
+
+  /// The rate that was typed, or the one that the last move of money had,
+  /// whichever is newer.
+  Rate? ownRate(String code) {
+    final row = _rates[code];
+    final typed = row?.typed == null
+        ? null
+        : Rate(row!.typed!, row.typedAt!, RateKind.typed);
+    final since = DateTime.tryParse(_settings['ratesSince'] ?? '');
+    for (final e in records) {
+      if (since != null && !e.when.isAfter(since)) break;
+      if (typed != null && !e.when.isAfter(typed.date)) break;
+      final arrived = e.toAmount;
+      if (arrived == null) continue;
+      final from = currencyOf(e.accountId).code;
+      final to = currencyOf(e.toAccountId).code;
+      if (from == code && to == currency.code) {
+        return Rate(arrived / e.amount, e.when, RateKind.moved);
+      }
+      if (to == code && from == currency.code) {
+        return Rate(e.amount / arrived, e.when, RateKind.moved);
+      }
+    }
+    return typed;
+  }
+
+  /// The rate to show amounts with. A live one is used for a day after it was
+  /// looked up, and then the person's own, until there is a new one.
+  Rate? rateOf(String code) {
+    final live = liveRates && hasAgreed(code) && !rateFailed(code)
+        ? liveRate(code)
+        : null;
+    final fetched = _rates[code]?.fetchedAt;
+    final isNew =
+        fetched != null && clock.now().difference(fetched).inHours.abs() < 24;
+    return live != null && isNew ? live : ownRate(code) ?? live;
+  }
+
+  /// What an account holds in the currency of the app, or null when that needs
+  /// a rate that isn't there.
+  int? worthOf(String accountId) {
+    final c = currencyOf(accountId);
+    if (c.code == currency.code) return balanceOf(accountId);
+    final rate = rateOf(c.code);
+    return rate == null
+        ? null
+        : amountFrom(balanceOf(accountId) / unitScale * rate.value, currency);
+  }
+
   // Settings
 
   /// False until a currency has been picked, which happens on first opening.
@@ -862,10 +1193,27 @@ class AppStore extends ChangeNotifier {
   /// The account to start a new record with.
   AccountRow get defaultAccount {
     final last = account(_settings['lastAccount']);
-    return last != null && !last.archived ? last : activeAccounts.first;
+    return last != null && !last.archived && !last.separate
+        ? last
+        : ordinaryAccounts.first;
   }
 
-  Future<void> setCurrency(String code) => _set('currency', code);
+  Future<void> setCurrency(String code) async {
+    // Amounts keep their numbers, so what was moved before says nothing about
+    // rates in the new currency.
+    if (isSetUp && code != currency.code) {
+      await _put('ratesSince', clock.now().toIso8601String());
+    }
+    await _set('currency', code);
+    unawaited(refreshRates());
+  }
+
+  /// The category picked last for money moved in or out of a separate account.
+  String movedCategory(EntryType type) {
+    final last = category(_settings['moved.${type.name}']);
+    return last != null && !last.archived ? last.id : otherCategory(type);
+  }
+
   Future<void> setBudgetFigure(String value) => _set('budgetFigure', value);
   Future<void> setBudgetBars(String value) => _set('budgetBars', value);
   Future<void> setHomeCards(List<HomeSlot> slots) =>

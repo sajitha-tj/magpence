@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../domain/entry.dart';
+import '../domain/rate_text.dart';
 import '../domain/recurring.dart';
 
 part 'database.g.dart';
@@ -19,6 +20,14 @@ class Accounts extends Table {
   IntColumn get position => integer()();
   BoolColumn get archived => boolean().withDefault(const Constant(false))();
   DateTimeColumn get updatedAt => dateTime()();
+
+  /// The code of its currency, or null for the one of the app. Added in
+  /// version 4.
+  TextColumn get currency => text().nullable()();
+
+  /// Kept out of totals, budgets and Analytics. One in another currency always
+  /// is. Added in version 4.
+  BoolColumn get separate => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -69,6 +78,9 @@ class Entries extends Table {
 
   /// Waits for approval. Added in version 2.
   BoolColumn get pending => boolean().withDefault(const Constant(false))();
+
+  /// What arrived, for a transfer between two currencies. Added in version 4.
+  IntColumn get toAmount => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -155,6 +167,33 @@ class Settings extends Table {
   Set<Column> get primaryKey => {key};
 }
 
+/// What one unit of a currency is worth in [base]. Added in version 4.
+@DataClassName('ExchangeRateRow')
+class ExchangeRates extends Table {
+  TextColumn get currency => text()();
+  TextColumn get base => text()();
+
+  /// The one that the person typed.
+  RealColumn get typed => real().nullable()();
+  DateTimeColumn get typedAt => dateTime().nullable()();
+
+  /// The one that was looked up last, with its day as `2026-12-28`.
+  RealColumn get live => real().nullable()();
+  TextColumn get liveDate => text().nullable()();
+  DateTimeColumn get fetchedAt => dateTime().nullable()();
+
+  /// When a site last answered, also when the answer was of no use.
+  DateTimeColumn get askedAt => dateTime().nullable()();
+
+  /// The address of the person's bank, and where the rate is in its answer.
+  /// See [FoundRate.path].
+  TextColumn get address => text().nullable()();
+  TextColumn get path => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {currency, base};
+}
+
 /// What was in the app before a restore or an import, so that it can be undone.
 /// Added in version 3.
 @DataClassName('KeptCopyRow')
@@ -225,6 +264,7 @@ const Map<EntryType, List<StarterCategory>> starterCategories = {
     RecurringItems,
     RecurringTags,
     Settings,
+    ExchangeRates,
     KeptCopies,
   ],
 )
@@ -233,7 +273,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'magpence'));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -253,6 +293,12 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(keptCopies);
         await m.createIndex(keptCopiesMadeAt);
         await _renameHousing();
+      }
+      if (from < 4) {
+        await m.addColumn(accounts, accounts.currency);
+        await m.addColumn(accounts, accounts.separate);
+        await m.addColumn(entries, entries.toAmount);
+        await m.createTable(exchangeRates);
       }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),

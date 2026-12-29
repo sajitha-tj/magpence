@@ -250,6 +250,72 @@ void main() {
     });
 
     appTest(
+      'separate accounts and rates fit on $name',
+      size: size,
+      textScale: scale,
+      fetch: (address) async => address.host == 'rates.bank.lk'
+          ? '{"USD":{"buyingRate":12345330.25,"sellingRate":12345337.5}}'
+          : null,
+      (app) async {
+        final usd = await app.addDollars(opening: 98765432.1);
+        await app.store.setOwnRate('USD', 12345678.9);
+        await app.save([
+          for (final note in ['', 'A rather long note about what this was'])
+            record(
+              98765432.1,
+              type: EntryType.transfer,
+              account: usd,
+              to: cash,
+              received: 9876543210.12,
+              category: salary,
+              note: note,
+            ),
+          record(98765432.1, type: EntryType.income, account: usd),
+        ]);
+        await app.store.setLiveRates(true);
+        final messenger = find.byType(ListView);
+        Future<void> scrollThrough() async {
+          for (var i = 0; i < 5; i++) {
+            await app.tester.drag(messenger.last, const Offset(0, -250));
+            await app.settle();
+          }
+          await app.tester.drag(messenger.last, const Offset(0, 5000));
+          await app.settle();
+        }
+
+        await app.accounts();
+        await scrollThrough();
+        await app.tap('USD savings');
+        await scrollThrough();
+        await app.button('Edit account');
+        await app.tap(find.byTooltip('Close').last);
+        await app.tap('Move money');
+        await app.type(r'Sent ($)', '98765432.1');
+        await app.type('Received (Rs)', '987654321012.12');
+        await scrollThrough();
+        await app.tap('Save');
+        await app.tap('Add record');
+        await app.button('Close');
+        await app.back();
+        await app.back();
+        await app.tab('Settings');
+        await app.tap('Currency');
+        await scrollThrough();
+        await app.tap('Advanced');
+        await app.type(
+          'Address for US dollar',
+          'https://rates.bank.lk/api/${'long' * 20}',
+        );
+        await app.tap('Agree and look up rates');
+        await app.tap('USD, selling rate');
+        await scrollThrough();
+        await app.tap('Use this rate');
+        await app.tap('Live exchange rates');
+        await app.tap('Live exchange rates');
+      },
+    );
+
+    appTest(
       'backup, export and import fit on $name',
       size: size,
       textScale: scale,

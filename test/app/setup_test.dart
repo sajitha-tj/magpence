@@ -681,6 +681,7 @@ void main() {
     await app.save([record(100)]);
     await app.tab('Settings');
     await app.tap('Currency');
+    await app.tap('Sri Lankan rupee (Rs)');
     await app.type('Search currencies', 'euro');
     await app.tap('Euro');
     app.sees(
@@ -692,6 +693,7 @@ void main() {
     await app.tap('Euro');
     await app.tap('Change');
     expect(app.store.currency.code, 'EUR');
+    await app.back();
     await app.tab('Home');
     await app.seesIn('This month', '€100');
   });
@@ -700,10 +702,11 @@ void main() {
     await app.save([record(100)]);
     await app.tab('Settings');
     await app.tap('Currency');
+    await app.tap('Sri Lankan rupee (Rs)');
     await app.type('Search currencies', 'LKR');
     await app.tap('Sri Lankan rupee');
     expect(find.byType(AlertDialog), findsNothing);
-    app.sees('Currency');
+    app.sees('Currency of the app');
     expect(app.store.currency.code, 'LKR');
   });
 

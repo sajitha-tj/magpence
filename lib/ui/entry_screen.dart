@@ -6,24 +6,41 @@ import 'package:flutter/services.dart';
 
 import '../data/store.dart';
 import '../domain/calculator.dart';
+import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
 import 'budget_status.dart';
+import 'move_screen.dart';
 import 'pickers.dart';
 import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 /// Opens the screen that adds a record, or edits [entry] when it is given.
-Future<void> openEntryScreen(BuildContext context, {Entry? entry}) {
+///
+/// [account] is a separate account that a new record is for.
+Future<void> openEntryScreen(
+  BuildContext context, {
+  Entry? entry,
+  String? account,
+}) {
+  final edited = entry?.original ?? entry;
+  final store = context.readStore;
+  if (edited != null &&
+      edited.type == EntryType.transfer &&
+      (edited.toAmount != null ||
+          store.isSeparate(edited.accountId) ||
+          store.isSeparate(edited.toAccountId))) {
+    return openMoveScreen(context, entry: edited);
+  }
   // A message from the last save would cover the Save button.
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
   return Navigator.push(
     context,
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) => EntryScreen(entry: entry),
+      builder: (_) => EntryScreen(entry: edited, account: account),
     ),
   );
 }
@@ -54,9 +71,10 @@ Future<void> deleteEntry(BuildContext context, Entry entry) async {
 }
 
 class EntryScreen extends StatefulWidget {
-  const EntryScreen({super.key, this.entry});
+  const EntryScreen({super.key, this.entry, this.account});
 
   final Entry? entry;
+  final String? account;
 
   @override
   State<EntryScreen> createState() => _EntryScreenState();
@@ -82,6 +100,14 @@ class _EntryScreenState extends State<EntryScreen>
 
   Entry? get _old => widget.entry;
 
+  /// The currency of the account, which another choice of account never
+  /// changes.
+  Currency get _currency => _store.currencyOf(_account);
+
+  /// Whether this is about an account that is kept separate. Such a record
+  /// stays in it, and money leaves it on a screen of its own.
+  late final bool _separate = _store.isSeparate(_account);
+
   @override
   void initState() {
     super.initState();
@@ -92,14 +118,14 @@ class _EntryScreenState extends State<EntryScreen>
     if (e == null) {
       _type = EntryType.expense;
       _sum = const Calculator();
-      _account = _store.defaultAccount.id;
+      _account = widget.account ?? _store.defaultAccount.id;
       final now = clock.now();
       _when = DateTime(now.year, now.month, now.day, now.hour, now.minute);
       _tags = [];
     } else {
       _type = e.type;
-      _sum = Calculator(editableNumber(e.amount, _store.currency));
       _account = e.accountId;
+      _sum = Calculator(editableNumber(e.amount, _currency));
       _toAccount = e.toAccountId;
       if (e.categoryId != null) _categories[e.type] = e.categoryId;
       _when = e.when;
@@ -117,13 +143,13 @@ class _EntryScreenState extends State<EntryScreen>
 
   void _press(String key) {
     HapticFeedback.selectionClick();
-    setState(() => _sum = _sum.press(key, decimals: _store.currency.decimals));
+    setState(() => _sum = _sum.press(key, decimals: _currency.decimals));
   }
 
   void _pickType(EntryType type) => setState(() {
     _type = type;
     if (type == EntryType.transfer && _toAccount == null) {
-      _toAccount = _store.activeAccounts
+      _toAccount = _store.ordinaryAccounts
           .where((a) => a.id != _account)
           .firstOrNull
           ?.id;
@@ -155,7 +181,7 @@ class _EntryScreenState extends State<EntryScreen>
         ? old.amount
         : value.abs() > maxAmount / unitScale
         ? maxAmount + 1
-        : amountFrom(value, _store.currency);
+        : amountFrom(value, _currency);
     if (amount <= 0) return _say('Enter an amount above zero');
     if (amount > maxAmount) return _say('That amount is too large');
     final transfer = _type == EntryType.transfer;
@@ -197,7 +223,7 @@ class _EntryScreenState extends State<EntryScreen>
     if (old == null) {
       say(
         messenger,
-        'Saved ${formatMoney(amount, _store.currency)}'
+        'Saved ${formatMoney(amount, _currency)}'
         '${budgetAlert(_store, entry.when, before)}',
         onUndo: () => _store.deleteForever(entry.id),
       );
@@ -251,8 +277,30 @@ class _EntryScreenState extends State<EntryScreen>
       context,
       to ? _toAccount : _account,
       title: to ? 'To account' : 'Choose an account',
+      separateToo: _type == EntryType.transfer,
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
+    if (_store.isSeparate(picked)) {
+      // Money can arrive in another currency there, and counts.
+      final value = _sum.value;
+      final amount =
+          value == null || value <= 0 || value > maxAmount / unitScale
+          ? null
+          : amountFrom(value, _currency);
+      return openMoveScreen(
+        context,
+        from: to ? _account : picked,
+        start: (
+          old: _old,
+          amount: amount,
+          to: to ? picked : _toAccount,
+          when: _when,
+          note: _note.text,
+          tags: _tags,
+        ),
+        replace: true,
+      );
+    }
     setState(() {
       if (to) {
         // Picking the account it comes from swaps the two.
@@ -283,10 +331,10 @@ class _EntryScreenState extends State<EntryScreen>
     final shown = value == null
         ? 'Cannot divide by zero'
         : !_sum.isSum
-        ? formatTyped(_sum.expression, store.currency)
+        ? formatTyped(_sum.expression, _currency)
         : formatMoney(
-            amountFrom(value.clamp(-1e12, 1e12).toDouble(), store.currency),
-            store.currency,
+            amountFrom(value.clamp(-1e12, 1e12).toDouble(), _currency),
+            _currency,
           );
     final tags = [for (final id in _tags) ?store.tag(id)?.name];
 
@@ -299,10 +347,10 @@ class _EntryScreenState extends State<EntryScreen>
       spacing: 9,
       children: [
         Segmented(
-          options: const {
+          options: {
             EntryType.expense: 'Expense',
             EntryType.income: 'Income',
-            EntryType.transfer: 'Transfer',
+            if (!_separate) EntryType.transfer: 'Transfer',
           },
           selected: _type,
           onPick: _pickType,
@@ -380,14 +428,15 @@ class _EntryScreenState extends State<EntryScreen>
         Row(
           spacing: 8,
           children: [
-            Expanded(
-              child: FieldBox(
-                height: fieldHeight,
-                label: transfer ? 'From account' : 'Account',
-                text: store.account(_account)?.name ?? '',
-                onTap: () => _pickAccount(to: false),
+            if (!_separate)
+              Expanded(
+                child: FieldBox(
+                  height: fieldHeight,
+                  label: transfer ? 'From account' : 'Account',
+                  text: store.account(_account)?.name ?? '',
+                  onTap: () => _pickAccount(to: false),
+                ),
               ),
-            ),
             Expanded(
               child: FieldBox(
                 height: fieldHeight,
@@ -418,7 +467,9 @@ class _EntryScreenState extends State<EntryScreen>
         titleSpacing: 0,
         title: Text(
           _old == null
-              ? 'Add transaction'
+              ? _separate
+                    ? 'Add to ${store.account(_account)?.name}'
+                    : 'Add transaction'
               : _old!.pending
               ? 'Check transaction'
               : 'Edit transaction',
