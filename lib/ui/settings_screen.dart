@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/store.dart';
 import '../domain/budget.dart';
 import '../domain/money.dart';
+import 'about_screen.dart';
 import 'accounts_screen.dart';
 import 'appearance_screen.dart';
 import 'arrange_home_screen.dart';
@@ -109,6 +110,14 @@ class SettingsScreen extends StatelessWidget {
                   ? 'Deleted records stay here for $trashDays days'
                   : count(store.trash.length, 'record', 'records'),
               onTap: () => open(const TrashScreen()),
+            ),
+          ],
+          [
+            LinkRow(
+              leading: const MagIcon('info'),
+              title: 'About Magpence',
+              subtitle: 'Its version and licence',
+              onTap: () => open(const AboutScreen()),
             ),
           ],
         ]) ...[

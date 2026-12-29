@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
+import 'package:magpence/ui/about_screen.dart';
 import 'package:magpence/ui/theme.dart';
 import 'package:magpence/ui/widgets.dart';
 import 'package:material_ui/material_ui.dart';
@@ -771,5 +774,20 @@ void main() {
     expect(shown(), Brightness.dark);
     await phone(Brightness.light);
     expect(shown(), Brightness.light);
+  });
+
+  appTest('About shows the version of the app and its licence', (app) async {
+    registerOwnLicence();
+    final version = RegExp(
+      r'^version: (.+)\+',
+      multiLine: true,
+    ).firstMatch(File('pubspec.yaml').readAsStringSync())![1];
+    await app.tab('Settings');
+    await app.tap('About Magpence');
+    app.sees('Version $version');
+    app.sees('It is free and open source, licensed under GPL-3.0.');
+    await app.tap('Licences');
+    await app.tap(find.widgetWithText(ListTile, 'Magpence'));
+    expect(find.textContaining('GNU GENERAL PUBLIC LICENSE'), findsWidgets);
   });
 }

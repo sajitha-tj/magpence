@@ -220,6 +220,7 @@ void main() {
         'Currency',
         'Appearance',
         'Trash',
+        'About Magpence',
       ]) {
         await app.tester.drag(
           find.byType(ListView).last,
@@ -232,7 +233,7 @@ void main() {
           await scrollThrough();
           await app.back();
         }
-        if (screen == 'Appearance') await scrollThrough();
+        if (screen.startsWith('A')) await scrollThrough();
         await app.back();
       }
     });

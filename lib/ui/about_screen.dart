@@ -1,0 +1,97 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'icons.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+/// The version in pubspec.yaml, which is also the one the app is built with.
+Future<String> _readVersion() async {
+  final pubspec = await rootBundle.loadString('pubspec.yaml');
+  return RegExp(
+    r'^version: ([\d.]+)',
+    multiLine: true,
+  ).firstMatch(pubspec)![1]!;
+}
+
+/// Puts Magpence's own licence on the page with those of its libraries.
+void registerOwnLicence() => LicenseRegistry.addLicense(() async* {
+  for (final file in const ['LICENSE', 'APP-STORE-PERMISSION.md']) {
+    yield LicenseEntryWithLineBreaks(const [
+      'Magpence',
+    ], await rootBundle.loadString(file));
+  }
+});
+
+/// What Magpence is, its version and its licence.
+class AboutScreen extends StatefulWidget {
+  const AboutScreen({super.key});
+
+  @override
+  State<AboutScreen> createState() => _AboutScreenState();
+}
+
+class _AboutScreenState extends State<AboutScreen> {
+  final _version = _readVersion();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('About')),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          const Center(child: MagpieLogo(size: 96)),
+          const SizedBox(height: 14),
+          Text('Magpence', textAlign: TextAlign.center, style: context.heading),
+          FutureBuilder(
+            future: _version,
+            // Keeps its line while the version is read.
+            builder: (context, version) => Text(
+              version.hasData ? 'Version ${version.data}' : '',
+              textAlign: TextAlign.center,
+              style: context.muted,
+            ),
+          ),
+          const SizedBox(height: 20),
+          Panel(
+            children: [
+              const Text(
+                'Magpence is a small, friendly budget app that keeps your '
+                'money records in your hands.',
+              ),
+              const Text('It is free and open source, licensed under GPL-3.0.'),
+              Row(
+                spacing: 8,
+                children: [
+                  MagIcon('heart', size: 18, color: context.colors.expense),
+                  const Flexible(child: Text('Made with love.')),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Panel(
+            gap: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            children: [
+              LinkRow(
+                leading: const MagIcon('note'),
+                title: 'Licences',
+                subtitle: 'Magpence’s own, and those of the libraries in it',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        const LicensePage(applicationName: 'Magpence'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
+}
