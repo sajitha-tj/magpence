@@ -60,13 +60,16 @@ class _ShellState extends State<Shell> {
       if (continueEntry(category: category)) return;
       openEntryScreen(context, category: category);
     } else if (place == 'budget' || place == 'analytics') {
-      // A record that is being typed stays where it is.
+      // A record that is being typed stays where it is, and so does a screen
+      // that would ask before it is left, like a budget with changes.
       var isBusy = false;
       navigator.popUntil((route) {
         isBusy =
             route is PageRoute &&
-            route.fullscreenDialog &&
-            !isEmptyEntry(route);
+            (route.fullscreenDialog
+                ? !isEmptyEntry(route)
+                : !route.isFirst &&
+                      route.popDisposition == RoutePopDisposition.doNotPop);
         return route.isFirst || isBusy;
       });
       if (isBusy) return;

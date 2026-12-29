@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Where the widgets can go: home_screen. -->
+    <integer name="widget_places">1</integer>
+</resources>

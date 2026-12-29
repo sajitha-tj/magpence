@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:magpence/domain/budget.dart';
 import 'package:magpence/ui/widget_updates.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -120,6 +121,39 @@ void main() {
     await tapWidget(app, 'budget');
     await app.tap('Save');
     expect(app.store.entries.single.amount, 75000);
+  });
+
+  appTest('never closes a budget with changes', (app) async {
+    await tapWidget(app, 'budget');
+    await app.tester.enterText(find.byType(TextField).first, '640');
+    await app.settle();
+    await tapWidget(app, 'budget');
+    await tapWidget(app, 'analytics');
+    app.sees('640');
+    // Adding a record leaves it open underneath.
+    await tapWidget(app, 'add');
+    await app.button('Close');
+    app.sees('640');
+    await app.tap('Save budget');
+    expect(app.store.budget(budgetId(testNow))!.limit, 640000);
+    await tapWidget(app, 'budget');
+    await tapWidget(app, 'analytics');
+    app.doesNotSee('Save budget');
+  });
+
+  appTest('a restore never shows hidden amounts', (app) async {
+    final shown = await app.store.makeBackup();
+    await app.store.setHideOnWidgets(true);
+    await app.store.restoreBackup(shown, fromFile: true);
+    expect(app.store.hideOnWidgets, isTrue);
+    // And a backup that hides them does so on this phone too.
+    final hidden = await app.store.makeBackup();
+    await app.store.setHideOnWidgets(false);
+    await app.store.restoreBackup(hidden, fromFile: true);
+    expect(app.store.hideOnWidgets, isTrue);
+    await app.store.setHideOnWidgets(false);
+    await app.store.restoreBackup(shown, fromFile: true);
+    expect(app.store.hideOnWidgets, isFalse);
   });
 
   appTest('leaves an Add screen in which nothing was typed', (app) async {

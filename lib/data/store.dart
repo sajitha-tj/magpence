@@ -1029,13 +1029,15 @@ class AppStore extends ChangeNotifier {
 
   /// Replaces everything with [backup], and keeps a copy of what was there.
   /// Changes nothing when that fails, and throws a [FileProblem]. A backup
-  /// from a file counts as the last one, and a copy kept here doesn't.
+  /// from a file counts as the last one, and a copy kept here doesn't. Amounts
+  /// that the widgets hide stay hidden, also when the backup shows them.
   Future<void> restoreBackup(Backup backup, {required bool fromFile}) async {
     final last = fromFile
         ? backup.savedAt.toIso8601String()
         : _settings[lastBackupKey];
     final kept = {
       for (final key in [liveRatesKey, agreedSitesKey]) key: ?_settings[key],
+      if (hideOnWidgets) _hideKey: 'on',
     };
     try {
       await _db.transaction(() async {
@@ -1502,7 +1504,8 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Whether the widgets on the home screen show dots in place of amounts.
-  bool get hideOnWidgets => _settings['widgetsHide'] == 'on';
+  bool get hideOnWidgets => _settings[_hideKey] == 'on';
+  static const _hideKey = 'widgetsHide';
 
   /// The categories on the Quick add widget: the ones that were picked, and
   /// others in place of any that are no longer in use.
@@ -1531,8 +1534,7 @@ class AppStore extends ChangeNotifier {
     return _set('widgetCategories', ids.join(','));
   }
 
-  Future<void> setHideOnWidgets(bool on) =>
-      _set('widgetsHide', on ? 'on' : 'off');
+  Future<void> setHideOnWidgets(bool on) => _set(_hideKey, on ? 'on' : 'off');
 
   Future<void> setBudgetFigure(String value) => _set('budgetFigure', value);
   Future<void> setBudgetBars(String value) => _set('budgetBars', value);
