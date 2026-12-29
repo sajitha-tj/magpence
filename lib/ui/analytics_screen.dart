@@ -89,7 +89,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             onPick: _setMode,
           ),
           const SizedBox(height: 4),
-          if (isAll) const _Since() else PeriodBar(_period, _show),
+          if (isAll) const SinceLine() else PeriodBar(_period, _show),
           const SizedBox(height: 4),
           if (a.isEmpty && !isAll)
             Panel(
@@ -317,24 +317,6 @@ void _openRecords(
   context,
   MaterialPageRoute<void>(builder: (_) => RecordsScreen(title, test)),
 );
-
-/// `Since 4 March 2024`, in the place of the arrows.
-class _Since extends StatelessWidget {
-  const _Since();
-
-  @override
-  Widget build(BuildContext context) {
-    final first = firstDay(context.store.entries, clock.now());
-    return Container(
-      constraints: const BoxConstraints(minHeight: 48),
-      alignment: Alignment.center,
-      child: Text(
-        'Since ${first.day} ${monthNames[first.month - 1]} ${first.year}',
-        style: context.muted,
-      ),
-    );
-  }
-}
 
 /// A card's title with a quiet line below it.
 class _Heading extends StatelessWidget {
@@ -945,7 +927,7 @@ class _CategoryAnalyticsScreenState extends State<CategoryAnalyticsScreen> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           children: [
             if (_period.mode == PeriodMode.all)
-              const _Since()
+              const SinceLine()
             else
               PeriodBar(_period, (p) => setState(() => _period = p)),
             const SizedBox(height: 4),

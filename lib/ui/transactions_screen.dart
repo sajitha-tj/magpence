@@ -5,6 +5,7 @@ import '../domain/entry_filter.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
 import 'day_panel.dart';
+import 'period_bar.dart';
 import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -66,7 +67,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
         options: const {
           PeriodMode.month: 'Month',
           PeriodMode.year: 'Year',
-          PeriodMode.all: 'All time',
+          PeriodMode.all: 'All',
         },
         selected: period.mode,
         onPick: (mode) => widget.onPeriod(period.withMode(mode)),
@@ -84,7 +85,9 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
             ),
             IconTap('right', 'Later', () => widget.onPeriod(period.step(1))),
           ],
-        ),
+        )
+      else if (store.entries.isNotEmpty)
+        const SinceLine(),
       Row(
         spacing: 8,
         children: [

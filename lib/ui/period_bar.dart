@@ -1,6 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../domain/all_time.dart';
 import '../domain/period.dart';
 import 'scope.dart';
 import 'theme.dart';
@@ -47,6 +48,24 @@ class PeriodBar extends StatelessWidget {
           color: current ? context.colors.line : null,
         ),
       ],
+    );
+  }
+}
+
+/// `Since 4 March 2024`, in the place of the arrows.
+class SinceLine extends StatelessWidget {
+  const SinceLine({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final first = firstDay(context.store.entries, clock.now());
+    return Container(
+      constraints: const BoxConstraints(minHeight: 48),
+      alignment: Alignment.center,
+      child: Text(
+        'Since ${first.day} ${monthNames[first.month - 1]} ${first.year}',
+        style: context.muted,
+      ),
     );
   }
 }

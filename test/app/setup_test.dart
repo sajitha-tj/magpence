@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
 import 'package:magpence/ui/about_screen.dart';
@@ -789,5 +790,45 @@ void main() {
     await app.tap('Licences');
     await app.tap(find.widgetWithText(ListTile, 'Magpence'));
     expect(find.textContaining('GNU GENERAL PUBLIC LICENSE'), findsWidgets);
+  });
+
+  appTest('About opens the source code in the browser', (app) async {
+    final messenger = app.tester.binding.defaultBinaryMessenger;
+    const channel = MethodChannel('magpence/browser');
+    final asked = <Object?>[];
+    var hasBrowser = true;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      asked.add((call.method, call.arguments));
+      return hasBrowser;
+    });
+    String? copied;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger
+        ..setMockMethodCallHandler(channel, null)
+        ..setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+    const address = 'https://github.com/sajitha-tj/magpence';
+    await app.tab('Settings');
+    await app.tap('About Magpence');
+    await app.tap('Source code');
+    expect(asked, [('open', address)]);
+    expect(copied, isNull);
+
+    hasBrowser = false;
+    await app.tap('Source code');
+    expect(copied, address);
+    app.sees('No browser found, so the address was copied');
+
+    // Nothing answers, as on an iPhone.
+    copied = null;
+    messenger.setMockMessageHandler(channel.name, (_) async => null);
+    await app.tap('Source code');
+    expect(copied, address);
   });
 }

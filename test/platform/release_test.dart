@@ -56,6 +56,13 @@ void main() {
     );
   });
 
+  test('the published app has no internet permission', () {
+    expect(
+      _read('$_main/AndroidManifest.xml'),
+      isNot(contains('uses-permission')),
+    );
+  });
+
   // The welcome screens promise that records stay on the phone.
   test('records stay out of cloud backups', () {
     const everything = {'root', 'file', 'database', 'sharedpref', 'external'};

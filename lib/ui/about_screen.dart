@@ -15,6 +15,27 @@ Future<String> _readVersion() async {
   ).firstMatch(pubspec)![1]!;
 }
 
+const _repo = 'github.com/sajitha-tj/magpence';
+
+/// Opens the source code in the browser, or copies its address where there is
+/// none.
+Future<void> _openRepo(BuildContext context) async {
+  const address = 'https://$_repo';
+  final messenger = ScaffoldMessenger.of(context);
+  var opened = false;
+  try {
+    opened =
+        await const MethodChannel('magpence/browser')
+            .invokeMethod<bool>('open', address) ??
+        false;
+  } on MissingPluginException {
+    // Only Android has it so far.
+  }
+  if (opened) return;
+  await Clipboard.setData(const ClipboardData(text: address));
+  say(messenger, 'No browser found, so the address was copied');
+}
+
 /// Puts Magpence's own licence on the page with those of its libraries.
 void registerOwnLicence() => LicenseRegistry.addLicense(() async* {
   for (final file in const ['LICENSE', 'APP-STORE-PERMISSION.md']) {
@@ -79,6 +100,12 @@ class _AboutScreenState extends State<AboutScreen> {
             gap: 0,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             children: [
+              LinkRow(
+                leading: const MagIcon('code'),
+                title: 'Source code',
+                subtitle: _repo,
+                onTap: () => _openRepo(context),
+              ),
               LinkRow(
                 leading: const MagIcon('note'),
                 title: 'Licences',

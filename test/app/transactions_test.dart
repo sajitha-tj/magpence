@@ -40,7 +40,9 @@ void main() {
     app.sees('2025');
     app.sees('Last year');
     app.doesNotSee('Spring');
-    await app.tap('All time');
+    // The other one is the filter below it.
+    await app.tap(find.text('All').first);
+    expect(find.textContaining('Since '), findsOneWidget);
     app.sees('Now');
     app.sees('Spring');
     app.sees('Last year');
@@ -88,7 +90,7 @@ void main() {
     app.sees('Lunch');
     app.doesNotSee('Move');
     app.sees('Income Rs 0');
-    await app.tap('All');
+    await app.tap(find.text('All').last);
     app.sees('Pay');
     app.sees('Lunch');
   });
