@@ -435,7 +435,6 @@ void main() {
       await app.tap('Japanese yen');
       await app.tap('My bank');
       app.sees('https://rates.bank.lk/api');
-      expect(find.textContaining('Filled in from US dollar'), findsOneWidget);
       await app.tap('Look up rates');
       await app.tap('JPY, buy');
       app.sees('¥100');

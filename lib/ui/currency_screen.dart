@@ -388,25 +388,21 @@ class BankRateScreen extends StatefulWidget {
 }
 
 class _BankRateScreenState extends State<BankRateScreen> with OneAtATime {
+  /// Starts with the address of another currency when this one has none, as a
+  /// bank often has all its rates in one place.
   late final _address = TextEditingController(
-    text: _addressOf(_filledFrom ?? widget.currency)?.toString(),
+    text: [widget.currency, ...context.readStore.otherCurrencies]
+        .map((c) => context.readStore.bankAddress(c.code))
+        .nonNulls
+        .firstOrNull
+        ?.toString(),
   );
-
-  /// Another currency with an address, when this one has none. A bank often
-  /// has all its rates in one place.
-  late final Currency? _filledFrom = _addressOf(widget.currency) != null
-      ? null
-      : context.readStore.otherCurrencies
-            .where((c) => _addressOf(c) != null)
-            .firstOrNull;
   RateUnit _unit = RateUnit.one;
   bool _looking = false;
   String? _error;
   Uri? _from;
   List<FoundRate> _found = const [];
   FoundRate? _picked;
-
-  Uri? _addressOf(Currency c) => context.readStore.bankAddress(c.code);
 
   /// A rate to compare with what the bank gives.
   double? get _usual {
@@ -534,7 +530,6 @@ class _BankRateScreenState extends State<BankRateScreen> with OneAtATime {
     final usual = _usual;
     final picked = _picked;
     final value = picked == null ? null : _unit.convert(picked.value);
-    final filled = _filledFrom;
     final agreed = address != null && store.hasAgreedTo(address);
     return Scaffold(
       appBar: AppBar(title: const Text('Your bank’s rates')),
@@ -565,11 +560,6 @@ class _BankRateScreenState extends State<BankRateScreen> with OneAtATime {
               }),
             ),
             const SizedBox(height: 4),
-            if (filled != null && address == _addressOf(filled))
-              Caution(
-                'Filled in from ${filled.name}, as one address often has all '
-                'the rates.',
-              ),
             Caution(
               address != null
                   ? 'Magpence will contact ${address.host} at most once a day. '
