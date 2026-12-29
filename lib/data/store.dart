@@ -431,6 +431,78 @@ class AppStore extends ChangeNotifier {
     await _refresh();
   }
 
+  // The yearly check of the balances
+
+  /// The year to ask about, or null when there is nothing to ask. Home asks in
+  /// January about the year before, until the person has answered.
+  int? get yearToCheck {
+    final now = clock.now();
+    if (now.month != DateTime.january || _checkedYear == '${now.year - 1}') {
+      return null;
+    }
+    return entries.any((e) => e.when.year < now.year) ? now.year - 1 : null;
+  }
+
+  String? get _checkedYear => _settings['checkedYear'];
+
+  /// What an account holds now, without the records that have a later date.
+  int balanceNow(String accountId) {
+    final now = clock.now();
+    return records
+        .where((e) => !e.when.isAfter(now))
+        .fold(
+          account(accountId)?.openingBalance ?? 0,
+          (sum, e) => sum + e.effectOn(accountId),
+        );
+  }
+
+  /// How much more an account really has than its records say.
+  int unrecorded(String accountId, int real) {
+    // Compared as it is shown, since the currency can have fewer decimals than
+    // an amount that was saved before it was picked.
+    final shown = parseAmount(
+      editableNumber(balanceNow(accountId), currency),
+      currency,
+    );
+    return real - (shown ?? balanceNow(accountId));
+  }
+
+  /// The records that make the balances of [year] right, given what the
+  /// accounts [really] have. They go at the very end of that year.
+  List<Entry> recordsForCheck(int year, Map<String, int> really) => [
+    for (final MapEntry(key: id, value: real) in really.entries)
+      if (unrecorded(id, real) case final amount when amount != 0)
+        if (amount > 0 ? EntryType.income : EntryType.expense case final type)
+          Entry(
+            id: newId(),
+            type: type,
+            amount: amount.abs(),
+            accountId: id,
+            categoryId: otherCategory(type),
+            when: DateTime(year, 12, 31, 23, 59),
+            note: 'Unrecorded amounts in $year',
+          ),
+  ];
+
+  /// Ends the check of [year] and adds [found]. Both are saved together, and
+  /// nothing is added when the check has ended already.
+  Future<void> finishCheck(int year, [List<Entry> found = const []]) async {
+    await _db.transaction(() async {
+      final last = await (_db.select(
+        _db.settings,
+      )..where((s) => s.key.equals('checkedYear'))).getSingleOrNull();
+      if (last?.value == '$year') return;
+      for (final e in found) {
+        await _putEntry(e);
+      }
+      await _put('checkedYear', '$year');
+    });
+    await _refresh();
+  }
+
+  /// Asks again after the check was skipped.
+  Future<void> reopenCheck() => _set('checkedYear', '');
+
   // Accounts
 
   Future<void> saveAccount({

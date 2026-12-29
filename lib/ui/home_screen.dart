@@ -13,6 +13,7 @@ import '../domain/period.dart';
 import 'accounts_screen.dart';
 import 'analytics_screen.dart' show OpenTransactions;
 import 'arrange_home_screen.dart';
+import 'balance_check_screen.dart';
 import 'budget_card.dart';
 import 'budget_screen.dart';
 import 'budget_status.dart';
@@ -121,10 +122,11 @@ class HomeScreen extends StatelessWidget {
   void _open(BuildContext context, Widget screen) =>
       Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
 
-  /// Records that wait for a yes.
+  /// Records that wait for a yes, and the yearly check of the balances.
   List<Widget> _waiting(BuildContext context) {
     final store = context.store;
-    if (store.pending.isEmpty) return const [];
+    final year = store.yearToCheck;
+    if (store.pending.isEmpty && year == null) return const [];
     Future<void> approve(Entry e) async {
       final messenger = ScaffoldMessenger.of(context);
       final before = store.budgetStatus(e.when);
@@ -167,6 +169,7 @@ class HomeScreen extends StatelessWidget {
                 ],
               ),
             ),
+          if (year != null) BalanceCheckRow(year),
         ],
       ),
       const SizedBox(height: 12),
