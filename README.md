@@ -23,6 +23,9 @@ needs no sign-up, and keeps your data on your phone.
   tag, and how that compares with the one before
 - Adds up everything since your first record, and shows which months usually cost
   you the most
+- Saves everything to a backup file, and brings it back on this phone or another
+- Exports records as xlsx or csv for a month, a year or any dates, and imports
+  them from Magpence or another app, after showing you what will be added
 - Keeps deleted records in a trash for 30 days
 - Shows amounts in the currency you choose
 - Lets you choose the cards on Home and drag them into your own order
@@ -30,7 +33,7 @@ needs no sign-up, and keeps your data on your phone.
 
 ## Planned
 
-1. Import and export as xlsx or csv, an app lock, a widget and reminders
+1. An app lock, widgets and reminders
 2. Sync with a Google Sheet you own, which you can also edit by hand
 3. An iPhone release
 4. On Android, reading bank SMSes with rules you define
@@ -76,7 +79,7 @@ flutter test
 | Folder | What it checks |
 | --- | --- |
 | `test/domain` | The calculator, money, periods, totals, filters, budgets and repeating dates |
-| `test/data` | Saving, the trash, accounts, categories, tags, budgets and recurring records, and that databases from earlier versions still open |
+| `test/data` | Saving, the trash, accounts, categories, tags, budgets, recurring records, backups, and exported and imported files, and that databases from earlier versions still open |
 | `test/ui` | That every theme is easy to read |
 | `test/platform` | That the app ID stays the same, that git ignores the release key, and that Android keeps records out of cloud backups |
 | `test/app` | The whole app, used through its screens on a phone at a fixed date |
@@ -90,7 +93,7 @@ feature or fix.
 | Folder | What is in it |
 | --- | --- |
 | `lib/domain` | Money, the calculator, periods and records, with no Flutter in them |
-| `lib/data` | The SQLite database, and the store that the screens read from |
+| `lib/data` | The SQLite database, the store that the screens read from, and the backup, xlsx and csv files |
 | `lib/ui` | The screens, themes and icons |
 | `test` | The tests, described above |
 

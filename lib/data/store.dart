@@ -9,7 +9,10 @@ import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/home_cards.dart';
 import '../domain/recurring.dart';
+import '../domain/sheet.dart';
+import 'backup.dart';
 import 'database.dart';
+import 'import_plan.dart';
 
 /// How long a deleted record can still be brought back.
 const trashDays = 30;
@@ -20,6 +23,23 @@ String newId() {
     for (var i = 0; i < 16; i++)
       random.nextInt(256).toRadixString(16).padLeft(2, '0'),
   ].join();
+}
+
+/// What was in the app before a restore or an import.
+class KeptCopy {
+  const KeptCopy({
+    required this.id,
+    required this.beforeImport,
+    required this.madeAt,
+    required this.records,
+  });
+
+  final String id;
+
+  /// Made before an import, and not before a restore.
+  final bool beforeImport;
+  final DateTime madeAt;
+  final int records;
 }
 
 /// Everything the screens show, read from the phone's database. Each change is
@@ -49,6 +69,9 @@ class AppStore extends ChangeNotifier {
   /// Deleted records, the most recently deleted first.
   List<Entry> trash = const [];
 
+  /// What was in the app before each restore and import, the newest first.
+  List<KeptCopy> keptCopies = const [];
+
   Map<String, String> _settings = const {};
   Map<String, int> _balances = const {};
   Map<String, AccountRow> _accountById = const {};
@@ -61,6 +84,9 @@ class AppStore extends ChangeNotifier {
     await (_db.delete(
       _db.entries,
     )..where((e) => e.deletedAt.isSmallerThanValue(limit))).go();
+    await (_db.delete(
+      _db.keptCopies,
+    )..where((c) => c.madeAt.isSmallerThanValue(limit))).go();
     await _refresh();
     await catchUp();
   }
@@ -102,6 +128,20 @@ class AppStore extends ChangeNotifier {
     _settings = {
       for (final s in await _db.select(_db.settings).get()) s.key: s.value,
     };
+
+    final copies = _db.keptCopies;
+    final read = _db.selectOnly(copies)
+      ..addColumns([copies.id, copies.reason, copies.madeAt, copies.records])
+      ..orderBy([OrderingTerm.desc(copies.madeAt)]);
+    keptCopies = [
+      for (final c in await read.get())
+        KeptCopy(
+          id: c.read(copies.id)!,
+          beforeImport: c.read(copies.reason) == 'import',
+          madeAt: c.read(copies.madeAt)!,
+          records: c.read(copies.records)!,
+        ),
+    ];
 
     final tagIds = <String, List<String>>{};
     for (final t in await _db.select(_db.entryTags).get()) {
@@ -205,6 +245,9 @@ class AppStore extends ChangeNotifier {
   AccountRow? account(String? id) => _accountById[id];
   CategoryRow? category(String? id) => _categoryById[id];
   TagRow? tag(String id) => _tagById[id];
+
+  /// How many budgets there are, templates included.
+  int get budgetCount => _budgets.length + templates.length;
 
   /// The budget of a month, from an ID that [budgetId] made.
   Budget? budget(String month) => _budgets[month];
@@ -661,6 +704,140 @@ class AppStore extends ChangeNotifier {
             ),
           );
     }
+  }
+
+  // Backups and imports
+
+  /// When a backup was last saved to a file, or null for never.
+  DateTime? get lastBackup => DateTime.tryParse(_settings[lastBackupKey] ?? '');
+
+  Future<Backup> makeBackup() => Backup.of(_db, clock.now());
+
+  /// Notes that [backup] has been saved to a file.
+  Future<void> backupSaved(Backup backup) =>
+      _set(lastBackupKey, backup.savedAt.toIso8601String());
+
+  /// Reads a backup file without changing anything. Throws a [FileProblem].
+  Backup readBackup(String text) => Backup.parse(text, _db);
+
+  Future<Backup> readKeptCopy(String id) async {
+    final row = await (_db.select(
+      _db.keptCopies,
+    )..where((c) => c.id.equals(id))).getSingle();
+    return readBackup(row.content);
+  }
+
+  /// Replaces everything with [backup], and keeps a copy of what was there.
+  /// Changes nothing when that fails, and throws a [FileProblem]. A backup
+  /// from a file counts as the last one, and a copy kept here doesn't.
+  Future<void> restoreBackup(Backup backup, {required bool fromFile}) async {
+    final last = fromFile
+        ? backup.savedAt.toIso8601String()
+        : _settings[lastBackupKey];
+    try {
+      await _db.transaction(() async {
+        await _keepCopy('restore');
+        await backup.write(_db);
+        if (last != null) await _put(lastBackupKey, last);
+        // Reads it all back, so that rows the app can't use are found now.
+        await _refresh();
+      });
+    } catch (_) {
+      await _refresh();
+      throw const FileProblem(
+        'This backup couldn’t be restored. Nothing was changed.',
+      );
+    }
+    await catchUp();
+  }
+
+  Future<void> _keepCopy(String reason) async {
+    final copy = await makeBackup();
+    await _db
+        .into(_db.keptCopies)
+        .insert(
+          KeptCopiesCompanion.insert(
+            id: newId(),
+            reason: reason,
+            madeAt: copy.savedAt,
+            records: copy.records,
+            content: copy.toText(),
+          ),
+        );
+  }
+
+  /// Adds the new records of [plan], with the accounts, categories and tags
+  /// that they need. Either all of it is saved or nothing is.
+  Future<void> importRecords(ImportPlan plan) async {
+    final now = clock.now();
+    try {
+      await _db.transaction(() async {
+        await _keepCopy('import');
+        final accountIds = <String, String>{};
+        var position = _nextPosition(accounts.map((a) => a.position));
+        for (final name in plan.newAccounts) {
+          await _db
+              .into(_db.accounts)
+              .insert(
+                AccountsCompanion.insert(
+                  id: accountIds[nameKey(name)] = newId(),
+                  name: name,
+                  icon: 'wallet',
+                  position: position++,
+                  updatedAt: now,
+                ),
+              );
+        }
+        final categoryIds = <(EntryType, String), String>{};
+        position = _nextPosition(categories.map((c) => c.position));
+        for (final (type, name) in plan.newCategories) {
+          // One that Magpence knows gets the look that it has there.
+          final starter = starterCategories[type]
+              ?.where((c) => nameKey(c.name) == nameKey(name))
+              .firstOrNull;
+          await _db
+              .into(_db.categories)
+              .insert(
+                CategoriesCompanion.insert(
+                  id: categoryIds[(type, nameKey(name))] = newId(),
+                  type: type,
+                  name: name,
+                  icon: starter?.icon ?? 'tag',
+                  color: starter?.color ?? 0xFF7B838F,
+                  position: position++,
+                  updatedAt: now,
+                ),
+              );
+        }
+        final tagIds = <String, String>{};
+        for (final name in plan.newTags) {
+          await _db
+              .into(_db.tags)
+              .insert(
+                TagsCompanion.insert(
+                  id: tagIds[nameKey(name)] = newId(),
+                  name: name,
+                  updatedAt: now,
+                ),
+              );
+        }
+        for (final r in plan.toAdd) {
+          await _putEntry(
+            r.toEntry(
+              id: r.id ?? newId(),
+              account: (name) => accountIds[nameKey(name)],
+              category: (type, name) => categoryIds[(type, nameKey(name))],
+              tag: (name) => tagIds[nameKey(name)],
+            ),
+          );
+        }
+      });
+    } catch (_) {
+      throw const FileProblem(
+        'The records couldn’t be added. Nothing was changed.',
+      );
+    }
+    await _refresh();
   }
 
   // Settings

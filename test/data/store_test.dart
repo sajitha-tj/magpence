@@ -26,8 +26,9 @@ void main() {
     expect(
       [for (final c in store.activeCategories(EntryType.expense)) c.name],
       [
-        'Food', 'Groceries', 'Transport', 'Housing', 'Utilities', 'Health', //
-        'Shopping', 'Entertainment', 'Education', 'Other',
+        'Food', 'Groceries', 'Transport', 'Rent', 'Utilities', 'Home', //
+        'Health', 'Shopping', 'Entertainment', 'Subscriptions', 'Travel',
+        'Education', 'Other',
       ],
     );
     expect(
@@ -211,7 +212,7 @@ void main() {
       expect(added.name, 'Rent');
       expect(added.icon, 'house');
       expect(added.color, 0xFF112233);
-      expect(store.activeCategories(EntryType.expense).length, 10);
+      expect(store.activeCategories(EntryType.expense).length, 13);
     });
 
     test('keep the order they are put in', () async {
@@ -419,6 +420,6 @@ void main() {
     expect(second.entries.single.note, 'Tea');
     expect(second.entries.single.tagIds, [tag]);
     expect(second.balanceOf(cash), -12500);
-    expect(second.categories.length, 15);
+    expect(second.categories.length, 18);
   });
 }

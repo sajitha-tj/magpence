@@ -8,9 +8,12 @@ import 'about_screen.dart';
 import 'accounts_screen.dart';
 import 'appearance_screen.dart';
 import 'arrange_home_screen.dart';
+import 'backup_screen.dart';
 import 'budget_screen.dart';
 import 'categories_screen.dart';
 import 'currency_screen.dart';
+import 'export_screen.dart';
+import 'file_widgets.dart';
 import 'icons.dart';
 import 'recurring_screen.dart';
 import 'scope.dart';
@@ -28,8 +31,6 @@ class SettingsScreen extends StatelessWidget {
       context,
       MaterialPageRoute<void>(builder: (_) => screen),
     );
-    String count(int n, String one, String many) =>
-        n == 1 ? '1 $one' : '$n $many';
     final categories = store.categories.where((c) => !c.archived).length;
     final budget = store.budget(budgetId(clock.now()));
     return ListView(
@@ -58,7 +59,7 @@ class SettingsScreen extends StatelessWidget {
             LinkRow(
               leading: const MagIcon('wallet'),
               title: 'Accounts',
-              subtitle: count(
+              subtitle: counted(
                 store.activeAccounts.length,
                 'account',
                 'accounts',
@@ -70,13 +71,13 @@ class SettingsScreen extends StatelessWidget {
             LinkRow(
               leading: const MagIcon('bag'),
               title: 'Categories',
-              subtitle: count(categories, 'category', 'categories'),
+              subtitle: counted(categories, 'category', 'categories'),
               onTap: () => open(const CategoriesScreen()),
             ),
             LinkRow(
               leading: const MagIcon('tag'),
               title: 'Tags',
-              subtitle: count(store.tags.length, 'tag', 'tags'),
+              subtitle: counted(store.tags.length, 'tag', 'tags'),
               onTap: () => open(const TagsScreen()),
             ),
             LinkRow(
@@ -104,11 +105,25 @@ class SettingsScreen extends StatelessWidget {
           ],
           [
             LinkRow(
+              leading: const MagIcon('save'),
+              title: 'Backup',
+              subtitle: store.lastBackup == null
+                  ? 'No backup yet'
+                  : 'Last saved on ${fullDate(store.lastBackup!)}',
+              onTap: () => open(const BackupScreen()),
+            ),
+            LinkRow(
+              leading: const MagIcon('swap'),
+              title: 'Export and import',
+              subtitle: 'Excel and CSV files',
+              onTap: () => open(const ExportImportScreen()),
+            ),
+            LinkRow(
               leading: const MagIcon('trash'),
               title: 'Trash',
               subtitle: store.trash.isEmpty
                   ? 'Deleted records stay here for $trashDays days'
-                  : count(store.trash.length, 'record', 'records'),
+                  : counted(store.trash.length, 'record', 'records'),
               onTap: () => open(const TrashScreen()),
             ),
           ],

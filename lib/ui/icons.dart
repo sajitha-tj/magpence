@@ -8,6 +8,8 @@ const _paths = <String, String>{
   'cart': 'M3 10h18l-2 10H5L3 10zM8 10l3-6M16 10l-3-6',
   'bus': 'M5 4h14v13H5zM5 11h14M8 17v3M16 17v3',
   'house': 'M3 11l9-7 9 7M6 9.5V20h12V9.5M10 20v-5h4v5',
+  'sofa': 'M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3zM6 18v2M18 18v2',
+  'play': 'M3 5h18v14H3zM10 9l5 3-5 3z',
   'bolt': 'M13 3L5 14h6l-1 7 8-11h-6l1-7z',
   'heart':
       'M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z',
@@ -57,6 +59,11 @@ const _paths = <String, String>{
   'swap': 'M4 8h15l-4-4M20 16H5l4 4',
   'currency': 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15 9c-1-1.5-5.5-1.5-5.5.8 0 2.4 5 1.4 5 4 0 2.4-4.5 2.4-5.5.7M12 6.5v11',
   'code': 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14',
+  'up': 'M12 15V4M7.5 8.5L12 4l4.5 4.5M4 15v5h16v-5',
+  'into': 'M12 4v11M7.5 10.5L12 15l4.5-4.5M4 15v5h16v-5',
+  'save': 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',
+  'date': 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',
+  'time': 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
   'info': 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01',
   'palette': 'M12 3a9 9 0 1 0 0 18c1.6 0 2.1-1.1 1.7-2.3-.5-1.5.3-2.7 1.9-2.7H18a3 3 0 0 0 3-3c0-5.6-4-10-9-10zM7.5 12h.01M9.5 8h.01M14.5 8h.01',
   'gauge': 'M4 18a8 8 0 1 1 16 0M12 18l4-6',
@@ -69,7 +76,8 @@ const _paths = <String, String>{
 /// The icons offered for a category or an account.
 const pickableIcons = [
   'food', 'cart', 'coffee', 'bus', 'car', 'fuel', 'plane', 'house', 'bolt',
-  'phone', 'heart', 'dumbbell', 'bag', 'gift', 'ticket', 'star', 'book',
+  'sofa', 'phone', 'heart', 'dumbbell', 'bag', 'gift', 'ticket', 'play',
+  'star', 'book',
   'paw', 'wrench', 'shield', 'case', 'laptop', 'percent', 'coins', 'tag',
   'dots', //
 ];

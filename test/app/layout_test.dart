@@ -4,6 +4,7 @@ import 'package:magpence/domain/recurring.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/app.dart';
+import '../support/files.dart';
 
 /// Opens every screen and form with long names and very large amounts. Anything
 /// that runs off the edge of the screen fails the test.
@@ -247,6 +248,66 @@ void main() {
         await app.back();
       }
     });
+
+    appTest(
+      'backup, export and import fit on $name',
+      size: size,
+      textScale: scale,
+      (app) async {
+        final files = FakeFiles(app.tester);
+        await app.save([
+          record(98765432.1, note: 'Lunch'),
+          record(987654321.99, type: EntryType.income),
+        ]);
+        await app.tab('Settings');
+        Future<void> scrollThrough() async {
+          for (var i = 0; i < 12; i++) {
+            await app.tester.drag(
+              find.byType(ListView).last,
+              const Offset(0, -250),
+            );
+            await app.settle();
+          }
+        }
+
+        await app.tap('Backup');
+        await app.tap('Save a backup');
+        await app.tap('Restore a backup');
+        await scrollThrough();
+        await app.tap('Replace everything');
+        await scrollThrough();
+        await app.back();
+        await app.tap('Export and import');
+        await app.tap('Export records');
+        for (final span in ['Month', 'Year', 'Dates']) {
+          await app.tap(span);
+          await scrollThrough();
+          await app.tester.drag(
+            find.byType(ListView).last,
+            const Offset(0, 5000),
+          );
+          await app.settle();
+        }
+        await app.back();
+        files.hold(
+          'a file with a rather long name of the kind that banks make.csv',
+          'Date of the transaction,Amount in the currency,Currency,Category,'
+              'Account,Labels\n'
+              '03/04/2026,987654321.99,USD,A category with quite a long name,'
+              'A bank account with quite a long name,work trip and more\n'
+              '03/04/2026,-987654321.99,USD,Another category with a long name,'
+              'Another account with quite a long name,\n'
+              '28/12/2026,-98765432.10,USD,Food,,\n'
+              'a date that nobody could ever read,5,USD,Food,,\n',
+        );
+        await app.tap('Import records');
+        await app.tap('Tags');
+        await app.tap(find.text('Not in the file').last);
+        await scrollThrough();
+        await app.tap('Next');
+        await scrollThrough();
+      },
+    );
 
     for (final exceeded in [false, true]) {
       appTest(

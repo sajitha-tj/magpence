@@ -1,0 +1,199 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+
+import '../domain/entry.dart';
+import '../domain/recurring.dart';
+import 'database.dart';
+
+/// Raised when a file can't be used, with a sentence to show.
+class FileProblem implements Exception {
+  const FileProblem(this.text);
+
+  final String text;
+
+  @override
+  String toString() => text;
+}
+
+const _notABackup = FileProblem('This file isn’t a Magpence backup.');
+const _damaged = FileProblem('This backup is damaged, so it can’t be used.');
+
+/// Raised with the layout of the file, not with that of the database.
+const _format = 1;
+
+/// Settings about this phone's files, which are not a part of the records.
+const _notInBackup = {lastBackupKey};
+const lastBackupKey = 'lastBackup';
+
+/// Everything in the app at one moment: every table, row by row, under the
+/// names that the database gives them. It is plain text, so that any phone or
+/// computer can read it.
+class Backup {
+  const Backup._(this.savedAt, this.schema, this._tables);
+
+  final DateTime savedAt;
+  final int schema;
+  final Map<String, List<Map<String, Object?>>> _tables;
+
+  /// Reads the whole database.
+  static Future<Backup> of(AppDatabase db, DateTime now) async =>
+      Backup._(now, db.schemaVersion, {
+        for (final table in _tablesOf(db))
+          table.actualTableName: [
+            for (final row
+                in await db
+                    .customSelect('SELECT * FROM "${table.actualTableName}"')
+                    .get())
+              if (!_isLeftOut(table, row.data)) row.data,
+          ],
+      });
+
+  /// Reads a file, and checks every value in it before any is used.
+  factory Backup.parse(String text, AppDatabase db) {
+    final Object? file;
+    try {
+      file = jsonDecode(text);
+    } on FormatException {
+      throw _notABackup;
+    }
+    if (file is! Map<String, Object?> || file['app'] != 'magpence') {
+      throw _notABackup;
+    }
+    final {'format': format, 'schema': schema, 'savedAt': at} = {
+      'format': file['format'],
+      'schema': file['schema'],
+      'savedAt': file['savedAt'],
+    };
+    if (format is! int || schema is! int || at is! String) throw _damaged;
+    if (format > _format || schema > db.schemaVersion) {
+      throw const FileProblem(
+        'This backup is from a newer version of Magpence. Update the app, '
+        'then try again.',
+      );
+    }
+    final savedAt = DateTime.tryParse(at);
+    final tables = file['tables'];
+    if (savedAt == null || tables is! Map<String, Object?>) throw _damaged;
+    final backup = Backup._(savedAt, schema, {
+      for (final table in _tablesOf(db))
+        table.actualTableName: _checked(table, tables[table.actualTableName]),
+    });
+    // The app can't work without an account to put a record in.
+    if (!backup._tables['accounts']!.any((a) => a['archived'] != 1) ||
+        backup._tables['categories']!.isEmpty) {
+      throw _damaged;
+    }
+    return backup;
+  }
+
+  String toText() => jsonEncode({
+    'app': 'magpence',
+    'format': _format,
+    'schema': schema,
+    'savedAt': savedAt.toIso8601String(),
+    'tables': _tables,
+  });
+
+  /// Puts this in the place of everything in the database. Call it in a
+  /// transaction, so that a failure leaves things as they were.
+  Future<void> write(AppDatabase db) async {
+    final tables = _tablesOf(db).toList();
+    for (final table in tables.reversed) {
+      await db.customStatement('DELETE FROM "${table.actualTableName}"');
+    }
+    for (final table in tables) {
+      for (final row in _tables[table.actualTableName]!) {
+        if (row.isEmpty) throw _damaged;
+        await db.customInsert(
+          'INSERT INTO "${table.actualTableName}" '
+          '(${row.keys.map((k) => '"$k"').join(', ')}) '
+          'VALUES (${List.filled(row.length, '?').join(', ')})',
+          variables: [for (final v in row.values) Variable<Object>(v)],
+        );
+      }
+    }
+  }
+
+  Iterable<Map<String, Object?>> get _counted => _tables['entries']!.where(
+    (e) => e['deleted_at'] == null && e['pending'] != 1,
+  );
+
+  int get records => _counted.length;
+  int get accounts => _tables['accounts']!.length;
+  int get budgets => _tables['budgets']!.length;
+  int get recurring => _tables['recurring_items']!.length;
+
+  /// The day of the newest record, or null without any.
+  DateTime? get lastRecord {
+    DateTime? last;
+    for (final e in _counted) {
+      final when = DateTime.parse(e['local_time']! as String);
+      if (last == null || when.isAfter(last)) last = when;
+    }
+    return last;
+  }
+}
+
+/// The tables in the order that they refer to each other. The copies that are
+/// kept on the phone are not a part of a backup.
+Iterable<TableInfo> _tablesOf(AppDatabase db) =>
+    db.allTables.where((t) => t != db.keptCopies);
+
+bool _isLeftOut(TableInfo table, Map<String, Object?> row) =>
+    table.actualTableName == 'settings' && _notInBackup.contains(row['key']);
+
+/// Text that has to be a date, or a date with a time.
+const _dates = {'local_time', 'start_date', 'end_date', 'added_until'};
+final _date = RegExp(r'^\d{4}-\d\d-\d\d(T\d\d:\d\d)?$');
+
+List<Map<String, Object?>> _checked(TableInfo table, Object? rows) {
+  // An earlier version may not have had this table yet.
+  if (rows == null) return const [];
+  if (rows is! List) throw _damaged;
+  final columns = table.columnsByName;
+  return [
+    for (final row in rows)
+      if (row is! Map<String, Object?>)
+        throw _damaged
+      else if (!_isLeftOut(table, row))
+        _checkedRow(columns, row),
+  ];
+}
+
+Map<String, Object?> _checkedRow(
+  Map<String, GeneratedColumn> columns,
+  Map<String, Object?> row,
+) {
+  for (final MapEntry(key: name, :value) in row.entries) {
+    final column = columns[name];
+    if (column == null) throw _damaged;
+    final fits = value == null
+        ? column.$nullable
+        : column.type == DriftSqlType.string
+        ? value is String
+        : value is int;
+    if (!fits) throw _damaged;
+    if (value is String && _dates.contains(name)) {
+      if (!_date.hasMatch(value) || DateTime.tryParse(value) == null) {
+        throw _damaged;
+      }
+    }
+    final names = switch (name) {
+      'type' => EntryType.values.asNameMap(),
+      'repeat' => Repeat.values.asNameMap(),
+      _ => null,
+    };
+    if (names != null && !names.containsKey(value)) throw _damaged;
+    // No amount is zero or less, and nothing repeats every 0 months.
+    if (value is int && (name == 'amount' || name == 'every') && value < 1) {
+      throw _damaged;
+    }
+  }
+  for (final column in columns.values) {
+    if (column.requiredDuringInsert && !row.containsKey(column.name)) {
+      throw _damaged;
+    }
+  }
+  return row;
+}

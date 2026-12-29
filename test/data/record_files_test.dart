@@ -1,0 +1,263 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:clock/clock.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:magpence/data/backup.dart';
+import 'package:magpence/data/import_plan.dart';
+import 'package:magpence/data/record_files.dart';
+import 'package:magpence/data/store.dart';
+import 'package:magpence/data/xlsx.dart';
+import 'package:magpence/domain/entry.dart';
+import 'package:magpence/domain/sheet.dart';
+
+import '../support/app.dart';
+
+void main() {
+  void at(String name, Future<void> Function() body) =>
+      test(name, () => withClock(Clock.fixed(testNow), body));
+
+  ImportPlan planOf(AppStore store, Sheet rows, {bool addLikely = false}) {
+    final heading = headingRow(rows);
+    return ImportPlan.of(
+      store,
+      readSheet(
+        rows,
+        heading: heading,
+        columns: ownColumns(rows[heading]) ?? guessColumns(rows[heading]),
+      ),
+      addLikely: addLikely,
+    );
+  }
+
+  Future<AppStore> filled() async {
+    final store = await newStore();
+    await store.setCurrency('LKR');
+    await store.saveAccount(
+      name: 'Bank, main',
+      icon: 'bank',
+      openingBalance: 0,
+    );
+    final bank = store.accounts.last.id;
+    final trip = await store.addTag('Trip, Kandy');
+    final work = await store.addTag('work');
+    await store.saveEntry(
+      record(1250.5, note: '=Lunch "special"\n& <tea>', tags: [trip, work]),
+    );
+    await store.saveEntry(
+      record(90000, type: EntryType.income, when: DateTime(2026, 12, 1, 9)),
+    );
+    await store.saveEntry(record(2000, type: EntryType.transfer, to: bank));
+    await store.saveEntry(record(0.005, note: 'සිංහල 🐦'));
+    return store;
+  }
+
+  Set<Object> facts(AppStore s) => {
+    for (final e in s.entries)
+      (
+        e.id,
+        e.type,
+        e.amount,
+        e.when,
+        e.note,
+        s.category(e.categoryId)?.name,
+        s.account(e.accountId)!.name,
+        s.account(e.toAccountId)?.name,
+        ([for (final t in e.tagIds) s.tag(t)!.name]..sort()).join('|'),
+      ),
+  };
+
+  for (final (name, write) in [
+    ('CSV', recordsToCsv),
+    ('Excel', recordsToXlsx),
+  ]) {
+    at('$name comes back as it was, on this phone and on another', () async {
+      final store = await filled();
+      final rows = sheetFromFile(write(store, store.entries));
+      final here = planOf(store, rows);
+      expect(here.known, 4);
+      expect(here.different, 0);
+      expect(here.toAdd, isEmpty);
+      expect(here.problems, isEmpty);
+
+      final other = await newStore();
+      final there = planOf(other, rows);
+      expect(there.fresh, hasLength(4));
+      expect(there.newAccounts, ['Bank, main']);
+      expect(there.newTags, unorderedEquals(['Trip, Kandy', 'work']));
+      expect(there.newCategories, isEmpty);
+      expect(there.totals.income, 90000000);
+      await other.importRecords(there);
+      expect(facts(other), facts(store));
+      expect(other.keptCopies.single.beforeImport, isTrue);
+    });
+  }
+
+  at('a record in the trash is brought back', () async {
+    final store = await filled();
+    final rows = sheetFromFile(recordsToCsv(store, store.entries));
+    final before = facts(store);
+    await store.moveToTrash(store.entries.first.id);
+    final plan = planOf(store, rows);
+    expect((plan.known, plan.fresh.length), (3, 1));
+    await store.importRecords(plan);
+    expect(facts(store), before);
+    expect(store.trash, isEmpty);
+  });
+
+  at('a record that was changed in the file is left alone', () async {
+    final store = await filled();
+    final rows = sheetFromFile(recordsToCsv(store, store.entries));
+    final before = facts(store);
+    rows[1][3] = '7';
+    final plan = planOf(store, rows);
+    expect((plan.known, plan.different), (3, 1));
+    await store.importRecords(plan);
+    expect(facts(store), before);
+  });
+
+  at('rows without an ID that look alike are held back, one for one', () async {
+    final store = await newStore();
+    await store.saveEntry(record(300, note: 'Coffee'));
+    final rows = [
+      ['Date', 'Amount', 'Note', 'Category'],
+      ['2026-12-28', '300', 'coffee', 'Snacks'],
+      ['2026-12-28', '300', 'Coffee', 'Drinks'],
+      ['2026-12-28', '300', 'Tea', ''],
+    ];
+    final plan = planOf(store, rows);
+    expect((plan.likely.length, plan.fresh.length), (1, 2));
+    expect([for (final c in plan.newCategories) c.$2], ['Drinks']);
+    final all = planOf(store, rows, addLikely: true);
+    expect(all.toAdd, hasLength(3));
+    await store.importRecords(all);
+    expect(store.entries, hasLength(4));
+    final tea = store.entries.firstWhere((e) => e.note == 'Tea');
+    expect(tea.categoryId, other);
+    expect(tea.accountId, store.defaultAccount.id);
+  });
+
+  at('a second import of the same file finds it all', () async {
+    final store = await newStore();
+    final rows = [
+      ['Date', 'Amount', 'Type', 'Account', 'To account', 'Category'],
+      ['28/12/2026', '300', 'Transfer', 'CASH', 'Savings', ''],
+      ['28/12/2026', '300', 'Income', 'Savings', '', 'Gift'],
+      ['28/12/2026', '300', 'Income', 'savings', '', 'gift'],
+    ];
+    final plan = planOf(store, rows);
+    expect(plan.newAccounts, ['Savings']);
+    await store.importRecords(plan);
+    expect(store.balanceOf(store.accounts.last.id), 900000);
+    final again = planOf(store, rows);
+    expect((again.likely.length, again.fresh.length), (3, 0));
+  });
+
+  at('a new category that Magpence knows gets its icon and colour', () async {
+    final store = await newStore();
+    await store.removeCategory('expense-travel');
+    await store.importRecords(
+      planOf(store, [
+        ['Date', 'Amount', 'Type', 'Category'],
+        ['2026-12-01', '5', 'Expense', 'travel'],
+        ['2026-12-01', '5', 'Expense', 'Repairs'],
+        ['2026-12-01', '5', 'Income', 'Travel'],
+      ]),
+    );
+    expect(
+      [
+        for (final c in store.categories.reversed.take(3))
+          (c.type, c.name, c.icon, c.color),
+      ],
+      unorderedEquals([
+        (EntryType.expense, 'travel', 'plane', 0xFF1AA7D8),
+        (EntryType.expense, 'Repairs', 'tag', 0xFF7B838F),
+        (EntryType.income, 'Travel', 'tag', 0xFF7B838F),
+      ]),
+    );
+  });
+
+  group('Excel files of other programs', () {
+    Uint8List workbook({
+      String sheet = '',
+      String strings = '',
+      String styles = '',
+      String book = '',
+    }) {
+      final zip = Archive();
+      void add(String name, String text) =>
+          zip.addFile(ArchiveFile.bytes(name, utf8.encode(text)));
+      add(
+        'xl/workbook.xml',
+        '<x:workbook xmlns:x="a" xmlns:r="b">$book<x:sheets>'
+            '<x:sheet name="A" r:id="r1"/><x:sheet name="B" r:id="r2"/>'
+            '</x:sheets></x:workbook>',
+      );
+      add(
+        'xl/_rels/workbook.xml.rels',
+        '<Relationships><Relationship Id="r1" Target="worksheets/a.xml"/>'
+            '<Relationship Id="r2" Target="/xl/worksheets/b.xml"/></Relationships>',
+      );
+      add(
+        'xl/worksheets/a.xml',
+        '<worksheet><sheetData><row r="1"><c r="A1" t="str"><v>Hello</v></c>'
+            '</row></sheetData></worksheet>',
+      );
+      add(
+        'xl/worksheets/b.xml',
+        '<worksheet><sheetData>$sheet</sheetData></worksheet>',
+      );
+      add('xl/sharedStrings.xml', '<sst>$strings</sst>');
+      add('xl/styles.xml', '<styleSheet>$styles</styleSheet>');
+      return ZipEncoder().encodeBytes(zip);
+    }
+
+    const strings =
+        '<si><t>Date</t></si><si><r><t>Amo</t></r><r><t>unt</t></r></si>';
+    const styles =
+        '<numFmts><numFmt numFmtId="170" formatCode="[Red]0.0&quot;d&quot;"/>'
+        '</numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/>'
+        '<xf numFmtId="170"/><xf numFmtId="22"/></cellXfs>';
+    const sheet =
+        '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row>'
+        '<row r="3"><c r="A3" s="1"><v>46384</v></c><c r="C3" s="2"><v>0.1</v></c></row>'
+        '<row r="4"><c r="A4" s="3"><v>46384.5</v></c><c r="C4"><v>1.2E3</v></c></row>';
+
+    test('give the sheet with records, with real dates and numbers', () {
+      expect(
+        fromXlsx(workbook(sheet: sheet, strings: strings, styles: styles)),
+        [
+          ['Date', '', 'Amount'],
+          <String>[],
+          ['2026-12-28', '', '0.1'],
+          ['2026-12-28T12:00', '', '1200'],
+        ],
+      );
+    });
+
+    test('can count days from 1904', () {
+      final rows = fromXlsx(
+        workbook(
+          book: '<x:workbookPr date1904="1"/>',
+          sheet: sheet.replaceAll('46384', '44922'),
+          strings: strings,
+          styles: styles,
+        ),
+      );
+      expect(rows[2].first, '2026-12-28');
+    });
+
+    test('that are damaged or of another kind say so', () {
+      final good = workbook(sheet: sheet, strings: strings, styles: styles);
+      for (final bytes in [
+        Uint8List.fromList(good.sublist(0, good.length ~/ 2)),
+        Uint8List.fromList([0x50, 0x4B, 3, 4, 0, 0]),
+        Uint8List.fromList([0xD0, 0xCF, 0x11, 0xE0, 0]),
+        Uint8List.fromList([0x25, 0x50, 0, 0, 1]),
+      ]) {
+        expect(() => sheetFromFile(bytes), throwsA(isA<FileProblem>()));
+      }
+    });
+  });
+}

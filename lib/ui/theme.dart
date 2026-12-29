@@ -301,6 +301,15 @@ ThemeData buildTheme(Palette p, Brightness brightness) {
         textStyle: buttonText,
       ),
     ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: p.ink,
+        side: BorderSide(color: p.line),
+        minimumSize: const Size(64, 50),
+        shape: rounded,
+        textStyle: buttonText,
+      ),
+    ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: p.link,

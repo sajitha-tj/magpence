@@ -387,7 +387,7 @@ void main() {
       app,
     ) async {
       await app.store.saveBudget(budgetOf(1, id: 'a', name: 'Normal'));
-      await app.store.saveBudget(budgetOf(2, id: 'b', name: 'Travel'));
+      await app.store.saveBudget(budgetOf(2, id: 'b', name: 'Trips'));
       await app.store.saveBudget(budgetOf(900));
       await app.settle();
       await _openBudget(app);
@@ -397,7 +397,7 @@ void main() {
       expect(app.store.templates.map((t) => t.limit), [900000, 2000]);
       await app.tester.drag(find.byType(ListView).last, const Offset(0, 3000));
       await app.settle();
-      await app.tap('Travel');
+      await app.tap('Trips');
       await app.type('Name', 'Normal');
       await app.tap('Save template');
       app.sees('You already have this template');

@@ -20,7 +20,7 @@ import '../support/app.dart';
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   final versions = [
-    for (final n in [1, 2])
+    for (final n in [1, 2, 3])
       File('test/fixtures/database_v$n.sql').readAsStringSync(),
   ];
 
@@ -114,6 +114,84 @@ void main() {
     expect(gym.every, 2);
     expect(gym.asks, isTrue);
     expect(gym.paused, isTrue);
+  });
+
+  test('a database from version 3 opens with everything in it', () async {
+    final store = await open(versions[2]);
+    expect(store.entries, hasLength(4));
+    expect(store.keptCopies.single.records, 4);
+    expect(store.keptCopies.single.beforeImport, isTrue);
+  });
+
+  group('Housing becomes Rent', () {
+    // What a phone with version 2 has, with this category in use.
+    String phone({String name = 'Housing', String more = ''}) =>
+        versions[1].replaceFirst(
+          'PRAGMA user_version',
+          "INSERT INTO categories VALUES ('expense-housing', 'expense', "
+              "'$name', 'house', 4285156578, 3, 0, 1798440000);"
+              "UPDATE entries SET category_id = 'expense-housing' "
+              "WHERE note = 'Rent';"
+              "UPDATE recurring_items SET category_id = 'expense-housing' "
+              "WHERE id = 'rent';"
+              "INSERT INTO budget_categories VALUES "
+              "('2026-12', 'expense-housing', 65000000);"
+              '$more PRAGMA user_version',
+        );
+
+    test('with everything that uses it', () async {
+      final store = await open(phone());
+      final rent = store.category('expense-housing')!;
+      expect(rent.name, 'Rent');
+      // An update adds no category to anyone's own list.
+      expect(store.categories, hasLength(3));
+      expect((rent.icon, rent.color, rent.position), ('house', 4285156578, 3));
+      expect(
+        store.entries.firstWhere((e) => e.note == 'Rent').categoryId,
+        rent.id,
+      );
+      expect(
+        store.recurring.firstWhere((r) => r.id == 'rent').categoryId,
+        rent.id,
+      );
+      expect(store.budget('2026-12')!.categories[rent.id], 65000000);
+    });
+
+    test('but not when it was renamed, or when there is a Rent', () async {
+      final renamed = await open(phone(name: 'Home'));
+      expect(renamed.category('expense-housing')!.name, 'Home');
+      final both = await open(
+        phone(
+          more:
+              "INSERT INTO categories VALUES ('mine', 'expense', ' rent', "
+              "'house', 1, 4, 0, 1798440000);",
+        ),
+      );
+      expect(both.category('expense-housing')!.name, 'Housing');
+      expect(both.category('mine')!.name, ' rent');
+    });
+
+    test('and an income category called Rent does not matter', () async {
+      final store = await open(
+        phone(
+          more:
+              "INSERT INTO categories VALUES ('let', 'income', 'Rent', "
+              "'house', 1, 4, 0, 1798440000);",
+        ),
+      );
+      expect(store.category('expense-housing')!.name, 'Rent');
+    });
+
+    test('and a backup from before keeps the name it had', () async {
+      final store = await open(phone());
+      final text = (await store.makeBackup()).toText().replaceFirst(
+        '"name":"Rent"',
+        '"name":"Housing"',
+      );
+      await store.restoreBackup(store.readBackup(text), fromFile: true);
+      expect(store.category('expense-housing')!.name, 'Housing');
+      expect(store.entries, hasLength(4));
+    });
   });
 
   for (final (i, sql) in versions.indexed) {

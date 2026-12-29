@@ -8,6 +8,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val files = FilePicker(this)
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // Hands a web address to the browser, so the app itself never needs the
@@ -22,5 +24,15 @@ class MainActivity : FlutterActivity() {
                     result.success(false)
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "magpence/files")
+            .setMethodCallHandler(files)
+    }
+
+    @Deprecated("FlutterActivity has no newer way to get an answer")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!files.onResult(requestCode, resultCode, data)) {
+            @Suppress("DEPRECATION")
+            super.onActivityResult(requestCode, resultCode, data)
+        }
     }
 }

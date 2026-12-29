@@ -4106,6 +4106,362 @@ class SettingsCompanion extends UpdateCompanion<SettingRow> {
   }
 }
 
+class $KeptCopiesTable extends KeptCopies
+    with TableInfo<$KeptCopiesTable, KeptCopyRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $KeptCopiesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _reasonMeta = const VerificationMeta('reason');
+  @override
+  late final GeneratedColumn<String> reason = GeneratedColumn<String>(
+    'reason',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _madeAtMeta = const VerificationMeta('madeAt');
+  @override
+  late final GeneratedColumn<DateTime> madeAt = GeneratedColumn<DateTime>(
+    'made_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _recordsMeta = const VerificationMeta(
+    'records',
+  );
+  @override
+  late final GeneratedColumn<int> records = GeneratedColumn<int>(
+    'records',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _contentMeta = const VerificationMeta(
+    'content',
+  );
+  @override
+  late final GeneratedColumn<String> content = GeneratedColumn<String>(
+    'content',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, reason, madeAt, records, content];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'kept_copies';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<KeptCopyRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('reason')) {
+      context.handle(
+        _reasonMeta,
+        reason.isAcceptableOrUnknown(data['reason']!, _reasonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_reasonMeta);
+    }
+    if (data.containsKey('made_at')) {
+      context.handle(
+        _madeAtMeta,
+        madeAt.isAcceptableOrUnknown(data['made_at']!, _madeAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_madeAtMeta);
+    }
+    if (data.containsKey('records')) {
+      context.handle(
+        _recordsMeta,
+        records.isAcceptableOrUnknown(data['records']!, _recordsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_recordsMeta);
+    }
+    if (data.containsKey('content')) {
+      context.handle(
+        _contentMeta,
+        content.isAcceptableOrUnknown(data['content']!, _contentMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_contentMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  KeptCopyRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return KeptCopyRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      reason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reason'],
+      )!,
+      madeAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}made_at'],
+      )!,
+      records: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}records'],
+      )!,
+      content: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content'],
+      )!,
+    );
+  }
+
+  @override
+  $KeptCopiesTable createAlias(String alias) {
+    return $KeptCopiesTable(attachedDatabase, alias);
+  }
+}
+
+class KeptCopyRow extends DataClass implements Insertable<KeptCopyRow> {
+  final String id;
+
+  /// `restore` or `import`.
+  final String reason;
+  final DateTime madeAt;
+  final int records;
+
+  /// The same text as in a backup file.
+  final String content;
+  const KeptCopyRow({
+    required this.id,
+    required this.reason,
+    required this.madeAt,
+    required this.records,
+    required this.content,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['reason'] = Variable<String>(reason);
+    map['made_at'] = Variable<DateTime>(madeAt);
+    map['records'] = Variable<int>(records);
+    map['content'] = Variable<String>(content);
+    return map;
+  }
+
+  KeptCopiesCompanion toCompanion(bool nullToAbsent) {
+    return KeptCopiesCompanion(
+      id: Value(id),
+      reason: Value(reason),
+      madeAt: Value(madeAt),
+      records: Value(records),
+      content: Value(content),
+    );
+  }
+
+  factory KeptCopyRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return KeptCopyRow(
+      id: serializer.fromJson<String>(json['id']),
+      reason: serializer.fromJson<String>(json['reason']),
+      madeAt: serializer.fromJson<DateTime>(json['madeAt']),
+      records: serializer.fromJson<int>(json['records']),
+      content: serializer.fromJson<String>(json['content']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'reason': serializer.toJson<String>(reason),
+      'madeAt': serializer.toJson<DateTime>(madeAt),
+      'records': serializer.toJson<int>(records),
+      'content': serializer.toJson<String>(content),
+    };
+  }
+
+  KeptCopyRow copyWith({
+    String? id,
+    String? reason,
+    DateTime? madeAt,
+    int? records,
+    String? content,
+  }) => KeptCopyRow(
+    id: id ?? this.id,
+    reason: reason ?? this.reason,
+    madeAt: madeAt ?? this.madeAt,
+    records: records ?? this.records,
+    content: content ?? this.content,
+  );
+  KeptCopyRow copyWithCompanion(KeptCopiesCompanion data) {
+    return KeptCopyRow(
+      id: data.id.present ? data.id.value : this.id,
+      reason: data.reason.present ? data.reason.value : this.reason,
+      madeAt: data.madeAt.present ? data.madeAt.value : this.madeAt,
+      records: data.records.present ? data.records.value : this.records,
+      content: data.content.present ? data.content.value : this.content,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('KeptCopyRow(')
+          ..write('id: $id, ')
+          ..write('reason: $reason, ')
+          ..write('madeAt: $madeAt, ')
+          ..write('records: $records, ')
+          ..write('content: $content')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, reason, madeAt, records, content);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is KeptCopyRow &&
+          other.id == this.id &&
+          other.reason == this.reason &&
+          other.madeAt == this.madeAt &&
+          other.records == this.records &&
+          other.content == this.content);
+}
+
+class KeptCopiesCompanion extends UpdateCompanion<KeptCopyRow> {
+  final Value<String> id;
+  final Value<String> reason;
+  final Value<DateTime> madeAt;
+  final Value<int> records;
+  final Value<String> content;
+  final Value<int> rowid;
+  const KeptCopiesCompanion({
+    this.id = const Value.absent(),
+    this.reason = const Value.absent(),
+    this.madeAt = const Value.absent(),
+    this.records = const Value.absent(),
+    this.content = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  KeptCopiesCompanion.insert({
+    required String id,
+    required String reason,
+    required DateTime madeAt,
+    required int records,
+    required String content,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       reason = Value(reason),
+       madeAt = Value(madeAt),
+       records = Value(records),
+       content = Value(content);
+  static Insertable<KeptCopyRow> custom({
+    Expression<String>? id,
+    Expression<String>? reason,
+    Expression<DateTime>? madeAt,
+    Expression<int>? records,
+    Expression<String>? content,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (reason != null) 'reason': reason,
+      if (madeAt != null) 'made_at': madeAt,
+      if (records != null) 'records': records,
+      if (content != null) 'content': content,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  KeptCopiesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? reason,
+    Value<DateTime>? madeAt,
+    Value<int>? records,
+    Value<String>? content,
+    Value<int>? rowid,
+  }) {
+    return KeptCopiesCompanion(
+      id: id ?? this.id,
+      reason: reason ?? this.reason,
+      madeAt: madeAt ?? this.madeAt,
+      records: records ?? this.records,
+      content: content ?? this.content,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (reason.present) {
+      map['reason'] = Variable<String>(reason.value);
+    }
+    if (madeAt.present) {
+      map['made_at'] = Variable<DateTime>(madeAt.value);
+    }
+    if (records.present) {
+      map['records'] = Variable<int>(records.value);
+    }
+    if (content.present) {
+      map['content'] = Variable<String>(content.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('KeptCopiesCompanion(')
+          ..write('id: $id, ')
+          ..write('reason: $reason, ')
+          ..write('madeAt: $madeAt, ')
+          ..write('records: $records, ')
+          ..write('content: $content, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   late final $AccountsTable accounts = $AccountsTable(this);
@@ -4120,9 +4476,14 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $RecurringItemsTable recurringItems = $RecurringItemsTable(this);
   late final $RecurringTagsTable recurringTags = $RecurringTagsTable(this);
   late final $SettingsTable settings = $SettingsTable(this);
+  late final $KeptCopiesTable keptCopies = $KeptCopiesTable(this);
   late final Index entriesLocalTime = Index(
     'entries_local_time',
     'CREATE INDEX entries_local_time ON entries (local_time)',
+  );
+  late final Index keptCopiesMadeAt = Index(
+    'kept_copies_made_at',
+    'CREATE INDEX kept_copies_made_at ON kept_copies (made_at)',
   );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -4139,7 +4500,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     recurringItems,
     recurringTags,
     settings,
+    keptCopies,
     entriesLocalTime,
+    keptCopiesMadeAt,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([

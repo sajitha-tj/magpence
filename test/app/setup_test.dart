@@ -394,7 +394,7 @@ void main() {
       await app.type('Name', 'food');
       await app.tap('Save');
       app.sees('You already have a category with this name');
-      expect(app.store.categories, hasLength(15));
+      expect(app.store.categories, hasLength(18));
     });
 
     appTest('can change only their icon', (app) async {
@@ -427,7 +427,7 @@ void main() {
       await app.tap('Add a category');
       await app.type('Name', 'Pets');
       await app.doubleTap('Save');
-      expect(app.store.categories, hasLength(16));
+      expect(app.store.categories, hasLength(19));
       app.sees('Add a category');
     });
 
@@ -435,7 +435,7 @@ void main() {
       await open(app);
       await app.tap('Food');
       await app.doubleTap('Remove category');
-      expect(app.store.categories, hasLength(14));
+      expect(app.store.categories, hasLength(17));
       app.sees('Add a category');
     });
 
@@ -461,8 +461,9 @@ void main() {
           (e.widget as Text).data,
       ];
       expect(offered, [
-        'Move to Groceries', 'Move to Housing', 'Move to Utilities', //
-        'Move to Health', 'Move to Shopping', 'Move to Entertainment',
+        'Move to Groceries', 'Move to Rent', 'Move to Utilities', //
+        'Move to Home', 'Move to Health', 'Move to Shopping',
+        'Move to Entertainment', 'Move to Subscriptions', 'Move to Travel',
         'Move to Education', 'Move to Other',
       ]);
     });
@@ -519,7 +520,7 @@ void main() {
             .activeCategories(EntryType.expense)
             .take(4)
             .map((c) => c.name),
-        ['Groceries', 'Transport', 'Food', 'Housing'],
+        ['Groceries', 'Transport', 'Food', 'Rent'],
       );
     });
   });

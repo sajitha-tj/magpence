@@ -155,6 +155,64 @@ class Settings extends Table {
   Set<Column> get primaryKey => {key};
 }
 
+/// What was in the app before a restore or an import, so that it can be undone.
+/// Added in version 3.
+@DataClassName('KeptCopyRow')
+@TableIndex(name: 'kept_copies_made_at', columns: {#madeAt})
+class KeptCopies extends Table {
+  TextColumn get id => text()();
+
+  /// `restore` or `import`.
+  TextColumn get reason => text()();
+  DateTimeColumn get madeAt => dateTime()();
+  IntColumn get records => integer()();
+
+  /// The same text as in a backup file.
+  TextColumn get content => text()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+typedef StarterCategory = ({String id, String name, String icon, int color});
+
+/// The categories that a new phone starts with, in their order. Two phones
+/// give each the same ID. Never change one, as records point to it.
+const Map<EntryType, List<StarterCategory>> starterCategories = {
+  EntryType.expense: [
+    (id: 'food', name: 'Food', icon: 'food', color: 0xFFF47230),
+    (id: 'groceries', name: 'Groceries', icon: 'cart', color: 0xFF008A17),
+    (id: 'transport', name: 'Transport', icon: 'bus', color: 0xFF257DE0),
+    (id: 'housing', name: 'Rent', icon: 'house', color: 0xFF6A4CE2),
+    (id: 'utilities', name: 'Utilities', icon: 'bolt', color: 0xFFD28E05),
+    (id: 'home', name: 'Home', icon: 'sofa', color: 0xFF8AA000),
+    (id: 'health', name: 'Health', icon: 'heart', color: 0xFFEC4647),
+    (id: 'shopping', name: 'Shopping', icon: 'bag', color: 0xFFE24D8B),
+    (
+      id: 'entertainment',
+      name: 'Entertainment',
+      icon: 'ticket',
+      color: 0xFF00A888,
+    ),
+    (
+      id: 'subscriptions',
+      name: 'Subscriptions',
+      icon: 'play',
+      color: 0xFFB03FC4,
+    ),
+    (id: 'travel', name: 'Travel', icon: 'plane', color: 0xFF1AA7D8),
+    (id: 'education', name: 'Education', icon: 'book', color: 0xFF8B6B4A),
+    (id: 'other', name: 'Other', icon: 'dots', color: 0xFF7B838F),
+  ],
+  EntryType.income: [
+    (id: 'salary', name: 'Salary', icon: 'case', color: 0xFF257DE0),
+    (id: 'freelance', name: 'Freelance', icon: 'laptop', color: 0xFF6A4CE2),
+    (id: 'interest', name: 'Interest', icon: 'percent', color: 0xFFD28E05),
+    (id: 'gifts', name: 'Gifts', icon: 'gift', color: 0xFFE24D8B),
+    (id: 'other', name: 'Other', icon: 'dots', color: 0xFF7B838F),
+  ],
+};
+
 @DriftDatabase(
   tables: [
     Accounts,
@@ -167,6 +225,7 @@ class Settings extends Table {
     RecurringItems,
     RecurringTags,
     Settings,
+    KeptCopies,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -174,7 +233,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'magpence'));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -190,8 +249,23 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(recurringItems);
         await m.createTable(recurringTags);
       }
+      if (from < 3) {
+        await m.createTable(keptCopies);
+        await m.createIndex(keptCopiesMadeAt);
+        await _renameHousing();
+      }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
+  );
+
+  /// Version 3 calls this category Rent. One that the person has named
+  /// themselves keeps its name, and nobody ends up with two called Rent.
+  Future<void> _renameHousing() => customStatement(
+    "UPDATE categories SET name = 'Rent', updated_at = ? "
+    "WHERE id = 'expense-housing' AND name = 'Housing' AND NOT EXISTS "
+    "(SELECT 1 FROM categories WHERE type = 'expense' "
+    "AND lower(trim(name)) = 'rent')",
+    [clock.now().millisecondsSinceEpoch ~/ 1000],
   );
 
   Future<void> _addStarterRows() async {
@@ -205,40 +279,18 @@ class AppDatabase extends _$AppDatabase {
         updatedAt: now,
       ),
     );
-    // Fixed IDs, so two phones start with the same categories.
-    const expense = [
-      ('food', 'Food', 'food', 0xFFF47230),
-      ('groceries', 'Groceries', 'cart', 0xFF008A17),
-      ('transport', 'Transport', 'bus', 0xFF257DE0),
-      ('housing', 'Housing', 'house', 0xFF6A4CE2),
-      ('utilities', 'Utilities', 'bolt', 0xFFD28E05),
-      ('health', 'Health', 'heart', 0xFFEC4647),
-      ('shopping', 'Shopping', 'bag', 0xFFE24D8B),
-      ('entertainment', 'Entertainment', 'ticket', 0xFF00A888),
-      ('education', 'Education', 'book', 0xFF8B6B4A),
-      ('other', 'Other', 'dots', 0xFF7B838F),
-    ];
-    const income = [
-      ('salary', 'Salary', 'case', 0xFF257DE0),
-      ('freelance', 'Freelance', 'laptop', 0xFF6A4CE2),
-      ('interest', 'Interest', 'percent', 0xFFD28E05),
-      ('gifts', 'Gifts', 'gift', 0xFFE24D8B),
-      ('other', 'Other', 'dots', 0xFF7B838F),
-    ];
     await batch((b) {
-      for (final (type, list) in [
-        (EntryType.expense, expense),
-        (EntryType.income, income),
-      ]) {
+      for (final MapEntry(key: type, value: list)
+          in starterCategories.entries) {
         for (final (i, c) in list.indexed) {
           b.insert(
             categories,
             CategoriesCompanion.insert(
-              id: '${type.name}-${c.$1}',
+              id: '${type.name}-${c.id}',
               type: type,
-              name: c.$2,
-              icon: c.$3,
-              color: c.$4,
+              name: c.name,
+              icon: c.icon,
+              color: c.color,
               position: i,
               updatedAt: now,
             ),
