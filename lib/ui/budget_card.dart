@@ -202,6 +202,7 @@ class _Amounts extends StatelessWidget {
           _Figure(left, color: c.heroInk, after: 'left'),
           Text.rich(
             TextSpan(
+              text: 'Safe to spend ',
               children: [
                 TextSpan(
                   text: perDay,
@@ -212,9 +213,7 @@ class _Amounts extends StatelessWidget {
                   ),
                 ),
                 TextSpan(
-                  text: last
-                      ? ' for today'
-                      : ' a day for the next ${s.daysLeft} days',
+                  text: last ? ' today' : '/day for next ${s.daysLeft} days',
                 ),
               ],
             ),

@@ -39,7 +39,7 @@ void main() {
 
       app.sees('December budget');
       app.sees('Rs 700 left');
-      app.sees('Rs 175 a day for the next 4 days');
+      app.sees('Safe to spend Rs 175/day for next 4 days');
       app.sees('Rs 300 spent');
       app.sees('Rs 1,000 limit');
       app.doesNotSee('December spending');
@@ -54,7 +54,7 @@ void main() {
       await app.store.saveBudget(budgetOf(80));
       await app.settle();
       app.sees('Rs 80 left');
-      app.sees('Rs 80 for today');
+      app.sees('Safe to spend Rs 80 today');
       await app.store.setBudgetFigure('perDay');
       await app.settle();
       app.sees('Rs 80');
@@ -160,14 +160,14 @@ void main() {
       );
       await app.store.saveBudget(budgetOf(1000));
       await app.settle();
-      app.sees('Rs 250 a day for the next 4 days');
+      app.sees('Safe to spend Rs 250/day for next 4 days');
       await app.tap('Edit');
       await app.tap('Set aside bills to come');
       app.sees('Rs 1,000 left, Rs 200 a day until 31 December');
       await app.tap('Save budget');
       app.sees('after Rs 200 for bills to come');
       app.sees('Rs 1,000 left');
-      app.sees('Rs 200 a day for the next 4 days');
+      app.sees('Safe to spend Rs 200/day for next 4 days');
     });
 
     appTest('card can be customised, and stays that way', (app) async {
@@ -180,7 +180,7 @@ void main() {
       app.doesNotSee('Edit');
       app.sees('Rs 1,550 left');
 
-      app.sees('Rs 387.50 a day for the next 4 days');
+      app.sees('Safe to spend Rs 387.50/day for next 4 days');
       await app.tap('Daily spending');
       app.sees('Rs 387.50');
       app.sees('a day for the next 4 days, Rs 1,550 left');
