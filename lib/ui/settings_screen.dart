@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/store.dart';
 import '../domain/budget.dart';
 import '../domain/money.dart';
+import 'arrange_home_screen.dart';
 import 'budget_screen.dart';
 import 'categories_screen.dart';
 import 'currency_screen.dart';
@@ -45,6 +46,12 @@ class SettingsScreen extends StatelessWidget {
                   ? 'No budget this month'
                   : '${formatMoney(budget.limit, store.currency)} this month',
               onTap: () => open(const BudgetScreen()),
+            ),
+            LinkRow(
+              leading: const MagIcon('grip'),
+              title: 'Arrange Home',
+              subtitle: 'Choose the cards and their order',
+              onTap: () => open(const ArrangeHomeScreen()),
             ),
             LinkRow(
               leading: const MagIcon('repeat'),

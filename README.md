@@ -21,11 +21,12 @@ needs no sign-up, and keeps your data on your phone.
 - Adds recurring expenses and income on their dates, or asks you first
 - Keeps deleted records in a trash for 30 days
 - Shows amounts in the currency you choose
+- Lets you choose the cards on Home and drag them into your own order
 - Has five colour themes, each in light and dark
 
 ## Planned
 
-1. Charts, and a Home screen you can arrange
+1. Charts
 2. Import and export as xlsx or csv, an app lock, a widget and reminders
 3. Sync with a Google Sheet you own, which you can also edit by hand
 4. An iPhone release

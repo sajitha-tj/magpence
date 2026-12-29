@@ -275,6 +275,16 @@ void main() {
 
           await scrollThrough();
           await app.tab('Settings');
+          await top();
+          await app.tap('Arrange Home');
+          for (final distance in const [-300.0, -900.0]) {
+            await app.tester.drag(
+              find.byType(CustomScrollView).last,
+              Offset(0, distance),
+            );
+            await app.settle();
+          }
+          await app.back();
           await app.tap('Budget and templates');
           await top();
           await app.tap('Customise the card');

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import '../domain/budget.dart';
 import '../domain/currencies.dart';
 import '../domain/entry.dart';
+import '../domain/home_cards.dart';
 import '../domain/recurring.dart';
 import 'database.dart';
 
@@ -678,6 +679,9 @@ class AppStore extends ChangeNotifier {
   /// How the budget card shows spending: `days`, `one` or `blocks`.
   String get budgetBars => _settings['budgetBars'] ?? 'days';
 
+  /// The cards of Home in order, with the hidden ones.
+  List<HomeSlot> get homeCards => homeFromText(_settings['homeCards']);
+
   /// The account to start a new record with.
   AccountRow get defaultAccount {
     final last = account(_settings['lastAccount']);
@@ -687,6 +691,8 @@ class AppStore extends ChangeNotifier {
   Future<void> setCurrency(String code) => _set('currency', code);
   Future<void> setBudgetFigure(String value) => _set('budgetFigure', value);
   Future<void> setBudgetBars(String value) => _set('budgetBars', value);
+  Future<void> setHomeCards(List<HomeSlot> slots) =>
+      _set('homeCards', homeToText(slots));
   Future<void> setTheme(String name) => _set('theme', name);
   Future<void> setBrightness(String value) => _set('brightness', value);
 

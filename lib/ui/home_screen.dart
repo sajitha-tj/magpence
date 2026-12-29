@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../data/store.dart';
 import '../domain/entry.dart';
 import '../domain/entry_filter.dart';
+import '../domain/home_cards.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
+import 'arrange_home_screen.dart';
 import 'budget_card.dart';
 import 'budget_screen.dart';
 import 'budget_status.dart';
@@ -65,32 +67,45 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(height: 12),
         ],
         ..._waiting(context),
-        if (budget != null)
-          BudgetCard(
-            budget,
-            now,
-            onOpen: () => _open(context, const BudgetScreen()),
-          )
-        else
-          _SpendingCard(
-            thisMonth,
-            now,
-            onBudget: () => _open(context, const BudgetScreen()),
+        for (final (:card, :shown) in store.homeCards)
+          if (shown)
+            for (final widget in switch (card) {
+              HomeCard.budget => [
+                if (budget != null)
+                  BudgetCard(
+                    budget,
+                    now,
+                    onOpen: () => _open(context, const BudgetScreen()),
+                  )
+                else
+                  _SpendingCard(
+                    thisMonth,
+                    now,
+                    onBudget: () => _open(context, const BudgetScreen()),
+                  ),
+              ],
+              HomeCard.month => [_MonthCard(Totals.of(thisMonth))],
+              HomeCard.year => [
+                _TotalsCard(
+                  '${now.year}',
+                  Totals.of(store.entries.where((e) => year.contains(e.when))),
+                ),
+              ],
+              HomeCard.allTime => [
+                _TotalsCard('All time', Totals.of(store.entries)),
+              ],
+              HomeCard.accounts => [_AccountsCard(store)],
+              HomeCard.upcoming => _upcoming(context, now),
+              HomeCard.categories => _categories(context, thisMonth),
+              HomeCard.recent => _recent(context),
+            }) ...[widget, const SizedBox(height: 12)],
+        Center(
+          child: TextButton.icon(
+            onPressed: () => _open(context, const ArrangeHomeScreen()),
+            icon: MagIcon('grip', size: 20, color: context.colors.link),
+            label: const Text('Arrange Home'),
           ),
-        const SizedBox(height: 12),
-        _MonthCard(Totals.of(thisMonth)),
-        const SizedBox(height: 12),
-        _TotalsCard(
-          '${now.year}',
-          Totals.of(store.entries.where((e) => year.contains(e.when))),
         ),
-        const SizedBox(height: 12),
-        _TotalsCard('All time', Totals.of(store.entries)),
-        const SizedBox(height: 12),
-        _AccountsCard(store),
-        ..._upcoming(context, now),
-        ..._categories(context, thisMonth),
-        ..._recent(context),
       ],
     );
   }
@@ -162,7 +177,6 @@ class HomeScreen extends StatelessWidget {
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     if (coming.isEmpty) return const [];
     return [
-      const SizedBox(height: 12),
       Panel(
         gap: 0,
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -194,7 +208,6 @@ class HomeScreen extends StatelessWidget {
     ).take(5).toList();
     if (sums.isEmpty) return const [];
     return [
-      const SizedBox(height: 12),
       Panel(
         gap: 4,
         children: [
@@ -243,7 +256,6 @@ class HomeScreen extends StatelessWidget {
     final entries = context.store.entries;
     if (entries.isEmpty) return const [];
     return [
-      const SizedBox(height: 12),
       Panel(
         gap: 0,
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
