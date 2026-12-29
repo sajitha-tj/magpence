@@ -99,5 +99,7 @@ drift by rounding and the currency can be changed safely.
 
 ## License
 
+Copyright © 2026 Sajitha Jayawickrama
+
 Magpence is licensed under the [GPL-3.0](LICENSE), with an [added
 permission](APP-STORE-PERMISSION.md) for app stores.
