@@ -218,6 +218,7 @@ void main() {
         'Categories',
         'Tags',
         'Currency',
+        'Appearance',
         'Trash',
       ]) {
         await app.tester.drag(
@@ -231,6 +232,7 @@ void main() {
           await scrollThrough();
           await app.back();
         }
+        if (screen == 'Appearance') await scrollThrough();
         await app.back();
       }
     });
@@ -298,6 +300,7 @@ void main() {
             await app.settle();
           }
           await app.back();
+          await top();
           await app.tap('Budget and templates');
           await top();
           await app.tap('Customise the card');

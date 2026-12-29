@@ -716,8 +716,10 @@ void main() {
 
   appTest('changes the colours and the brightness', (app) async {
     ThemeData theme() =>
-        Theme.of(app.tester.element(find.byType(BottomAppBar)));
+        Theme.of(app.tester.element(find.byType(Scaffold).last));
     await app.tab('Settings');
+    app.sees('Magpie, same as phone');
+    await app.tap('Appearance');
     expect(theme().extension<Palette>()!.main, palettes['magpie']!.$1.main);
     await app.tap('Plum');
     expect(theme().extension<Palette>()!.main, palettes['plum']!.$1.main);
@@ -726,6 +728,8 @@ void main() {
     expect(theme().extension<Palette>()!.main, palettes['plum']!.$2.main);
     await app.tap('Light');
     expect(theme().brightness, Brightness.light);
+    await app.back();
+    app.sees('Plum, light');
   });
 
   appTest('the trash restores a record or deletes it for good', (app) async {
@@ -751,7 +755,7 @@ void main() {
 
   appTest('"Same as phone" follows the phone', (app) async {
     Brightness shown() =>
-        Theme.of(app.tester.element(find.byType(BottomAppBar))).brightness;
+        Theme.of(app.tester.element(find.byType(Scaffold).last)).brightness;
     Future<void> phone(Brightness brightness) async {
       app.tester.platformDispatcher.platformBrightnessTestValue = brightness;
       await app.settle();
@@ -760,6 +764,7 @@ void main() {
     await phone(Brightness.dark);
     expect(shown(), Brightness.dark);
     await app.tab('Settings');
+    await app.tap('Appearance');
     await app.tap('Light');
     expect(shown(), Brightness.light);
     await app.tap('Same as phone');
