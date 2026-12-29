@@ -38,8 +38,8 @@ void main() {
       await app.tap('Save budget');
 
       app.sees('December budget');
-      app.sees('Rs 175');
-      app.sees('a day for the next 4 days, Rs 700 left');
+      app.sees('Rs 700 left');
+      app.sees('Safe to spend Rs 175 a day for the remaining 4 days');
       app.sees('Rs 300 spent');
       app.sees('Rs 1,000 limit');
       app.doesNotSee('December spending');
@@ -53,8 +53,12 @@ void main() {
     ) async {
       await app.store.saveBudget(budgetOf(80));
       await app.settle();
-      app.sees('left for today');
+      app.sees('Rs 80 left');
+      app.sees('Safe to spend Rs 80 today');
+      await app.store.setBudgetFigure('perDay');
+      await app.settle();
       app.sees('Rs 80');
+      app.sees('left for today');
     });
 
     appTest('says in red how much it is exceeded by', (app) async {
@@ -156,19 +160,89 @@ void main() {
       );
       await app.store.saveBudget(budgetOf(1000));
       await app.settle();
-      app.sees('Rs 250');
+      app.sees('Safe to spend Rs 250 a day for the remaining 4 days');
       await app.tap('Edit');
       await app.tap('Set aside bills to come');
       app.sees('Rs 1,000 left, Rs 200 a day until 31 December');
       await app.tap('Save budget');
       app.sees('after Rs 200 for bills to come');
+      app.sees('Rs 1,000 left');
+      app.sees('Safe to spend Rs 200 a day for the remaining 4 days');
+    });
+
+    appTest('card can be customised, and stays that way', (app) async {
+      await app.store.saveBudget(budgetOf(3100));
+      await app.save([record(1550)]);
+      await _openBudget(app);
+      await app.type(_limit, '3200');
+      await app.tap('Customise the card');
+      app.sees('This is how the card on Home looks.');
+      app.doesNotSee('Edit');
+      app.sees('Rs 1,550 left');
+
+      app.sees('Safe to spend Rs 387.50 a day for the remaining 4 days');
+      await app.tap('Daily spending');
+      app.sees('Rs 387.50');
+      app.sees('a day for the next 4 days, Rs 1,550 left');
+
+      expect(find.byKey(const ValueKey('day 1')), findsOneWidget);
+      await app.tap('One bar');
+      app.sees('50% used, 90% of the month gone');
+      final used = find.byKey(const ValueKey('used'));
       expect(
-        find.descendant(
-          of: find.byType(BudgetCard),
-          matching: find.text('Rs 200'),
-        ),
-        findsOneWidget,
+        app.tester.widget<FractionallySizedBox>(used).widthFactor,
+        closeTo(0.5, 0.001),
       );
+      expect(find.byKey(const ValueKey('day 1')), findsNothing);
+      await app.tap('10 bars');
+      app.sees('50% of the budget used');
+
+      // Going back keeps what was typed on the budget screen.
+      await app.back();
+      expect(
+        app.tester.widget<TextField>(app.field(_limit)).controller!.text,
+        '3200',
+      );
+      await app.tap('Save budget');
+      await app.tab('Home');
+      app.sees('Rs 412.50');
+      app.sees('a day for the next 4 days, Rs 1,650 left');
+      app.sees('48% of the budget used');
+    });
+
+    appTest('blocks light up by tenths, all of them only at the limit', (
+      app,
+    ) async {
+      await app.store.saveBudget(budgetOf(1000));
+      await app.store.setBudgetBars('blocks');
+      await app.settle();
+      final p = app.tester.element(find.byType(BudgetCard)).colors;
+      List<Color> lit() => [
+        for (var i = 1; i <= 10; i++)
+          ((app.tester
+                      .widget<Container>(find.byKey(ValueKey('block $i')))
+                      .decoration!)
+                  as BoxDecoration)
+              .color!,
+      ].where((c) => {p.lit, p.gold, overBar(p)}.contains(c)).toList();
+      expect(lit(), isEmpty);
+      await app.save([record(1)]);
+      expect(lit(), [p.lit]);
+      await app.save([record(398)]);
+      expect(lit(), List.filled(4, p.lit));
+      await app.save([record(600)]);
+      expect(lit(), List.filled(9, p.gold));
+      await app.save([record(2)]);
+      expect(lit(), List.filled(10, overBar(p)));
+    });
+
+    appTest('card shows a sample before there is a budget', (app) async {
+      await _openBudget(app);
+      await app.tap('Customise the card');
+      expect(find.textContaining('made-up amounts'), findsOneWidget);
+      expect(find.byType(BudgetCard), findsOneWidget);
+      expect(app.store.budget('2026-12'), isNull);
+      expect(app.store.entries, isEmpty);
     });
 
     appTest('needs a limit and a category', (app) async {

@@ -672,6 +672,12 @@ class AppStore extends ChangeNotifier {
   /// `system`, `light` or `dark`.
   String get brightness => _settings['brightness'] ?? 'system';
 
+  /// The big number on the budget card: `left` for the month or `perDay`.
+  String get budgetFigure => _settings['budgetFigure'] ?? 'left';
+
+  /// How the budget card shows spending: `days`, `one` or `blocks`.
+  String get budgetBars => _settings['budgetBars'] ?? 'days';
+
   /// The account to start a new record with.
   AccountRow get defaultAccount {
     final last = account(_settings['lastAccount']);
@@ -679,6 +685,8 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> setCurrency(String code) => _set('currency', code);
+  Future<void> setBudgetFigure(String value) => _set('budgetFigure', value);
+  Future<void> setBudgetBars(String value) => _set('budgetBars', value);
   Future<void> setTheme(String name) => _set('theme', name);
   Future<void> setBrightness(String value) => _set('brightness', value);
 

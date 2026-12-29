@@ -269,6 +269,18 @@ void main() {
           await scrollThrough();
           await app.tab('Settings');
           await app.tap('Budget and templates');
+          await top();
+          await app.tap('Customise the card');
+          for (final look in [
+            'Daily spending',
+            'One bar',
+            '10 bars',
+            'Bar per day',
+            'Money left',
+          ]) {
+            await app.tap(look);
+          }
+          await app.back();
           await scrollThrough();
           await app.tap('Save as a template');
           app.tester.view.viewInsets = FakeViewPadding(

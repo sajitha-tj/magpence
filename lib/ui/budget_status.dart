@@ -15,7 +15,3 @@ String budgetAlert(AppStore store, DateTime date, BudgetStatus? before) {
       ? '. That is all of $budget.'
       : '. You have used ${(now.used * 100).floor()}% of $budget.';
 }
-
-/// `for the next 4 days`, or `for today` on the last day.
-String daysAhead(int days) =>
-    days == 1 ? 'for today' : 'for the next $days days';

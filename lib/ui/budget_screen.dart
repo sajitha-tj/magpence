@@ -8,6 +8,8 @@ import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
+import 'budget_look_screen.dart';
+import 'icons.dart';
 import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -246,6 +248,23 @@ class _BudgetScreenState extends State<BudgetScreen>
                               'the amount per day',
                           value: _setAside,
                           onChanged: (on) => setState(() => _setAside = on),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Panel(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      children: [
+                        LinkRow(
+                          leading: const MagIcon('gauge'),
+                          title: 'Customise the card',
+                          subtitle: 'Choose how it looks on Home',
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => const BudgetLookScreen(),
+                            ),
+                          ),
                         ),
                       ],
                     ),

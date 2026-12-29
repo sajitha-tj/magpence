@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/budget.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
-import 'budget_status.dart';
 import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -15,11 +14,13 @@ Color overBar(Palette p) => p.heroInk.computeLuminance() < 0.5
 
 /// What is left of this month's budget, and how much that is per day.
 class BudgetCard extends StatelessWidget {
-  const BudgetCard(this.status, this.now, {super.key, required this.onOpen});
+  const BudgetCard(this.status, this.now, {super.key, this.onOpen});
 
   final BudgetStatus status;
   final DateTime now;
-  final VoidCallback onOpen;
+
+  /// Opens the budget. Without it the card has no Edit button.
+  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -30,19 +31,6 @@ class BudgetCard extends StatelessWidget {
     final month = monthNames[now.month - 1];
     final quiet = TextStyle(fontSize: 15, color: c.heroMute);
     final small = quiet.copyWith(fontSize: 13);
-    Widget figure(int amount, Color color) => FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Text(
-        money(amount),
-        style: TextStyle(
-          fontSize: 42,
-          height: 1.1,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -1.2,
-          color: color,
-        ),
-      ),
-    );
     return Panel(
       color: c.hero,
       padding: const EdgeInsets.all(20),
@@ -81,11 +69,12 @@ class BudgetCard extends StatelessWidget {
                   ),
               ],
             ),
-            TextButton(
-              onPressed: onOpen,
-              style: TextButton.styleFrom(foregroundColor: c.heroInk),
-              child: const Text('Edit'),
-            ),
+            if (onOpen != null)
+              TextButton(
+                onPressed: onOpen,
+                style: TextButton.styleFrom(foregroundColor: c.heroInk),
+                child: const Text('Edit'),
+              ),
           ],
         ),
         if (s.exceeded)
@@ -108,32 +97,22 @@ class BudgetCard extends StatelessWidget {
                       color: c.expense,
                     ),
                   ),
-                  figure(-s.left, c.expense),
+                  _Figure(money(-s.left), color: c.expense),
                 ],
               ),
             ),
           )
         else
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              figure(s.perDay, c.heroInk),
-              Text(
-                s.daysLeft == 1
-                    ? 'left for today'
-                    : 'a day ${daysAhead(s.daysLeft)}, '
-                          '${money(s.left)} left',
-                style: quiet,
-              ),
-              if (s.bills > 0)
-                Text('after ${money(s.bills)} for bills to come', style: quiet),
-            ],
-          ),
+          _Amounts(s),
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
           children: [
-            _DayBars(s, now),
+            switch (context.store.budgetBars) {
+              'one' => _OneBar(s, now),
+              'blocks' => _Blocks(s),
+              _ => _DayBars(s, now),
+            },
             Wrap(
               alignment: WrapAlignment.spaceBetween,
               spacing: 12,
@@ -142,11 +121,236 @@ class BudgetCard extends StatelessWidget {
                 Text('${money(s.budget.limit)} limit', style: small),
               ],
             ),
-            Text(
-              'Dashed line: ${money(s.evenShare)} a day, an even share',
-              style: small,
-            ),
+            if (context.store.budgetBars == 'days')
+              Text(
+                'Dashed line: ${money(s.evenShare)} a day, an even share',
+                style: small,
+              ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// An amount in large type, which shrinks when it does not fit.
+class _Figure extends StatelessWidget {
+  const _Figure(this.text, {required this.color, this.after});
+
+  final String text;
+  final Color color;
+
+  /// Said after the amount, in smaller type.
+  final String? after;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text.rich(
+      TextSpan(
+        text: text,
+        children: [
+          if (after != null)
+            TextSpan(
+              text: ' $after',
+              style: const TextStyle(fontSize: 20, letterSpacing: 0),
+            ),
+        ],
+      ),
+      style: TextStyle(
+        fontSize: 42,
+        height: 1.1,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -1.2,
+        color: color,
+      ),
+    ),
+  );
+}
+
+/// The colour of the amount per day. Gold, where it can be read.
+Color perDayColor(Palette p) =>
+    p.heroInk.computeLuminance() < 0.5 ? p.heroInk : p.gold;
+
+/// What is left, and what is safe to spend per day.
+class _Amounts extends StatelessWidget {
+  const _Amounts(this.status);
+
+  final BudgetStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = status;
+    final currency = context.store.currency;
+    final left = formatMoney(s.left, currency);
+    final perDay = formatMoney(s.perDay, currency);
+    final last = s.daysLeft == 1;
+    final quiet = TextStyle(fontSize: 15, height: 1.4, color: c.heroMute);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (context.store.budgetFigure == 'perDay') ...[
+          _Figure(perDay, color: c.heroInk),
+          Text(
+            last
+                ? 'left for today'
+                : 'a day for the next ${s.daysLeft} days, $left left',
+            style: quiet,
+          ),
+        ] else ...[
+          _Figure(left, color: c.heroInk, after: 'left'),
+          Text.rich(
+            TextSpan(
+              text: 'Safe to spend ',
+              children: [
+                TextSpan(
+                  text: perDay,
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    color: perDayColor(c),
+                  ),
+                ),
+                TextSpan(
+                  text: last
+                      ? ' today'
+                      : ' a day for the remaining ${s.daysLeft} days',
+                ),
+              ],
+            ),
+            style: quiet,
+          ),
+        ],
+        if (s.bills > 0)
+          Text(
+            'after ${formatMoney(s.bills, currency)} for bills to come',
+            style: quiet,
+          ),
+      ],
+    );
+  }
+}
+
+/// Blue while there is enough, gold when it runs low, and red past the limit.
+Color _barColor(Palette p, BudgetStatus s) => s.exceeded
+    ? overBar(p)
+    : s.strain > 0
+    ? p.gold
+    : p.lit;
+
+/// One bar that fills with spending, and a mark for how far the month is.
+class _OneBar extends StatelessWidget {
+  const _OneBar(this.status, this.now);
+
+  final BudgetStatus status;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = status;
+    final month = now.day / s.days;
+    final used = '${(s.used * 100).round()}% used';
+    final gone = '${(month * 100).round()}% of the month gone';
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label: '$used, $gone',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 4,
+        children: [
+          SizedBox(
+            height: 26,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(7),
+                  child: Container(
+                    height: 14,
+                    color: c.heroInk.withValues(alpha: 0.24),
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      key: const ValueKey('used'),
+                      widthFactor: s.used.clamp(0, 1).toDouble(),
+                      heightFactor: 1,
+                      child: ColoredBox(color: _barColor(c, s)),
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: Alignment(month * 2 - 1, 0),
+                  child: Container(
+                    width: 7,
+                    decoration: BoxDecoration(
+                      color: c.heroInk,
+                      border: Border.symmetric(
+                        vertical: BorderSide(color: c.hero, width: 2),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Align(
+            alignment: Alignment(month * 2 - 1, 0),
+            child: Text(
+              'Today',
+              style: TextStyle(fontSize: 13, color: c.heroInk),
+            ),
+          ),
+          Text(
+            '$used, $gone',
+            style: TextStyle(fontSize: 13, color: c.heroMute),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ten blocks, each a tenth of the budget.
+class _Blocks extends StatelessWidget {
+  const _Blocks(this.status);
+
+  final BudgetStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = status;
+    // All ten only when all of it is used, and none only when none is.
+    final lit = s.used >= 1
+        ? 10
+        : (s.used * 10).round().clamp(s.spent > 0 ? 1 : 0, 9);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 6,
+      children: [
+        Row(
+          spacing: 5,
+          children: [
+            for (var i = 0; i < 10; i++)
+              Expanded(
+                child: Container(
+                  key: ValueKey('block ${i + 1}'),
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: i < lit
+                        ? _barColor(c, s)
+                        : c.heroInk.withValues(alpha: 0.24),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        Text(
+          '${(s.used * 100).round()}% of the budget used',
+          style: TextStyle(fontSize: 13, color: c.heroMute),
         ),
       ],
     );

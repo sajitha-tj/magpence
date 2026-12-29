@@ -38,6 +38,11 @@ void main() {
         expect(bars.toSet(), hasLength(3));
       });
 
+      test('$name in $mode has a daily amount that is easy to read', () {
+        // Large and bold, so 3 is enough.
+        expect(_contrast(perDayColor(p), p.hero), greaterThan(3));
+      });
+
       test('$name in $mode has quiet colours for saved and lost', () {
         final (saved, lost) = (netColor(p, 1), netColor(p, -1));
         expect({saved, lost, netColor(p, 0)}, hasLength(3));
