@@ -43,7 +43,7 @@ needs no sign-up, and keeps your data on your phone.
 
 ## Building it
 
-You need [Flutter](https://docs.flutter.dev/get-started/install) 3.50 or later
+You need [Flutter](https://docs.flutter.dev/get-started/install) 3.50.4 or later
 and the Android SDK.
 
 ```sh
