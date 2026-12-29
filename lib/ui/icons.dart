@@ -47,6 +47,7 @@ const _paths = <String, String>{
   'filter': 'M4 6h16M7 12h10M10 18h4',
   'plus': 'M12 5v14M5 12h14',
   'close': 'M6 6l12 12M18 6L6 18',
+  'pause': 'M9 5v14M15 5v14',
   'left': 'M15 5l-7 7 7 7',
   'right': 'M9 5l7 7-7 7',
   'next': 'M4 12h16M13 5l7 7-7 7',

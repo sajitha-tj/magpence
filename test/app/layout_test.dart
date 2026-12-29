@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
 import 'package:magpence/domain/recurring.dart';
+import 'package:magpence/ui/icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/app.dart';
@@ -504,4 +505,44 @@ void main() {
       );
     }
   }
+
+  for (final (name, size, scale) in [
+    ('a small phone with the largest text', const Size(320, 568), 2.0),
+    ('a phone on its side', const Size(844, 390), 1.0),
+  ]) {
+    appTest('archived accounts fit on $name', size: size, textScale: scale, (
+      app,
+    ) async {
+      const long = 'An account with a very long n';
+      final id = await app.addAccount(long, opening: 9999999999);
+      await app.save([record(1, note: 'Tea', account: id)]);
+      await app.store.saveRecurring(bill(7, account: id, asks: true));
+      await app.accounts();
+      await app.tap(long);
+      await app.tap('Archive and keep its records');
+      await app.tap('Stop them');
+      await app.tap(long);
+      await app.scrollTo(find.text('Use this account again'));
+      await app.button('Close');
+      await app.back();
+      await app.tab('Transactions');
+      await app.tap('Tea');
+      await app.tap('Use $long again');
+      await app.scrollTo(find.widgetWithText(FilledButton, 'Edit'));
+    });
+  }
+
+  appTest('the cross of a panel ends where what is below it does', (app) async {
+    await app.accounts();
+    await app.tap('Add an account');
+    final button = find.byTooltip('Close');
+    expect(app.tester.getSize(button).shortestSide, greaterThanOrEqualTo(48));
+    final icon = app.tester.getRect(
+      find.descendant(of: button, matching: find.byType(MagIcon)),
+    );
+    // The lines of the cross stop a little before the edge of the icon.
+    final cross = icon.right - icon.width * (6 - 0.9) / 24;
+    final save = find.widgetWithText(FilledButton, 'Save');
+    expect(cross, closeTo(app.tester.getRect(save).right, 0.5));
+  });
 }

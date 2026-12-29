@@ -43,6 +43,7 @@ class _EntryViewState extends State<_EntryView> with OneAtATime<_EntryView> {
     final store = context.store;
     final e = widget.entry;
     final transfer = e.type == EntryType.transfer;
+    final locked = store.archivedIn(e);
     final from = store.account(e.accountId);
     final to = store.account(e.toAccountId);
     final currency = store.currencyOf(e.accountId);
@@ -189,48 +190,68 @@ class _EntryViewState extends State<_EntryView> with OneAtATime<_EntryView> {
                         ),
                       ),
                     const SizedBox(height: 10),
+                    if (locked.isNotEmpty) ...[
+                      Text(
+                        '${archivedText(locked)}, so this record can’t be '
+                        'changed.',
+                        style: context.muted,
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                   ],
                 ),
               ),
             ),
-            Row(
-              spacing: 10,
-              children: [
-                IconButton(
-                  tooltip: 'Delete transaction',
-                  onPressed: () => once(() => deleteEntry(context, e)),
-                  style: IconButton.styleFrom(
-                    fixedSize: const Size.square(52),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(color: c.line),
+            if (locked.isNotEmpty)
+              OutlinedButton(
+                onPressed: () =>
+                    once(() => store.useAgain(locked.map((a) => a.id))),
+                child: Text(
+                  useAgainText(locked),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              Row(
+                spacing: 10,
+                children: [
+                  IconButton(
+                    tooltip: 'Delete transaction',
+                    onPressed: () => once(() => deleteEntry(context, e)),
+                    style: IconButton.styleFrom(
+                      fixedSize: const Size.square(52),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(color: c.line),
+                      ),
+                    ),
+                    icon: MagIcon('trash', color: c.expense),
+                  ),
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(52),
+                      ),
+                      onPressed: () {
+                        // A second press must not close the screen behind.
+                        if (ModalRoute.of(context)!.isCurrent) {
+                          Navigator.pop(context, true);
+                        }
+                      },
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: 8,
+                        children: [
+                          MagIcon('edit', color: c.onMain),
+                          const Text('Edit'),
+                        ],
+                      ),
                     ),
                   ),
-                  icon: MagIcon('trash', color: c.expense),
-                ),
-                Expanded(
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(52),
-                    ),
-                    onPressed: () {
-                      // A second press must not close the screen behind.
-                      if (ModalRoute.of(context)!.isCurrent) {
-                        Navigator.pop(context, true);
-                      }
-                    },
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      spacing: 8,
-                      children: [
-                        MagIcon('edit', color: c.onMain),
-                        const Text('Edit'),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
           ],
         ),
       ),

@@ -8,6 +8,24 @@ import 'widgets.dart';
 class TrashScreen extends StatelessWidget {
   const TrashScreen({super.key});
 
+  Future<void> _restore(BuildContext context, Entry entry) async {
+    final store = context.readStore;
+    final locked = store.archivedIn(entry);
+    if (locked.isNotEmpty) {
+      final yes = await confirm(
+        context,
+        title: '${useAgainText(locked)}?',
+        text:
+            '${archivedText(locked)}, so this record can’t be brought back '
+            'without that.',
+        action: 'Use again and restore',
+      );
+      if (!yes) return;
+      await store.useAgain(locked.map((a) => a.id));
+    }
+    await store.restore(entry.id);
+  }
+
   Future<void> _delete(BuildContext context, Entry entry) async {
     final store = context.readStore;
     final yes = await confirm(
@@ -53,7 +71,7 @@ class TrashScreen extends StatelessWidget {
                           IconTap(
                             'restore',
                             'Restore',
-                            () => store.restore(e.id),
+                            () => _restore(context, e),
                           ),
                           IconTap(
                             'trash',

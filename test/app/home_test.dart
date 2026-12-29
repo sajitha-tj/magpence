@@ -57,7 +57,7 @@ void main() {
       icon: 'card',
       openingBalance: 9000000,
     );
-    await app.store.setAccountArchived(app.store.accounts.last.id, true);
+    await app.store.archiveAccount(app.store.accounts.last.id);
     await app.save([record(100)]);
     await app.seesIn('Accounts', 'Rs 400');
     await app.seesIn('Accounts', '−Rs 100');

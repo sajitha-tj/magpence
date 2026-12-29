@@ -420,7 +420,7 @@ void main() {
         expect(store.agreedBanks, isEmpty);
         final [_, selling] = (await store.lookUpBank('USD', bank))!;
         await store.useBank('USD', bank, selling, RateUnit.one);
-        await store.setAccountArchived(id, true);
+        await store.archiveAccount(id);
         expect(store.agreedBanks, {bank.host});
         await store.useOwnRate('USD');
         expect(store.agreedBanks, isEmpty);

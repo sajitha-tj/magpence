@@ -105,6 +105,7 @@ class Recurring {
       start == other.start && repeat == other.repeat && every == other.every;
 
   Recurring copyWith({
+    String? accountId,
     String? categoryId,
     bool? paused,
     DateTime? addedUntil,
@@ -112,7 +113,7 @@ class Recurring {
     id: id,
     type: type,
     amount: amount,
-    accountId: accountId,
+    accountId: accountId ?? this.accountId,
     categoryId: categoryId ?? this.categoryId,
     note: note,
     tagIds: tagIds,

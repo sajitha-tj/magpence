@@ -1,6 +1,7 @@
 import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/sheet.dart';
+import 'database.dart';
 import 'store.dart';
 
 /// One record that an import would add.
@@ -83,6 +84,7 @@ class ImportPlan {
     required this.newCategories,
     required this.newTags,
     this.separate = const {},
+    this.locked = const [],
     this.addLikely = false,
   });
 
@@ -109,8 +111,9 @@ class ImportPlan {
     }
     final tags = {for (final t in store.tags) nameKey(t.name): t.id};
     final byId = {
-      for (final e in store.records.followedBy(store.pending)) e.id: e,
+      for (final e in store.records.followedBy(store.waiting)) e.id: e,
     };
+    final inTrash = {for (final e in store.trash) e.id: e};
 
     // Each record in the app can stand for one row at most, so that a file
     // with two equal coffees still adds the second.
@@ -136,6 +139,7 @@ class ImportPlan {
     // The new accounts that are kept separate, with their currency.
     final separate = <String, String?>{};
     final problems = [...reading.problems];
+    final locked = <String, AccountRow>{};
     final own = store.currency.code;
     for (final r in reading.records) {
       final categoryName = r.category;
@@ -210,6 +214,24 @@ class ImportPlan {
       );
       final isLikely = twin != null && twin >= 0;
       if (isLikely) twins!.removeAt(twin);
+      final archived = {
+        for (final id in [planned.accountId, planned._toId])
+          if (store.account(id) case final a? when a.archived) a.id: a,
+        // It would come out of the trash.
+        if (inTrash[r.id] case final e?)
+          for (final a in store.archivedIn(e)) a.id: a,
+      };
+      if (archived.isNotEmpty) {
+        locked.addAll(archived);
+        final names = archived.values.map((a) => a.name).join(' and ');
+        isLikely
+            ? known++
+            : problems.add((
+                r.row,
+                '$names ${archived.length == 1 ? 'is' : 'are'} archived',
+              ));
+        continue;
+      }
       (isLikely ? likely : fresh).add(planned);
       if (isLikely && !addLikely) continue;
       for (final name in [r.account, r.toAccount]) {
@@ -246,6 +268,7 @@ class ImportPlan {
       ],
       newTags: [...newTags.values],
       separate: separate,
+      locked: [...locked.values],
       addLikely: addLikely,
     );
   }
@@ -261,6 +284,9 @@ class ImportPlan {
   /// How many are in the app already, but not as in the file.
   final int different;
   final List<(int, String)> problems;
+
+  /// The archived accounts that rows are left out for.
+  final List<AccountRow> locked;
   final List<String> newAccounts;
 
   /// The new accounts that are kept separate, by [nameKey], with their currency

@@ -387,7 +387,7 @@ void main() {
     appTest('are not offered for a new record', (app) async {
       final bank = await app.addAccount('Bank');
       await app.addAccount('Card');
-      await app.store.setAccountArchived(bank, true);
+      await app.store.archiveAccount(bank);
       await app.store.setCategoryArchived(food, true);
       await app.settle();
 
@@ -410,10 +410,12 @@ void main() {
     appTest('stay on the old records that have them', (app) async {
       final bank = await app.addAccount('Bank');
       await app.save([record(10, note: 'Tea', account: bank)]);
-      await app.store.setAccountArchived(bank, true);
+      await app.store.archiveAccount(bank);
       await app.store.setCategoryArchived(food, true);
       await app.tab('Transactions');
-      await app.edit('Tea');
+      await app.tap('Tea');
+      await app.tap('Use Bank again');
+      await app.tap(find.widgetWithText(FilledButton, 'Edit'));
       app.sees('Food');
       app.sees('Bank');
       await app.tap('Category');

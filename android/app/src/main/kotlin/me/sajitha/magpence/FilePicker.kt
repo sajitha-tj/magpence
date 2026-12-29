@@ -91,21 +91,26 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
             try {
                 saver.save(Picked(uri), bytes)
             } finally {
-                if (saver.unfinished == null) letGo(uri)
+                if (!saver.isUnfinished(uri.toString())) letGo(uri)
             }
             true
         }
 
-    /** Undoes a save that was cut off when the app stopped. */
+    /** Undoes the saves that were cut off when the app stopped. */
     fun finishSaving() {
-        if (saver.unfinished == null) return
+        if (saver.isEmpty) return
         thread {
             synchronized(saving) {
-                val uri = Uri.parse(saver.unfinished ?: return@thread)
-                val isBack = runCatching { saver.putBack(Picked(uri)) }.isSuccess
-                // Without the file there is nothing to try again.
-                if (!isBack) saver.forget()
-                letGo(uri)
+                val reachable =
+                    files.persistedUriPermissions.filter { it.isWritePermission }.map { it.uri.toString() }
+                val ended =
+                    saver.finish { if (it in reachable) Picked(Uri.parse(it)) else null }
+                for ((address, ending) in ended) {
+                    if (ending != Ending.WAITS) letGo(Uri.parse(address))
+                }
+                val news = ended.filter { it.third }.map { it.second }
+                if (news.isEmpty()) return@thread
+                val isBack = news.all { it == Ending.UNDONE }
                 activity.runOnUiThread {
                     val text = if (isBack) R.string.save_undone else R.string.save_broken
                     Toast.makeText(activity, text, Toast.LENGTH_LONG).show()

@@ -11,28 +11,30 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class SafeSaveTest {
     private val folder: File = Files.createTempDirectory("magpence").toFile()
-    private val saver = SafeSave(folder)
+    private var now = System.currentTimeMillis()
+    private val saver = SafeSave(folder) { now }
 
     /** A file that stops working after [good] letters, as often as [failures]. */
     private class Fake(
         var text: String?,
         val size: Long? = text!!.length.toLong(),
-        val isReadable: Boolean = true,
+        var isReadable: Boolean = true,
         var failures: Int = 0,
         val good: Int = 4,
+        override val address: String = "content://files/1",
         val problem: () -> Throwable = { IOException("full") },
     ) : PickedFile {
-        override val address = "content://files/1"
-
         override fun size() = size
 
         override fun read() =
             if (isReadable) ByteArrayInputStream(text!!.toByteArray()) else throw IOException()
 
         override fun delete() {
+            if (failures-- > 0) throw problem()
             text = null
         }
 
@@ -55,8 +57,8 @@ class SafeSaveTest {
     private val new = "new backup".toByteArray()
 
     private fun assertNothingLeft() {
-        assertNull(saver.unfinished)
-        assertEquals(emptyList(), folder.list()!!.toList())
+        assertTrue(saver.isEmpty)
+        assertEquals(emptyList(), File(folder, "saves").list()!!.toList())
     }
 
     @AfterTest
@@ -114,16 +116,105 @@ class SafeSaveTest {
         }
     }
 
-    @Test
-    fun `can put it back later, also after the app was stopped`() {
-        val file = Fake("old backup", failures = 2)
+    /** Saves over [file] so that both the save and putting it back fail. */
+    private fun cutOff(file: Fake) {
+        file.failures = 2
         assertFailsWith<LeftBroken> { saver.save(file, new) }
-        assertEquals("old ", file.text)
-        // As after the app starts again.
-        val later = SafeSave(folder)
-        assertEquals(file.address, later.unfinished)
-        later.putBack(file)
+        assertTrue(saver.isUnfinished(file.address))
+    }
+
+    /** What happens when the app starts again. */
+    private fun finish(vararg files: Fake) =
+        SafeSave(folder) { now }.finish { a -> files.find { it.address == a } }.map { it.second to it.third }
+
+    @Test
+    fun `undoes a save that was cut off when the app starts again`() {
+        // Cut off while it was saved, while it was put back, and right away.
+        for (left in listOf("new b", "old b", "")) {
+            val file = Fake("old backup")
+            cutOff(file)
+            file.text = left
+            assertEquals(listOf(Ending.UNDONE to true), finish(file))
+            assertEquals("old backup", file.text)
+            assertNothingLeft()
+        }
+        val file = Fake("")
+        cutOff(file)
+        file.text = "new b"
+        assertEquals(listOf(Ending.UNDONE to true), finish(file))
+        assertNull(file.text)
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `leaves a file alone that is complete or was changed since`() {
+        for (old in listOf("old backup", "")) {
+            for (left in listOf("new backup", "something else", "new backup, longer")) {
+                val file = Fake(old)
+                cutOff(file)
+                file.text = left
+                assertEquals(listOf(Ending.NOTHING_TO_DO to false), finish(file))
+                assertEquals(left, file.text)
+                assertNothingLeft()
+            }
+        }
+    }
+
+    @Test
+    fun `keeps trying for a month, and says so once`() {
+        val file = Fake("old backup")
+        cutOff(file)
+        file.isReadable = false
+        assertEquals(listOf(Ending.WAITS to true), finish(file))
+        assertEquals(listOf(Ending.WAITS to false), finish(file))
+        file.isReadable = true
+        assertEquals(listOf(Ending.UNDONE to true), finish(file))
         assertEquals("old backup", file.text)
+        assertNothingLeft()
+
+        cutOff(file)
+        file.isReadable = false
+        now += 31L * 24 * 60 * 60 * 1000
+        assertEquals(listOf(Ending.LOST to true), finish(file))
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `gives up on a file that it can't get to any more`() {
+        cutOff(Fake("old backup"))
+        assertEquals(listOf(Ending.LOST to true), finish())
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `keeps the old file while others are saved`() {
+        val file = Fake("old backup")
+        cutOff(file)
+        val another = Fake("", address = "content://files/2")
+        saver.save(another, new)
+        assertEquals("new backup", another.text)
+        assertEquals(listOf(Ending.UNDONE to true), finish(file))
+        assertEquals("old backup", file.text)
+    }
+
+    @Test
+    fun `puts the old file back before it is saved again`() {
+        val file = Fake("old backup")
+        cutOff(file)
+        file.failures = 1
+        // The one failure is for putting it back, so nothing is saved over it.
+        assertFailsWith<CantReplace> { saver.save(file, new) }
+        file.failures = 0
+        saver.save(file, new)
+        assertEquals("new backup", file.text)
+        assertNothingLeft()
+    }
+
+    @Test
+    fun `forgets a save that never touched the file`() {
+        File(folder, "saves/half").mkdirs()
+        File(folder, "saves/half/old").writeText("old")
+        assertEquals(emptyList(), finish())
         assertNothingLeft()
     }
 }

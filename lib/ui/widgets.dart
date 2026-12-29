@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/database.dart';
 import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/money.dart';
@@ -92,16 +93,27 @@ class FitAmount extends StatelessWidget {
 
 /// An icon button big enough to tap, with a name for screen readers.
 class IconTap extends StatelessWidget {
-  const IconTap(this.icon, this.label, this.onTap, {super.key, this.color});
+  const IconTap(
+    this.icon,
+    this.label,
+    this.onTap, {
+    super.key,
+    this.color,
+    this.alignment = Alignment.center,
+  });
 
   final String icon;
   final String label;
   final VoidCallback? onTap;
   final Color? color;
 
+  /// Where the icon is in the area that can be tapped.
+  final Alignment alignment;
+
   @override
   Widget build(BuildContext context) => IconButton(
     tooltip: label,
+    alignment: alignment,
     onPressed: onTap,
     constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
     icon: MagIcon(icon, color: color ?? context.colors.ink),
@@ -502,23 +514,39 @@ Future<T?> showPanel<T>(
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 480),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        padding: const EdgeInsets.only(top: 8, bottom: 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
+                const SizedBox(width: 16),
                 Expanded(
                   child: Text(
                     title,
+                    // A long name in large text leaves no room for the rest.
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: context.title.copyWith(fontSize: 18),
                   ),
                 ),
-                IconTap('close', 'Close', () => Navigator.pop(context)),
+                // Up to the edge of the panel, so that the cross itself ends
+                // where the text and buttons below it do.
+                IconTap(
+                  'close',
+                  'Close',
+                  () => Navigator.pop(context),
+                  alignment: const Alignment(0.34, 0),
+                ),
               ],
             ),
-            Flexible(child: builder(context)),
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: builder(context),
+              ),
+            ),
           ],
         ),
       ),
@@ -578,6 +606,18 @@ void say(
       ),
     );
 }
+
+/// `Bank is archived`, or `Bank and Card are archived`.
+String archivedText(List<AccountRow> accounts) =>
+    '${accounts.map((a) => a.name).join(accounts.length > 2 ? ', ' : ' and ')} '
+    '${accounts.length == 1 ? 'is' : 'are'} archived';
+
+/// What the button says that takes [accounts] out of the archive.
+String useAgainText(List<AccountRow> accounts) => switch (accounts) {
+  [final a] => 'Use ${a.name} again',
+  [_, _] => 'Use both again',
+  _ => 'Use them again',
+};
 
 /// How large something is next to the largest, as a bar.
 class ShareBar extends StatelessWidget {

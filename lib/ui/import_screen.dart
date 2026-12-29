@@ -461,6 +461,17 @@ class _CheckScreenState extends State<_CheckScreen> with OneAtATime {
                 ],
               ),
             ],
+            if (p.locked.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Caution(
+                '${archivedText(p.locked)}, so nothing can be added there.',
+              ),
+              TextButton(
+                onPressed: () =>
+                    once(() => store.useAgain(p.locked.map((a) => a.id))),
+                child: Text(useAgainText(p.locked)),
+              ),
+            ],
             const SizedBox(height: 16),
             FilledButton(
               onPressed: p.toAdd.isEmpty ? null : () => once(_add),

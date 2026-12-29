@@ -83,6 +83,7 @@ class RecurringScreen extends StatelessWidget {
   Widget _row(BuildContext context, Recurring r) {
     final store = context.store;
     final now = clock.now();
+    final stopped = store.hasStopped(r);
     final next = r.nextAfter(_dayOf(now));
     return InkWell(
       onTap: () => _edit(context, r),
@@ -92,7 +93,7 @@ class RecurringScreen extends StatelessWidget {
           spacing: 12,
           children: [
             Opacity(
-              opacity: r.paused ? 0.5 : 1,
+              opacity: stopped ? 0.5 : 1,
               child: CategoryBadge(r.categoryId),
             ),
             Expanded(
@@ -122,7 +123,7 @@ class RecurringScreen extends StatelessWidget {
                   Text(
                     signedAmount(context, r.type, r.amount),
                     style: context.amount.copyWith(
-                      color: r.paused
+                      color: stopped
                           ? context.colors.mute
                           : colorOfType(context, r.type),
                     ),
@@ -130,8 +131,8 @@ class RecurringScreen extends StatelessWidget {
                 ),
                 FitAmount(
                   Text(
-                    r.paused
-                        ? 'Paused'
+                    stopped
+                        ? (r.paused ? 'Paused' : 'Stopped')
                         : next == null
                         ? 'Ended'
                         : shortDate(next, now),
@@ -281,6 +282,10 @@ class _RecurringFormState extends State<_RecurringForm>
     final then = next == null
         ? 'It does not come again after that.'
         : 'Next on ${shortDate(next, now)}.';
+    if (_store.account(_account) case final a? when a.archived) {
+      return '$often. Stopped, as ${a.name} is archived. Pick another account '
+          'to start it again.';
+    }
     if (_paused) return '$often. Paused for now.';
     if (_old != null) return '$often. $then\nChanges count from now on.';
     final past = r.dates(until: today).length;

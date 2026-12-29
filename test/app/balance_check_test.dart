@@ -26,7 +26,7 @@ void main() {
     await app.save([record(1000, type: EntryType.income)]);
     final bank = await app.addAccount('Bank', opening: 200);
     final old = await app.addAccount('Old one', opening: 5);
-    await app.store.setAccountArchived(old, true);
+    await app.store.archiveAccount(old);
     await app.addDollars();
     await app.seesIn('Waiting for approval', title);
     app.sees('Check your balances and add what’s missing');
@@ -137,4 +137,22 @@ void main() {
       app.sees('1 record added');
     });
   }
+
+  appTest('an account that was archived meanwhile is left out', now: january, (
+    app,
+  ) async {
+    await app.save([record(1000, type: EntryType.income)]);
+    final bank = await app.addAccount('Bank', opening: 200);
+    await app.tap(title);
+    await app.tester.enterText(fieldOf(bank), '300');
+    await app.tester.enterText(fieldOf(cash), '1001');
+    await app.store.archiveAccount(bank);
+    await app.settle();
+    app.doesNotSee('Bank');
+    await app.tap('Continue');
+    app.sees('Add 1 record?');
+    await app.tap('Add records');
+    expect(app.store.balanceOf(bank), 200000);
+    expect(app.store.balanceOf(cash), 1001000);
+  });
 }

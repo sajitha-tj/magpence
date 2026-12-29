@@ -169,8 +169,14 @@ class AccountsScreen extends StatelessWidget {
 Future<void> editAccount(BuildContext context, AccountRow? account) =>
     showPanel<void>(
       context,
-      title: account == null ? 'New account' : 'Edit account',
-      builder: (_) => _AccountForm(account),
+      title: account == null
+          ? 'New account'
+          : account.archived
+          ? account.name
+          : 'Edit account',
+      builder: (_) => account != null && account.archived
+          ? _ArchivedAccount(account)
+          : _AccountForm(account),
     );
 
 class _AccountForm extends StatefulWidget {
@@ -300,9 +306,32 @@ class _AccountFormState extends State<_AccountForm>
     }
   }
 
-  Future<void> _archive(bool archived) async {
+  Future<void> _archive() async {
     final navigator = Navigator.of(context);
-    await context.readStore.setAccountArchived(widget.account!.id, archived);
+    final messenger = ScaffoldMessenger.of(context);
+    final store = context.readStore;
+    final account = widget.account!;
+    String? moveTo;
+    if (store.repeatsIn(account.id) != (0, 0)) {
+      final move = await showPanel<bool>(
+        context,
+        title: 'Archive ${account.name}?',
+        builder: (_) => _ArchiveQuestion(account),
+      );
+      if (move == null || !mounted) return;
+      if (move) {
+        moveTo = await pickAccount(
+          context,
+          null,
+          title: 'Move to',
+          except: account.id,
+        );
+        if (moveTo == null) return;
+      }
+    }
+    // It could offer to undo a change to a record that is locked now.
+    messenger.hideCurrentSnackBar();
+    await store.archiveAccount(account.id, moveTo: moveTo);
     navigator.pop();
   }
 
@@ -323,7 +352,6 @@ class _AccountFormState extends State<_AccountForm>
     final last =
         account != null &&
         !account.separate &&
-        !account.archived &&
         store.ordinaryAccounts.length == 1;
     final foreign = _currency.code != store.currency.code;
     final used = account != null && store.accountInUse(account.id);
@@ -446,21 +474,169 @@ class _AccountFormState extends State<_AccountForm>
             onPick: (icon) => setState(() => _icon = icon),
           ),
           FilledButton(onPressed: () => once(_save), child: const Text('Save')),
-          if (account != null && account.archived)
-            TextButton(
-              onPressed: () => once(() => _archive(false)),
-              child: const Text('Use this account again'),
-            )
-          else if (account != null && !last)
+          if (account != null && !last)
             used
                 ? TextButton(
-                    onPressed: () => once(() => _archive(true)),
+                    onPressed: () => once(_archive),
                     child: const Text('Archive and keep its records'),
                   )
                 : TextButton(
                     onPressed: () => once(_remove),
                     child: const Text('Remove account'),
                   ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Asks what happens to what repeats in an account that is archived. Gives true
+/// to move it, false to stop it, and null to leave the account as it is.
+class _ArchiveQuestion extends StatelessWidget {
+  const _ArchiveQuestion(this.account);
+
+  final AccountRow account;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.store;
+    final (repeats, waiting) = store.repeatsIn(account.id);
+    final one = repeats + waiting == 1;
+    final them = one ? 'it' : 'them';
+    final uses = [
+      if (repeats > 0)
+        counted(repeats, 'recurring transaction', 'recurring transactions'),
+      if (waiting > 0)
+        '${repeats > 0 ? '$waiting' : counted(waiting, 'transaction', 'transactions')} '
+            'waiting for approval',
+    ].join(' and ');
+    // Amounts stay as they are, so the currency has to be the same.
+    final canMove =
+        store.currencyOf(account.id).code == store.currency.code &&
+        store.ordinaryAccounts.any((a) => a.id != account.id);
+
+    void answer(bool move) {
+      if (ModalRoute.of(context)!.isCurrent) Navigator.pop(context, move);
+    }
+
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          Text(
+            'Its records stay${account.separate ? '' : ' and still count'}, but '
+            'nothing can change them until you use it again.',
+            style: context.muted,
+          ),
+          Text(
+            '$uses ${one ? 'uses' : 'use'} it. What should happen to $them?',
+            style: context.muted,
+          ),
+          Panel(
+            color: context.colors.bg,
+            gap: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            children: [
+              LinkRow(
+                leading: IconBadge('pause', context.colors.link),
+                title: 'Stop $them',
+                subtitle: 'Until you use ${account.name} again',
+                onTap: () => answer(false),
+              ),
+              if (canMove) ...[
+                const Divider(height: 1),
+                LinkRow(
+                  leading: IconBadge('next', context.colors.link),
+                  title: 'Move $them to another account',
+                  subtitle: repeats == 0
+                      ? 'You can approve $them there'
+                      : repeats == 1
+                      ? 'It keeps adding records there'
+                      : 'They keep adding records there',
+                  onTap: () => answer(true),
+                ),
+              ],
+            ],
+          ),
+          TextButton(
+            onPressed: () => Navigator.maybePop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What there is to say about an account that is locked.
+class _ArchivedAccount extends StatefulWidget {
+  const _ArchivedAccount(this.account);
+
+  final AccountRow account;
+
+  @override
+  State<_ArchivedAccount> createState() => _ArchivedAccountState();
+}
+
+class _ArchivedAccountState extends State<_ArchivedAccount> with OneAtATime {
+  Future<void> _use() async {
+    final navigator = Navigator.of(context);
+    await context.readStore.useAgain([widget.account.id]);
+    navigator.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.store;
+    final id = widget.account.id;
+    final (repeats, _) = store.repeatsIn(id);
+    final records = store.records
+        .where((e) => e.accountId == id || e.toAccountId == id)
+        .length;
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          Row(
+            spacing: 12,
+            children: [
+              IconBadge(widget.account.icon, context.colors.link),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    BalanceText(
+                      store.balanceOf(id),
+                      style: context.amount,
+                      currency: store.currencyOf(id),
+                    ),
+                    Text(
+                      '${counted(records, 'record', 'records')}'
+                      '${repeats == 0 ? '' : ', $repeats recurring'}',
+                      style: context.muted,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Text(
+            'This account is archived. Its records stay'
+            '${widget.account.separate ? '' : ' and still count'}, but nothing '
+            'can change them'
+            '${switch (repeats) {
+              0 => '',
+              1 => ', and its recurring transaction has stopped',
+              _ => ', and its recurring transactions have stopped',
+            }}.',
+            style: context.muted,
+          ),
+          FilledButton(
+            onPressed: () => once(_use),
+            child: const Text('Use this account again'),
+          ),
         ],
       ),
     );

@@ -72,6 +72,23 @@ class Entry {
     original: this,
   );
 
+  /// The same record in another account.
+  Entry inAccount(String account) => Entry(
+    id: id,
+    type: type,
+    amount: amount,
+    accountId: account,
+    toAccountId: toAccountId,
+    toAmount: toAmount,
+    categoryId: categoryId,
+    when: when,
+    note: note,
+    tagIds: tagIds,
+    source: source,
+    pending: pending,
+    deletedAt: deletedAt,
+  );
+
   /// How this record changes the balance of [account].
   int effectOn(String account) {
     var effect = 0;

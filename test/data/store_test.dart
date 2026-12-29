@@ -194,7 +194,7 @@ void main() {
       expect(store.defaultAccount.id, cash);
       await store.saveEntry(record(1, account: bank));
       expect(store.defaultAccount.id, bank);
-      await store.setAccountArchived(bank, true);
+      await store.archiveAccount(bank);
       expect(store.defaultAccount.id, cash);
       expect(store.activeAccounts.single.id, cash);
     });
@@ -384,7 +384,7 @@ void main() {
         openingBalance: 0,
       ),
     );
-    await dated('accounts', cash, () => store.setAccountArchived(cash, true));
+    await dated('accounts', cash, () => store.archiveAccount(cash));
   });
 
   test('tells the screens about a change', () async {

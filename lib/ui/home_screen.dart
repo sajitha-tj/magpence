@@ -183,7 +183,7 @@ class HomeScreen extends StatelessWidget {
     final until = DateTime(now.year, now.month, now.day + 7);
     final coming = [
       for (final r in store.recurring)
-        if (!r.paused && !store.isSeparate(r.accountId))
+        if (!store.hasStopped(r) && !store.isSeparate(r.accountId))
           for (final date in r.dates(after: today, until: until)) (date, r),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     if (coming.isEmpty) return const [];

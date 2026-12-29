@@ -343,7 +343,7 @@ void main() {
       await app.addAccount('Bank', opening: 500);
       final old = await app.addAccount('Old card', opening: 9000);
       await app.addAccount('Card', opening: 40);
-      await app.store.setAccountArchived(old, true);
+      await app.store.archiveAccount(old);
       await app.accounts();
       await app.seesIn('Total balance', 'Rs 540');
       app.sees('Rs 9,000');

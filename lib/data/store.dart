@@ -73,8 +73,15 @@ class AppStore extends ChangeNotifier {
   /// ordinary account is an income or an expense.
   List<Entry> entries = const [];
 
-  /// Records that wait for approval, the oldest first.
+  /// Records that wait for approval, the oldest first, those of archived
+  /// accounts included.
+  List<Entry> waiting = const [];
+
+  /// The ones that can be approved now.
   List<Entry> pending = const [];
+
+  /// Every record there is, by its ID.
+  Map<String, Entry> _byId = const {};
 
   /// Bills and income that repeat, by name.
   List<Recurring> recurring = const [];
@@ -115,7 +122,7 @@ class AppStore extends ChangeNotifier {
     final now = clock.now();
     final today = DateTime(now.year, now.month, now.day);
     final due = recurring.where(
-      (r) => !r.paused && (r.addedUntil?.isBefore(today) ?? true),
+      (r) => !hasStopped(r) && (r.addedUntil?.isBefore(today) ?? true),
     );
     final month = budgetId(now);
     final template = _settings['budgetMonth'] == month
@@ -191,7 +198,7 @@ class AppStore extends ChangeNotifier {
         final byTime = b.when.compareTo(a.when);
         return byTime != 0 ? byTime : b.id.compareTo(a.id);
       });
-    pending = all.where((e) => e.deletedAt == null && e.pending).toList()
+    waiting = all.where((e) => e.deletedAt == null && e.pending).toList()
       ..sort((a, b) => a.when.compareTo(b.when));
     trash = all.where((e) => e.deletedAt != null).toList()
       ..sort((a, b) => b.deletedAt!.compareTo(a.deletedAt!));
@@ -199,6 +206,8 @@ class AppStore extends ChangeNotifier {
     _accountById = {for (final a in accounts) a.id: a};
     _categoryById = {for (final c in categories) c.id: c};
     _tagById = {for (final t in tags) t.id: t};
+    _byId = {for (final e in all) e.id: e};
+    pending = waiting.where((e) => !isLocked(e)).toList();
     entries = [for (final e in records) ?_counted(e)];
     _rates = {
       for (final r in await _db.select(_db.exchangeRates).get())
@@ -289,7 +298,9 @@ class AppStore extends ChangeNotifier {
     now: clock.now(),
     entries: entries,
     pending: pending.where((e) => !isSeparate(e.accountId)),
-    recurring: recurring.where((r) => !isSeparate(r.accountId)),
+    recurring: recurring.where(
+      (r) => !isSeparate(r.accountId) && !hasStopped(r),
+    ),
   );
 
   /// What a recurring record is called: its note, or else its category.
@@ -304,6 +315,31 @@ class AppStore extends ChangeNotifier {
   /// The accounts in use that count. There is always at least one.
   List<AccountRow> get ordinaryAccounts =>
       activeAccounts.where((a) => !a.separate).toList();
+
+  /// The archived accounts that [e] is in, on either side. While there is one,
+  /// nothing can change the record.
+  List<AccountRow> archivedIn(Entry e) => [
+    for (final id in {
+      (e.original ?? e).accountId,
+      ?(e.original ?? e).toAccountId,
+    })
+      if (account(id) case final a? when a.archived) a,
+  ];
+
+  bool isLocked(Entry e) => archivedIn(e).isNotEmpty;
+
+  /// Refuses to change a record of an archived account. The screens never ask
+  /// for that.
+  void _checkOpen(Entry? e) {
+    if (e != null && isLocked(e)) {
+      throw StateError('The account of this record is archived');
+    }
+  }
+
+  /// Whether a recurring record adds nothing now: it is paused, or its account
+  /// is archived.
+  bool hasStopped(Recurring r) =>
+      r.paused || (account(r.accountId)?.archived ?? false);
 
   bool isSeparate(String? id) => account(id)?.separate ?? false;
 
@@ -371,6 +407,9 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> _putEntry(Entry e) async {
+    // Neither into an archived account, nor out of one.
+    _checkOpen(e);
+    _checkOpen(_byId[e.id]);
     await _db
         .into(_db.entries)
         .insertOnConflictUpdate(
@@ -407,6 +446,7 @@ class AppStore extends ChangeNotifier {
   Future<void> unapprove(String entryId) => _setPending(entryId, true);
 
   Future<void> _setPending(String entryId, bool pending) async {
+    _checkOpen(_byId[entryId]);
     await (_db.update(_db.entries)..where((e) => e.id.equals(entryId))).write(
       EntriesCompanion(pending: Value(pending), updatedAt: Value(clock.now())),
     );
@@ -419,14 +459,18 @@ class AppStore extends ChangeNotifier {
   Future<void> restore(String entryId) => _setDeletedAt(entryId, null);
 
   Future<void> _setDeletedAt(String entryId, DateTime? at) async {
+    _checkOpen(_byId[entryId]);
     await (_db.update(_db.entries)..where((e) => e.id.equals(entryId))).write(
       EntriesCompanion(deletedAt: Value(at), updatedAt: Value(clock.now())),
     );
     await _refresh();
   }
 
-  /// Deletes a record for good.
+  /// Deletes a record for good. One in the trash counts nowhere, so that is
+  /// possible in an archived account too.
   Future<void> deleteForever(String entryId) async {
+    final e = _byId[entryId];
+    if (e?.deletedAt == null) _checkOpen(e);
     await (_db.delete(_db.entries)..where((e) => e.id.equals(entryId))).go();
     await _refresh();
   }
@@ -530,6 +574,9 @@ class AppStore extends ChangeNotifier {
             ),
           );
     } else {
+      if (account(id)?.archived ?? false) {
+        throw StateError('This account is archived');
+      }
       await _writeAccount(
         id,
         AccountsCompanion(
@@ -545,10 +592,51 @@ class AppStore extends ChangeNotifier {
     unawaited(refreshRates(currency));
   }
 
-  Future<void> setAccountArchived(String id, bool archived) async {
-    await _writeAccount(id, AccountsCompanion(archived: Value(archived)));
+  /// Archives an account, which locks its records. What repeats in it stops,
+  /// or goes on in the account [moveTo] together with what waits for approval.
+  Future<void> archiveAccount(String id, {String? moveTo}) async {
+    await _db.transaction(() async {
+      if (moveTo != null) {
+        for (final e in waiting.where((e) => e.accountId == id)) {
+          await _putEntry(e.inAccount(moveTo));
+        }
+        for (final r in recurring.where((r) => r.accountId == id)) {
+          await _putRecurring(r.copyWith(accountId: moveTo));
+        }
+      }
+      await _writeAccount(id, const AccountsCompanion(archived: Value(true)));
+    });
     await _refresh();
   }
+
+  /// Takes accounts out of the archive. What repeats in them goes on from
+  /// today, without the dates that were missed.
+  Future<void> useAgain(Iterable<String> ids) async {
+    final now = clock.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    await _db.transaction(() async {
+      for (final id in ids) {
+        for (final r in recurring.where((r) => r.accountId == id)) {
+          if (!r.paused && (r.addedUntil?.isBefore(yesterday) ?? true)) {
+            await _putRecurring(r.copyWith(addedUntil: yesterday));
+          }
+        }
+        await _writeAccount(
+          id,
+          const AccountsCompanion(archived: Value(false)),
+        );
+      }
+    });
+    await _refresh();
+    await catchUp();
+  }
+
+  /// How many recurring records there are in an account, and how many records
+  /// that wait for approval.
+  (int, int) repeatsIn(String id) => (
+    recurring.where((r) => r.accountId == id).length,
+    waiting.where((e) => e.accountId == id).length,
+  );
 
   /// Whether any record uses this account, deleted and recurring ones too.
   bool accountInUse(String id) =>
@@ -556,7 +644,7 @@ class AppStore extends ChangeNotifier {
       recurring.any((r) => r.accountId == id);
 
   /// Every record there is: the ones that count, wait or are in the trash.
-  Iterable<Entry> get _all => records.followedBy(pending).followedBy(trash);
+  Iterable<Entry> get _all => records.followedBy(waiting).followedBy(trash);
 
   /// Removes an account that no record uses.
   Future<void> removeAccount(String id) async {
@@ -718,16 +806,16 @@ class AppStore extends ChangeNotifier {
     final yesterday = DateTime(now.year, now.month, now.day - 1);
     // With new dates, today can be one of them.
     final again = old?.addedUntil != null && !r.sameDatesAs(old!);
-    // What it missed while it was paused is not added later.
+    // What it missed while it had stopped is not added later.
     final missed =
         old != null &&
-        old.paused &&
-        !r.paused &&
+        hasStopped(old) &&
+        !hasStopped(r) &&
         (old.addedUntil?.isBefore(yesterday) ?? true);
     final next = again || missed ? r.copyWith(addedUntil: yesterday) : r;
     await _db.transaction(() async {
       await _putRecurring(next);
-      if (!next.paused) await _addDue(next, today);
+      if (!hasStopped(next)) await _addDue(next, today);
     });
     await _refresh();
   }

@@ -130,11 +130,12 @@ Future<String?> pickCategoryToShow(
   return picked == null ? current : picked.$1;
 }
 
-/// Asks for an account, and returns its ID.
+/// Asks for an account other than [except], and returns its ID.
 Future<String?> pickAccount(
   BuildContext context,
   String? current, {
   String title = 'Choose an account',
+  String? except,
   bool separateToo = false,
 }) => showPanel<String>(
   context,
@@ -145,7 +146,9 @@ Future<String?> pickAccount(
       shrinkWrap: true,
       children: [
         for (final a in store.accounts)
-          if ((!a.archived && (separateToo || !a.separate)) || a.id == current)
+          if (a.id != except &&
+              ((!a.archived && (separateToo || !a.separate)) ||
+                  a.id == current))
             _SheetChoice(
               leading: IconBadge(a.icon, context.colors.link),
               label: a.name,
