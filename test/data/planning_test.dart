@@ -25,6 +25,9 @@ void main() {
     await on(day, store.load);
   }
 
+  Future<void> pause(bool paused) =>
+      store.saveRecurring(store.recurring.single.copyWith(paused: paused));
+
   List<String> added() => [
     for (final e in store.entries) '${e.when.day}/${e.when.month}',
   ];
@@ -200,14 +203,11 @@ void main() {
       await today(
         () => store.saveRecurring(bill(1, id: 'r', repeat: Repeat.day)),
       );
-      await today(() => store.setRecurringPaused('r', true));
+      await today(() => pause(true));
       expect(store.recurring.single.paused, isTrue);
       await openOn(DateTime(2027, 1, 5));
       expect(added(), ['28/12']);
-      await on(
-        DateTime(2027, 1, 5),
-        () => store.setRecurringPaused('r', false),
-      );
+      await on(DateTime(2027, 1, 5), () => pause(false));
       expect(added(), ['5/1', '28/12']);
       await openOn(DateTime(2027, 1, 6));
       expect(added(), ['6/1', '5/1', '28/12']);
@@ -215,8 +215,8 @@ void main() {
 
     test('paused and resumed on one day add nothing twice', () async {
       await today(() => store.saveRecurring(bill(1, id: 'r')));
-      await today(() => store.setRecurringPaused('r', true));
-      await today(() => store.setRecurringPaused('r', false));
+      await today(() => pause(true));
+      await today(() => pause(false));
       expect(added(), ['28/12']);
     });
 
@@ -412,11 +412,7 @@ void main() {
       'r-2026-12-28',
       () => store.unapprove('r-2026-12-28'),
     );
-    await dated(
-      'recurring_items',
-      'r',
-      () => store.setRecurringPaused('r', true),
-    );
+    await dated('recurring_items', 'r', () => pause(true));
     await dated('recurring_items', 'r', () => store.removeTag(tag));
     expect(store.recurring.single.tagIds, isEmpty);
     final t = budgetOf(1, id: 't', name: 'T', automatic: true);

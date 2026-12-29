@@ -194,6 +194,12 @@ void main() {
     await app.tab('Transactions');
     await app.tap('Tea');
     await app.button('Delete transaction');
+    app.sees('Delete this transaction?');
+    await app.tap('Cancel');
+    app.sees('Edit transaction');
+    expect(app.store.trash, isEmpty);
+    await app.button('Delete transaction');
+    await app.tap('Delete');
     app.doesNotSee('Tea');
     expect(app.store.trash, hasLength(1));
     await app.tap('Undo');
@@ -298,6 +304,24 @@ void main() {
     expect(app.store.entries.single.source, 'sms');
   });
 
+  for (final height in [568.0, 844.0, 1009.0]) {
+    appTest(
+      'Save is as tall as the keys on a phone $height high',
+      size: Size(390, height),
+      (app) async {
+        await app.add();
+        final save = find.ancestor(
+          of: find.text('Save'),
+          matching: find.byType(FilledButton),
+        );
+        expect(
+          app.tester.getSize(save).height,
+          app.tester.getSize(find.byKey(const ValueKey('key 5'))).height,
+        );
+      },
+    );
+  }
+
   appTest('a double tap on Save adds one record', (app) async {
     await app.add();
     await app.keys('10');
@@ -311,6 +335,7 @@ void main() {
     await app.tab('Transactions');
     await app.tap('Tea');
     await app.doubleTap(find.byTooltip('Delete transaction'));
+    await app.doubleTap('Delete');
     app.sees('December 2026');
     expect(app.store.trash, hasLength(1));
   });
@@ -435,7 +460,6 @@ void main() {
       expect(keypad.top - note.bottom, inInclusiveRange(4, 24));
       expect(keypad.height, greaterThan(keyHeight));
       final button = find.widgetWithText(FilledButton, 'Save');
-      expect(app.tester.getSize(button).height, 60);
       expect(
         size.height - app.tester.getRect(button).bottom,
         lessThanOrEqualTo(16),

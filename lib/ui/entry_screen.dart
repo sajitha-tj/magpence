@@ -37,8 +37,6 @@ class EntryScreen extends StatefulWidget {
   State<EntryScreen> createState() => _EntryScreenState();
 }
 
-const _saveHeight = 60.0;
-
 class _EntryScreenState extends State<EntryScreen>
     with OneAtATime<EntryScreen> {
   late final AppStore _store = context.readStore;
@@ -108,7 +106,15 @@ class _EntryScreenState extends State<EntryScreen>
   });
 
   /// Keeps a message clear of the Save button.
-  static const _aboveSave = _saveHeight + 16;
+  double get _aboveSave => _grow(44, 80) + 16;
+
+  /// A size between [from] on a short phone and [to] on a tall one.
+  double _grow(double from, double to) {
+    final screen = MediaQuery.of(context);
+    final room =
+        screen.size.height - screen.viewPadding.vertical - kToolbarHeight;
+    return from + (to - from) * ((room - 710) / 240).clamp(0, 1);
+  }
 
   /// Shows what is missing.
   void _say(String text) =>
@@ -184,6 +190,16 @@ class _EntryScreenState extends State<EntryScreen>
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final id = _old!.id;
+    // A skipped record never counted, so there is nothing to lose.
+    if (!_old!.pending &&
+        !await confirm(
+          context,
+          title: 'Delete this transaction?',
+          text: 'You can bring it back from the trash for 30 days.',
+          action: 'Delete',
+        )) {
+      return;
+    }
     await _store.moveToTrash(id);
     navigator.pop();
     say(
@@ -273,12 +289,8 @@ class _EntryScreenState extends State<EntryScreen>
     final tags = [for (final id in _tags) ?store.tag(id)?.name];
 
     // A tall phone gets taller fields and keys instead of an empty gap.
-    final screen = MediaQuery.of(context);
-    final room =
-        screen.size.height - screen.viewPadding.vertical - kToolbarHeight;
-    double grow(double from, double to) =>
-        from + (to - from) * ((room - 710) / 240).clamp(0, 1);
-    final fieldHeight = grow(54, 66);
+    final keyHeight = _grow(44, 80);
+    final fieldHeight = _grow(54, 66);
 
     final fields = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -331,14 +343,14 @@ class _EntryScreenState extends State<EntryScreen>
                 ),
               ),
               SizedBox(
-                height: grow(62, 84),
+                height: _grow(62, 84),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerRight,
                   child: Text(
                     shown,
                     style: context.amount.copyWith(
-                      fontSize: value == null ? 28 : grow(54, 74),
+                      fontSize: value == null ? 28 : _grow(54, 74),
                       letterSpacing: -1.4,
                     ),
                   ),
@@ -436,10 +448,12 @@ class _EntryScreenState extends State<EntryScreen>
                 ),
               ),
               // The phone's keyboard takes this space while a note is typed.
-              if (!typing) _Keypad(keyHeight: grow(44, 80), onPress: _press),
+              if (!typing) _Keypad(keyHeight: keyHeight, onPress: _press),
               FilledButton(
                 style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(_saveHeight),
+                  minimumSize: Size.fromHeight(keyHeight),
+                  // As tall as the keys above it, to the pixel.
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   textStyle: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w600,

@@ -49,16 +49,12 @@ class Panel extends StatelessWidget {
     super.key,
     required this.children,
     this.color,
-    this.gradient,
     this.padding = const EdgeInsets.all(16),
     this.gap = 12,
   });
 
   final List<Widget> children;
   final Color? color;
-
-  /// Painted over [color].
-  final Gradient? gradient;
   final EdgeInsets padding;
   final double gap;
 
@@ -67,8 +63,7 @@ class Panel extends StatelessWidget {
     color: color ?? context.colors.card,
     borderRadius: BorderRadius.circular(20),
     clipBehavior: Clip.antiAlias,
-    child: Ink(
-      decoration: BoxDecoration(gradient: gradient),
+    child: Padding(
       padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -476,20 +471,24 @@ Future<bool> confirm(
 }) async =>
     await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(text),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
-          ),
-        ],
-      ),
+      builder: (context) {
+        // A second press must not close the screen behind the question.
+        void answer(bool yes) {
+          if (ModalRoute.of(context)!.isCurrent) Navigator.pop(context, yes);
+        }
+
+        return AlertDialog(
+          title: Text(title),
+          content: Text(text),
+          actions: [
+            TextButton(
+              onPressed: () => answer(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(onPressed: () => answer(true), child: Text(action)),
+          ],
+        );
+      },
     ) ??
     false;
 

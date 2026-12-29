@@ -83,6 +83,7 @@ class BudgetStatus {
     for (final e in entries) {
       if (!budget.covers(e) || !period.contains(e.when)) continue;
       spent += e.amount;
+      byDay[e.when.day - 1] += e.amount;
       byCategory[e.categoryId!] = (byCategory[e.categoryId!] ?? 0) + e.amount;
     }
     this.spent = spent;
@@ -122,6 +123,12 @@ class BudgetStatus {
   /// What is set aside for bills to come.
   late final int bills;
   final Map<String, int> byCategory = {};
+
+  /// What was spent on each day of the month, the first day first.
+  late final List<int> byDay = List.filled(days, 0);
+
+  /// The limit shared evenly over the days of the month.
+  int get evenShare => budget.limit ~/ days;
 
   /// Below zero when the limit is exceeded.
   int get left => budget.limit - spent;

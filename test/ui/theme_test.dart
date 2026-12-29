@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/ui/budget_card.dart';
+import 'package:magpence/ui/home_screen.dart';
 import 'package:magpence/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,20 +28,27 @@ void main() {
         }
       });
 
-      test('$name in $mode has a red glow the title can be read on', () {
-        for (final strength in [0.25, 0.5, 0.75, 1.0]) {
-          final [corner, end] = glowOf(p, strength).colors;
-          expect(end, p.hero);
-          expect(corner, isNot(p.hero));
-          for (final at in [0.0, 0.25, 0.5, 0.75]) {
-            final behind = Color.lerp(corner, p.hero, at)!;
-            expect(_contrast(p.heroInk, behind), greaterThan(4.5));
-          }
+      test('$name in $mode has day bars that can be told apart', () {
+        final bars = [p.lit, p.gold, overBar(p)];
+        for (final bar in [p.lit, overBar(p)]) {
+          expect(_contrast(bar, p.hero), greaterThan(2), reason: '$bar');
         }
-        // A true red once the budget is exceeded, not brown, orange or pink.
-        final red = HSLColor.fromColor(glowOf(p, 1).colors.first);
-        expect(red.hue, anyOf(greaterThan(345), lessThan(5)));
-        expect(red.saturation, greaterThan(0.7));
+        // Today is also named below its bar.
+        expect(_contrast(p.gold, p.hero), greaterThan(1.5));
+        expect(bars.toSet(), hasLength(3));
+      });
+
+      test('$name in $mode has quiet colours for saved and lost', () {
+        final (saved, lost) = (netColor(p, 1), netColor(p, -1));
+        expect({saved, lost, netColor(p, 0)}, hasLength(3));
+        for (final color in [saved, lost]) {
+          expect(_contrast(color, p.card), greaterThan(4.5));
+        }
+        expect(saved.g, greaterThan(saved.r));
+        expect(lost.r, greaterThan(lost.g));
+        double strength(Color c) => HSVColor.fromColor(c).saturation;
+        expect(strength(saved), lessThan(strength(p.income)));
+        expect(strength(lost), lessThan(strength(p.expense)));
       });
 
       test('$name in $mode has a red that is not orange or pink', () {

@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/app.dart';
@@ -7,7 +5,6 @@ import 'package:magpence/domain/entry.dart';
 import 'package:magpence/domain/recurring.dart';
 import 'package:magpence/ui/budget_card.dart';
 import 'package:magpence/ui/theme.dart';
-import 'package:magpence/ui/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/app.dart';
@@ -73,87 +70,84 @@ void main() {
       expect(app.tester.widget<Text>(amount).style!.color, p.expense);
     });
 
-    appTest('glows red bit by bit as it runs low', (app) async {
-      RadialGradient? glow() =>
-          app.tester
-                  .widget<Panel>(
-                    find.descendant(
-                      of: find.byType(BudgetCard),
-                      matching: find.byType(Panel),
-                    ),
-                  )
-                  .gradient
-              as RadialGradient?;
+    appTest('says when it runs low, until it is exceeded', (app) async {
       await app.store.saveBudget(budgetOf(3100));
       await app.settle();
-      final p = app.tester.element(find.byType(BudgetCard)).colors;
-      expect(glow(), isNull);
-      // An even share is 100 a day. This leaves 50, and then nothing.
-      await app.save([record(2900)]);
-      expect(glow(), glowOf(p, 0.85 * sqrt(0.5)));
-      await app.save([record(200)]);
-      expect(glow(), glowOf(p, 0.85));
-      await app.save([record(1)]);
-      expect(glow(), glowOf(p, 1));
+      app.doesNotSee('Running low');
+      // An even share is 100 a day, and 4 days are left.
+      await app.save([record(2790)]);
+      app.doesNotSee('Running low');
+      await app.save([record(30)]);
+      app.sees('Running low');
+      await app.save([record(281)]);
+      app.sees('Exceeded by');
+      app.doesNotSee('Running low');
     });
 
-    for (final scale in [1.0, 2.0]) {
-      for (final spent in [2900, 3100, 3101]) {
-        appTest('is easy to read with $spent of 3100 spent, text x$scale', (
-          app,
-        ) async {
-          await app.store.saveBudget(budgetOf(3100));
-          await app.save([record(spent)]);
-          for (final theme in palettes.keys) {
-            for (final mode in Brightness.values) {
-              await app.store.setTheme(theme);
-              app.tester.platformDispatcher.platformBrightnessTestValue = mode;
-              await app.settle();
-              final card = find.byType(BudgetCard);
-              final box = app.tester.getRect(card);
-              final glow =
-                  app.tester
-                          .widget<Panel>(
-                            find.descendant(
-                              of: card,
-                              matching: find.byType(Panel),
-                            ),
-                          )
-                          .gradient!
-                      as RadialGradient;
-              final p = app.tester.element(card).colors;
-              for (final e
-                  in find
-                      .descendant(of: card, matching: find.byType(Text))
-                      .evaluate()) {
-                final text = e.widget as Text;
-                final color = text.style?.color;
-                // Red words sit on a card of their own.
-                if (color == null || color == p.expense) continue;
-                // The end of the words, where the glow is the strongest.
-                final from = app.tester.getRect(find.byWidget(text)).topRight;
-                final far =
-                    (from - box.topRight).distance /
-                    (glow.radius * box.shortestSide);
-                final behind = Color.lerp(
-                  glow.colors.first,
-                  glow.colors.last,
-                  far.clamp(0, 1),
-                )!;
-                final light = [
-                  color.computeLuminance(),
-                  behind.computeLuminance(),
-                ]..sort();
-                expect(
-                  (light[1] + 0.05) / (light[0] + 0.05),
-                  greaterThan(4.5),
-                  reason: '"${text.data}" in $theme, ${mode.name}',
-                );
-              }
-            }
-          }
-        }, textScale: scale);
+    appTest('has a bar for each day', (app) async {
+      await app.store.saveBudget(budgetOf(3100));
+      DateTime on(int day) => DateTime(2026, 12, day, 12);
+      await app.save([
+        record(50, when: on(1)),
+        record(60, when: on(2)),
+        record(40, category: transport, when: on(2)),
+        record(101, when: on(3)),
+        record(1500, when: on(4)),
+        record(999, category: other, when: on(5)),
+        record(200, when: on(28)),
+      ]);
+      app.sees('Dashed line: Rs 100 a day, an even share');
+      app.sees('Today');
+      final p = app.tester.element(find.byType(BudgetCard)).colors;
+      (double, Color) bar(int day) {
+        final box = find.byKey(ValueKey('day $day'));
+        final look = app.tester.widget<Container>(box).decoration;
+        return (
+          app.tester.getSize(box).height,
+          (look! as BoxDecoration).color!,
+        );
       }
+
+      final (share, even) = bar(2);
+      expect(even, p.lit);
+      expect(bar(1), (share / 2, p.lit));
+      expect(bar(3).$2, overBar(p));
+      expect(bar(3).$1, closeTo(share * 1.01, 0.01));
+      // One large bill stops at the top.
+      expect(bar(4), (share * 2.5, overBar(p)));
+      // Not in the budget.
+      expect(bar(5).$1, 4);
+      expect(bar(28), (share * 2, p.gold));
+      expect(find.byKey(const ValueKey('day 31')), findsOneWidget);
+      expect(find.byKey(const ValueKey('day 32')), findsNothing);
+      expect(
+        find.bySemanticsLabel(
+          '63% of the budget used, day 28 of 31. '
+          '3 days went over an even share.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    for (final day in [1, 5, 16, 28, 31]) {
+      appTest(
+        'marks today on day $day',
+        now: DateTime(2026, 12, day, 9),
+        size: const Size(320, 568),
+        (app) async {
+          await app.store.saveBudget(budgetOf(3100));
+          await app.settle();
+          final today = app.tester.getRect(find.text('Today'));
+          final bar = app.tester.getRect(find.byKey(ValueKey('day $day')));
+          expect(today.left, lessThan(bar.right));
+          expect(today.right, greaterThan(bar.left));
+          for (final end in ['1', '31']) {
+            final label = find.text(end);
+            if (label.evaluate().isEmpty) continue;
+            expect(app.tester.getRect(label).overlaps(today), isFalse);
+          }
+        },
+      );
     }
 
     appTest('sets aside bills to come', (app) async {
@@ -394,7 +388,8 @@ void main() {
       expect(r.every, 2);
       expect(r.end, isNull);
       expect(r.asks, isTrue);
-      app.sees('Every 2 weeks on Monday\nNext on Mon 11 Jan 2027');
+      app.sees('Every 2 weeks on Monday');
+      app.sees('Mon 11 Jan 2027');
       app.sees('+90,000');
       expect(app.store.pending, hasLength(1));
     });
@@ -416,7 +411,8 @@ void main() {
       );
       await app.tap('Save');
       expect(app.store.entries.map((e) => e.when.day), [22, 21, 20]);
-      app.sees('Every day\nEnded');
+      app.sees('Every day');
+      app.sees('Ended');
 
       await app.tap('Food');
       await app.button('No end date');
@@ -440,10 +436,26 @@ void main() {
       expect(r.categoryId, transport);
       expect(app.store.entries.single.amount, 650000);
 
-      await app.tap('Pause');
-      app.sees('Monthly on the 28th\nPaused');
-      await app.tap('Resume');
-      app.sees('Monthly on the 28th\nNext on Thu 28 Jan 2027');
+      app.sees('Monthly on the 28th');
+      app.sees('Thu 28 Jan 2027');
+
+      await app.tap('Rent');
+      await app.tap('Paused');
+      app.sees('Monthly on the 28th. Paused for now.');
+      await app.tap('Save changes');
+      app.sees('Paused');
+      expect(app.store.recurring.single.paused, isTrue);
+      await app.tap('Rent');
+      await app.tap('Paused');
+      await app.tap('Save changes');
+      app.sees('Thu 28 Jan 2027');
+
+      await app.tap('Rent');
+      await app.button('Remove recurring');
+      app.sees('Remove Rent?');
+      await app.tap('Cancel');
+      expect(app.store.recurring, hasLength(1));
+      await app.button('Remove recurring');
       await app.tap('Remove');
       app.sees('Nothing repeats yet');
       expect(app.store.entries, hasLength(1));

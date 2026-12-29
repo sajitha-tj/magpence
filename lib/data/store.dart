@@ -521,30 +521,18 @@ class AppStore extends ChangeNotifier {
     final yesterday = DateTime(now.year, now.month, now.day - 1);
     // With new dates, today can be one of them.
     final again = old?.addedUntil != null && !r.sameDatesAs(old!);
-    final next = again ? r.copyWith(addedUntil: yesterday) : r;
+    // What it missed while it was paused is not added later.
+    final missed =
+        old != null &&
+        old.paused &&
+        !r.paused &&
+        (old.addedUntil?.isBefore(yesterday) ?? true);
+    final next = again || missed ? r.copyWith(addedUntil: yesterday) : r;
     await _db.transaction(() async {
       await _putRecurring(next);
       if (!next.paused) await _addDue(next, today);
     });
     await _refresh();
-  }
-
-  /// Stops a recurring record for a while. What it misses is not added later.
-  Future<void> setRecurringPaused(String id, bool paused) async {
-    final now = clock.now();
-    final r = recurring.firstWhere((r) => r.id == id);
-    final yesterday = DateTime(now.year, now.month, now.day - 1);
-    final missed = r.addedUntil?.isBefore(yesterday) ?? true;
-    await _db.transaction(() async {
-      await _putRecurring(
-        r.copyWith(
-          paused: paused,
-          addedUntil: !paused && missed ? yesterday : null,
-        ),
-      );
-    });
-    await _refresh();
-    await catchUp();
   }
 
   /// Removes a recurring record. The records it added stay.

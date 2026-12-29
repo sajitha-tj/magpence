@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
+import 'package:magpence/ui/home_screen.dart';
 import 'package:magpence/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -34,6 +35,12 @@ void main() {
   appTest('says when more went out than came in', (app) async {
     await app.save([record(300)]);
     await app.seesIn('This month', 'Rs 300 lost');
+    Color? net(String text) =>
+        app.tester.widget<Text>(find.text(text).first).style!.color;
+    final p = app.tester.element(find.text('This month')).colors;
+    expect(net('Rs 300 lost'), netColor(p, -1));
+    await app.save([record(500, type: EntryType.income)]);
+    expect(net('Rs 200 saved'), netColor(p, 1));
   });
 
   appTest('shows each balance, and a total without archived accounts', (

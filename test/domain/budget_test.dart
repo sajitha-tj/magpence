@@ -76,6 +76,10 @@ void main() {
     );
     expect(s.spent, 30000);
     expect(s.byCategory, {food: 10000, transport: 20000});
+    expect(s.byDay, hasLength(31));
+    expect(s.byDay[27], 30000);
+    expect(s.byDay.fold(0, (a, b) => a + b), 30000);
+    expect(s.evenShare, 1000000 ~/ 31);
   });
 
   test('is exceeded above the limit, not at it', () {

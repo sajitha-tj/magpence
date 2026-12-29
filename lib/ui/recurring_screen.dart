@@ -28,17 +28,6 @@ class RecurringScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _remove(BuildContext context, Recurring r) async {
-    final store = context.readStore;
-    final messenger = ScaffoldMessenger.of(context);
-    await store.removeRecurring(r.id);
-    say(
-      messenger,
-      'Removed. Records it added stay.',
-      onUndo: () => store.saveRecurring(r),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final store = context.store;
@@ -56,13 +45,28 @@ class RecurringScreen extends StatelessWidget {
               )
             else
               Text(
-                'These add themselves on their dates. Tap one to change it. '
-                'Records it added before stay as they are.',
+                'These add themselves on their dates. Tap one to change, pause or '
+                'remove it.',
                 style: context.muted,
               ),
-            for (final r in store.recurring) ...[
+            if (store.recurring.isNotEmpty) ...[
               const SizedBox(height: 12),
-              _card(context, r),
+              Panel(
+                gap: 0,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                children: [
+                  for (final (i, r) in store.recurring.indexed) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: 64,
+                        endIndent: 16,
+                        color: context.colors.line,
+                      ),
+                    _row(context, r),
+                  ],
+                ],
+              ),
             ],
             const SizedBox(height: 12),
             FilledButton(
@@ -75,50 +79,69 @@ class RecurringScreen extends StatelessWidget {
     );
   }
 
-  Widget _card(BuildContext context, Recurring r) {
+  Widget _row(BuildContext context, Recurring r) {
     final store = context.store;
     final now = clock.now();
     final next = r.nextAfter(_dayOf(now));
-    return Panel(
-      gap: 4,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      children: [
-        LinkRow(
-          leading: CategoryBadge(r.categoryId),
-          title: store.nameOf(r),
-          subtitle: [
-            describeRepeat(r.repeat, r.every, r.start),
-            if (r.paused)
-              'Paused'
-            else if (next == null)
-              'Ended'
-            else
-              'Next on ${shortDate(next, now)}',
-          ].join('\n'),
-          trailing: Text(
-            signedAmount(context, r.type, r.amount),
-            style: context.amount.copyWith(color: colorOfType(context, r.type)),
-          ),
-          onTap: () => _edit(context, r),
-        ),
-        Wrap(
-          alignment: WrapAlignment.end,
-          spacing: 8,
+    return InkWell(
+      onTap: () => _edit(context, r),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          spacing: 12,
           children: [
-            TextButton(
-              onPressed: () => store.setRecurringPaused(r.id, !r.paused),
-              child: Text(r.paused ? 'Resume' : 'Pause'),
+            Opacity(
+              opacity: r.paused ? 0.5 : 1,
+              child: CategoryBadge(r.categoryId),
             ),
-            TextButton(
-              onPressed: () => _remove(context, r),
-              style: TextButton.styleFrom(
-                foregroundColor: context.colors.expense,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 2,
+                children: [
+                  Text(
+                    store.nameOf(r),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  Text(
+                    describeRepeat(r.repeat, r.every, r.start),
+                    style: context.muted,
+                  ),
+                ],
               ),
-              child: const Text('Remove'),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              spacing: 2,
+              children: [
+                FitAmount(
+                  Text(
+                    signedAmount(context, r.type, r.amount),
+                    style: context.amount.copyWith(
+                      color: r.paused
+                          ? context.colors.mute
+                          : colorOfType(context, r.type),
+                    ),
+                  ),
+                ),
+                FitAmount(
+                  Text(
+                    r.paused
+                        ? 'Paused'
+                        : next == null
+                        ? 'Ended'
+                        : shortDate(next, now),
+                    style: context.muted,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
-      ],
+      ),
     );
   }
 }
@@ -157,6 +180,7 @@ class _RecurringFormState extends State<_RecurringForm>
   late int _every = _old?.every ?? 1;
   late DateTime? _end = _old?.end;
   late bool _asks = _old?.asks ?? false;
+  late bool _paused = _old?.paused ?? false;
   String? _error;
 
   @override
@@ -188,7 +212,7 @@ class _RecurringFormState extends State<_RecurringForm>
     every: _every,
     end: _end,
     asks: _asks,
-    paused: _old?.paused ?? false,
+    paused: _paused,
     addedUntil: _old?.addedUntil,
   );
 
@@ -202,6 +226,22 @@ class _RecurringFormState extends State<_RecurringForm>
     final navigator = Navigator.of(context);
     await _store.saveRecurring(_read(amount));
     navigator.pop();
+  }
+
+  Future<void> _remove() async {
+    final old = _old!;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final yes = await confirm(
+      context,
+      title: 'Remove ${_store.nameOf(old)}?',
+      text: 'It stops repeating. The records it added stay.',
+      action: 'Remove',
+    );
+    if (!yes) return;
+    await _store.removeRecurring(old.id);
+    navigator.pop();
+    say(messenger, 'Removed', onUndo: () => _store.saveRecurring(old));
   }
 
   Future<void> _pickStart() async {
@@ -240,6 +280,7 @@ class _RecurringFormState extends State<_RecurringForm>
     final then = next == null
         ? 'It does not come again after that.'
         : 'Next on ${shortDate(next, now)}.';
+    if (_paused) return '$often. Paused for now.';
     if (_old != null) return '$often. $then\nChanges count from now on.';
     final past = r.dates(until: today).length;
     return switch (past) {
@@ -263,6 +304,16 @@ class _RecurringFormState extends State<_RecurringForm>
           _old == null ? 'Add recurring' : 'Edit recurring',
           style: context.title.copyWith(fontSize: 18),
         ),
+        actions: [
+          if (_old != null)
+            IconTap(
+              'trash',
+              'Remove recurring',
+              () => once(_remove),
+              color: context.colors.expense,
+            ),
+          const SizedBox(width: 4),
+        ],
       ),
       body: SafeArea(
         child: Column(
@@ -446,6 +497,20 @@ class _RecurringFormState extends State<_RecurringForm>
                         value: _asks,
                         onChanged: (on) => setState(() => _asks = on),
                       ),
+                      if (_old != null)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Paused',
+                            style: TextStyle(fontSize: 15),
+                          ),
+                          subtitle: Text(
+                            'Adds nothing until you turn this off',
+                            style: context.muted,
+                          ),
+                          value: _paused,
+                          onChanged: (on) => setState(() => _paused = on),
+                        ),
                     ],
                   ),
                 ],

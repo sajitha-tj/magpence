@@ -271,6 +271,11 @@ Widget _between(Widget start, Widget end) => Row(
   ],
 );
 
+/// A quiet green for money saved and a quiet red for money lost.
+Color netColor(Palette p, int net) => net == 0
+    ? p.ink
+    : Color.lerp(net > 0 ? p.income : p.expense, p.mute, 0.35)!;
+
 String _netWord(int net) => net < 0 ? 'lost' : 'saved';
 
 /// The card that stands out: what was spent this month, with a bar for each
@@ -414,7 +419,7 @@ class _MonthCard extends StatelessWidget {
           Text(
             '${formatMoney(totals.net.abs(), currency)} '
             '${_netWord(totals.net)}',
-            style: context.amount,
+            style: context.amount.copyWith(color: netColor(c, totals.net)),
           ),
         ),
         Row(
