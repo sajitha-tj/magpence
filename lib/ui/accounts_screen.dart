@@ -81,11 +81,44 @@ class AccountsScreen extends StatelessWidget {
                   ),
                 ),
                 if (separateTotal(store) case (final separate, final all)) ...[
-                  Text(
-                    separate,
-                    style: TextStyle(color: context.colors.heroMute),
+                  Divider(
+                    height: 22,
+                    color: context.colors.heroMute.withValues(alpha: 0.3),
                   ),
-                  Text(all, style: TextStyle(color: context.colors.heroMute)),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 12,
+                    children: [
+                      for (final (label, amount) in [
+                        ('Kept separate', separate),
+                        ('All together', all),
+                      ])
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 5,
+                            children: [
+                              Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: context.colors.heroFaint,
+                                ),
+                              ),
+                              FitAmount(
+                                Text(
+                                  amount,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    color: context.colors.heroInk,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
                 ],
               ],
             ),

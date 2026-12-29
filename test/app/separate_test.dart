@@ -31,9 +31,10 @@ void main() {
     app.sees('Enter a rate, like 329.15');
     await app.type(r'Your rate for $1 (Rs)', '330');
     await app.tap('Save');
-    app.sees('Kept separate');
+    expect(find.text('Kept separate'), findsNWidgets(2));
     app.sees(r'$1,605');
-    app.sees('≈ Rs 529,650');
+    // Next to the account, and twice in the card as nothing else is there.
+    expect(find.text('≈ Rs 529,650'), findsNWidgets(3));
     app.sees(r'$1 = Rs 330, your rate of 28 Dec');
     // The total leaves it out.
     await app.seesIn('Total balance', 'Rs 0');
@@ -47,8 +48,7 @@ void main() {
   appTest('the total says what is kept separate', (app) async {
     await app.save([record(1000.5, type: EntryType.income)]);
     await app.accounts();
-    expect(find.textContaining('in separate accounts'), findsNothing);
-    expect(find.textContaining('in all'), findsNothing);
+    app.doesNotSee('All together');
     await app.back();
     // In the same currency there is nothing to guess.
     await app.store.saveAccount(
@@ -59,11 +59,12 @@ void main() {
     );
     await app.accounts();
     await app.seesIn('Total balance', 'Rs 1,000.50');
-    app.sees('+ Rs 500 in separate accounts');
-    app.sees('Rs 1,500.50 in all');
+    await app.seesIn('Total balance', 'All together');
+    await app.seesIn('Total balance', 'Rs 500');
+    await app.seesIn('Total balance', 'Rs 1,500.50');
     await app.addDollars(opening: 1000);
-    app.sees('+ ≈ Rs 330,500 in separate accounts');
-    app.sees('≈ Rs 331,501 in all');
+    await app.seesIn('Total balance', '≈ Rs 330,500');
+    await app.seesIn('Total balance', '≈ Rs 331,501');
     // Without a rate, money is named as it is.
     await app.store.saveAccount(
       name: 'Euro',
@@ -73,8 +74,8 @@ void main() {
       separate: true,
     );
     await app.settle();
-    app.sees('+ ≈ Rs 330,500 + €200 in separate accounts');
-    app.sees('≈ Rs 331,501 + €200 in all');
+    await app.seesIn('Total balance', '≈ Rs 330,500\n+ €200');
+    await app.seesIn('Total balance', '≈ Rs 331,501\n+ €200');
   });
 
   appTest('money is moved out, and counts as income', (app) async {
@@ -231,7 +232,7 @@ void main() {
       'in or out of it will.',
     );
     await app.tap('Save');
-    app.sees('Kept separate');
+    expect(find.text('Kept separate'), findsNWidgets(2));
     expect(app.store.entries, isEmpty);
     // The only one that counts has to stay.
     await app.tap('Cash');

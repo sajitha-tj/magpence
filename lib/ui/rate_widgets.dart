@@ -47,9 +47,9 @@ String? aboutWorth(AppStore store, String accountId) {
       : '≈ ${formatMoney(wholeUnits(worth), store.currency)}';
 }
 
-/// What the separate accounts hold, and what there is with them, as
-/// `+ ≈ Rs 330,250 in separate accounts` and `≈ Rs 378,360 in all`. Money that
-/// has no rate is named in its own currency. Null without such accounts.
+/// What the separate accounts hold and what there is with them, as
+/// `≈ Rs 330,250` and `≈ Rs 378,360`. Money that has no rate follows on lines
+/// of its own, in its own currency. Null without such accounts.
 (String, String)? separateTotal(AppStore store) {
   final accounts = store.activeAccounts.where((a) => a.separate).toList();
   if (accounts.isEmpty) return null;
@@ -79,11 +79,9 @@ String? aboutWorth(AppStore store, String accountId) {
     for (final MapEntry(:key, :value) in unknown.entries)
       formatMoney(value, currencyByCode(key)),
   ];
-  final separate = [if (known) money(worth), ...others].join(' + ');
-  final all = [money(ordinary + worth), ...others].join(' + ');
   return (
-    '${worth < 0 ? '' : '+ '}$separate in separate accounts',
-    '$all in all',
+    [if (known) money(worth), ...others].join('\n+ '),
+    [money(ordinary + worth), ...others].join('\n+ '),
   );
 }
 

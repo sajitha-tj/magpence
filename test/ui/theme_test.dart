@@ -24,6 +24,7 @@ void main() {
           ('buttons', p.onMain, p.main),
           ('the strong card', p.heroInk, p.hero),
           ('quiet text on the strong card', p.heroMute, p.hero),
+          ('a small label on the strong card', p.heroFaint, p.hero),
         ]) {
           expect(_contrast(text, behind), greaterThan(4.5), reason: what);
         }

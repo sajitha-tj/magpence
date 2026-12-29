@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 /// The colours of one theme, in light or dark.
@@ -30,6 +32,20 @@ class Palette extends ThemeExtension<Palette> {
 
   /// The one strong card at the top of Home.
   final Color hero, heroInk, heroMute;
+
+  /// Quieter still, for a small label above an amount. It is faded as far as
+  /// it stays easy to read, which differs between the themes.
+  Color get heroFaint {
+    final behind = hero.computeLuminance() + 0.05;
+    var color = heroMute;
+    for (var fade = 0.02; fade <= 0.3; fade += 0.02) {
+      final next = Color.lerp(heroMute, hero, fade)!;
+      final ratio = (next.computeLuminance() + 0.05) / behind;
+      if (max(ratio, 1 / ratio) < 4.6) break;
+      color = next;
+    }
+    return color;
+  }
 
   /// The bars on that card, and the bar for today.
   final Color lit, gold;
