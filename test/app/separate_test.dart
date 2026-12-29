@@ -380,6 +380,7 @@ void main() {
       app.sees('No rate yet');
       // With live rates off, a source on the internet asks first.
       await app.tap('US dollar');
+      app.sees('Used when there is no internet, or when live rates are off.');
       await app.tap('Frankfurter');
       app.sees('Use the internet for rates?');
       expect(opened, isEmpty);

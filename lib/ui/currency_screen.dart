@@ -273,6 +273,11 @@ class _RateScreenState extends State<RateScreen> with OneAtATime {
             ]),
             const SizedBox(height: 20),
             Text('Your own rate', style: context.title),
+            const SizedBox(height: 2),
+            Text(
+              'Used when there is no internet, or when live rates are off.',
+              style: context.muted,
+            ),
             const SizedBox(height: 8),
             _panel([
               LinkRow(
@@ -281,7 +286,7 @@ class _RateScreenState extends State<RateScreen> with OneAtATime {
                     ? 'Type a rate'
                     : formatRate(own.value, store.currency),
                 subtitle: switch (own?.kind) {
-                  null => 'For when there is no internet',
+                  null => 'You have none yet',
                   RateKind.moved =>
                     'From moving money on ${briefDate(own!.date)}',
                   _ => 'Typed on ${briefDate(own!.date)}',
