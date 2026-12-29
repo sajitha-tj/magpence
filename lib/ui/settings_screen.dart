@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/store.dart';
 import '../domain/budget.dart';
 import '../domain/money.dart';
+import 'accounts_screen.dart';
 import 'arrange_home_screen.dart';
 import 'budget_screen.dart';
 import 'categories_screen.dart';
@@ -46,6 +47,16 @@ class SettingsScreen extends StatelessWidget {
                   ? 'No budget this month'
                   : '${formatMoney(budget.limit, store.currency)} this month',
               onTap: () => open(const BudgetScreen()),
+            ),
+            LinkRow(
+              leading: const MagIcon('wallet'),
+              title: 'Accounts',
+              subtitle: count(
+                store.activeAccounts.length,
+                'account',
+                'accounts',
+              ),
+              onTap: () => open(const AccountsScreen()),
             ),
             LinkRow(
               leading: const MagIcon('grip'),

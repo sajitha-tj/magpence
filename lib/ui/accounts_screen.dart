@@ -8,8 +8,8 @@ import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-class AccountsTab extends StatelessWidget {
-  const AccountsTab({super.key});
+class AccountsScreen extends StatelessWidget {
+  const AccountsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -24,57 +24,63 @@ class AccountsTab extends StatelessWidget {
       trailing: BalanceText(store.balanceOf(a.id), style: context.amount),
       onTap: () => editAccount(context, a),
     );
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
-      children: [
-        Text('Accounts', style: context.heading),
-        const SizedBox(height: 12),
-        Panel(
-          color: context.colors.hero,
-          padding: const EdgeInsets.all(20),
-          gap: 4,
+    return Scaffold(
+      appBar: AppBar(title: const Text('Accounts')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           children: [
-            Text(
-              'Total balance',
-              style: TextStyle(color: context.colors.heroMute),
-            ),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                formatMoney(total, store.currency),
-                style: TextStyle(
-                  fontSize: 38,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -1.1,
-                  color: context.colors.heroInk,
+            Panel(
+              color: context.colors.hero,
+              padding: const EdgeInsets.all(20),
+              gap: 4,
+              children: [
+                Text(
+                  'Total balance',
+                  style: TextStyle(color: context.colors.heroMute),
                 ),
-              ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    formatMoney(total, store.currency),
+                    style: TextStyle(
+                      fontSize: 38,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -1.1,
+                      color: context.colors.heroInk,
+                    ),
+                  ),
+                ),
+              ],
             ),
+            const SizedBox(height: 12),
+            Panel(
+              gap: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              children: [for (final a in active) row(a)],
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: () => editAccount(context, null),
+              child: const Text('Add an account'),
+            ),
+            if (archived.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Text('Archived', style: context.title),
+              const SizedBox(height: 8),
+              Panel(
+                gap: 0,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
+                children: [for (final a in archived) row(a)],
+              ),
+            ],
           ],
         ),
-        const SizedBox(height: 12),
-        Panel(
-          gap: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          children: [for (final a in active) row(a)],
-        ),
-        const SizedBox(height: 12),
-        FilledButton(
-          onPressed: () => editAccount(context, null),
-          child: const Text('Add an account'),
-        ),
-        if (archived.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          Text('Archived', style: context.title),
-          const SizedBox(height: 8),
-          Panel(
-            gap: 0,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            children: [for (final a in archived) row(a)],
-          ),
-        ],
-      ],
+      ),
     );
   }
 }

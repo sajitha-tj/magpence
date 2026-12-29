@@ -9,6 +9,8 @@ import '../domain/entry_filter.dart';
 import '../domain/home_cards.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
+import 'accounts_screen.dart';
+import 'analytics_screen.dart' show OpenTransactions;
 import 'arrange_home_screen.dart';
 import 'budget_card.dart';
 import 'budget_screen.dart';
@@ -24,7 +26,7 @@ import 'widgets.dart';
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.openTransactions});
 
-  final void Function([EntryFilter filter]) openTransactions;
+  final OpenTransactions openTransactions;
 
   @override
   Widget build(BuildContext context) {
@@ -94,7 +96,12 @@ class HomeScreen extends StatelessWidget {
               HomeCard.allTime => [
                 _TotalsCard('All time', Totals.of(store.entries)),
               ],
-              HomeCard.accounts => [_AccountsCard(store)],
+              HomeCard.accounts => [
+                _AccountsCard(
+                  store,
+                  onOpen: () => _open(context, const AccountsScreen()),
+                ),
+              ],
               HomeCard.upcoming => _upcoming(context, now),
               HomeCard.categories => _categories(context, thisMonth),
               HomeCard.recent => _recent(context),
@@ -510,9 +517,10 @@ class _TotalsCard extends StatelessWidget {
 }
 
 class _AccountsCard extends StatelessWidget {
-  const _AccountsCard(this.store);
+  const _AccountsCard(this.store, {required this.onOpen});
 
   final AppStore store;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -530,6 +538,13 @@ class _AccountsCard extends StatelessWidget {
             Text(a.name, overflow: TextOverflow.ellipsis),
             BalanceText(store.balanceOf(a.id)),
           ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: onOpen,
+            child: const Text('Open accounts'),
+          ),
+        ),
       ],
     );
   }

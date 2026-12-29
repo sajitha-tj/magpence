@@ -110,12 +110,13 @@ void main() {
         app.doesNotSee(title);
       }
 
-      await app.tab('Accounts');
+      await app.accounts();
       await app.tap('Add an account');
       await form('New account', error: 'Give the account a name');
       await app.tap(long);
       await app.scrollTo(find.text('Archive and keep its records'));
       await form('Edit account', error: 'Give the account a name');
+      await app.back();
 
       await app.tab('Settings');
       await app.tap('Categories');
@@ -198,7 +199,7 @@ void main() {
       await app.tap(find.byTooltip('Close').last);
       await app.tap('Transfer');
       await app.tap(find.byTooltip('Close').last);
-      for (final tab in ['Transactions', 'Accounts', 'Settings']) {
+      for (final tab in ['Transactions', 'Analytics', 'Settings']) {
         await app.tab(tab);
         await scrollThrough();
       }
@@ -206,7 +207,13 @@ void main() {
       await app.button('Filter');
       await app.tap(find.byTooltip('Close').last);
       await app.tab('Settings');
-      for (final screen in ['Categories', 'Tags', 'Currency', 'Trash']) {
+      for (final screen in [
+        'Accounts',
+        'Categories',
+        'Tags',
+        'Currency',
+        'Trash',
+      ]) {
         await app.tester.drag(
           find.byType(ListView).last,
           const Offset(0, 2000),

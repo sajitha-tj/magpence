@@ -208,7 +208,7 @@ void main() {
 
   group('accounts', () {
     appTest('are added with an opening balance', (app) async {
-      await app.tab('Accounts');
+      await app.accounts();
       await app.tap('Add an account');
       await app.type('Name', ' Bank ');
       await app.type('Opening balance (Rs)', '-1,000.50');
@@ -220,7 +220,7 @@ void main() {
     });
 
     appTest('need a name of their own and a real number', (app) async {
-      await app.tab('Accounts');
+      await app.accounts();
       await app.tap('Add an account');
       await app.type('Opening balance (Rs)', '12x');
       await app.tap('Save');
@@ -245,7 +245,7 @@ void main() {
       );
       final used = app.store.accounts.last.id;
       await app.save([record(10, account: used)]);
-      await app.tab('Accounts');
+      await app.accounts();
 
       await app.tap('Unused');
       app.doesNotSee('Archive and keep its records');
@@ -269,7 +269,7 @@ void main() {
     appTest('keep their opening balance and records when renamed', (app) async {
       final bank = await app.addAccount('Bank', opening: 1250.5);
       await app.save([record(50.5, account: bank)]);
-      await app.tab('Accounts');
+      await app.accounts();
       await app.tap('Bank');
       await app.type('Name', 'Savings');
       await app.tap(find.bySemanticsLabel('shield icon'));
@@ -285,7 +285,7 @@ void main() {
       app,
     ) async {
       final bank = await app.addAccount('Bank');
-      await app.tab('Accounts');
+      await app.accounts();
       await app.tap('Bank');
       await app.tap('Save');
       app.doesNotSee('Edit account');
@@ -301,7 +301,7 @@ void main() {
     ) async {
       final bank = await app.addAccount('Bank', opening: 12.5);
       await app.store.setCurrency('JPY');
-      await app.tab('Accounts');
+      await app.accounts();
       await app.tap('Bank');
       await app.type('Name', 'Savings');
       await app.tap('Save');
@@ -311,7 +311,7 @@ void main() {
 
     appTest('lose the opening balance when it is cleared', (app) async {
       final bank = await app.addAccount('Bank', opening: 100);
-      await app.tab('Accounts');
+      await app.accounts();
       await app.tap('Bank');
       await app.type('Opening balance (Rs)', '');
       await app.tap('Save');
@@ -319,7 +319,7 @@ void main() {
     });
 
     appTest('a double tap on Save adds one', (app) async {
-      await app.tab('Accounts');
+      await app.accounts();
       await app.tap('Add an account');
       await app.type('Name', 'Bank');
       await app.doubleTap('Save');
@@ -332,13 +332,13 @@ void main() {
       final old = await app.addAccount('Old card', opening: 9000);
       await app.addAccount('Card', opening: 40);
       await app.store.setAccountArchived(old, true);
-      await app.tab('Accounts');
+      await app.accounts();
       await app.seesIn('Total balance', 'Rs 540');
       app.sees('Rs 9,000');
     });
 
     appTest('the last one cannot be removed', (app) async {
-      await app.tab('Accounts');
+      await app.accounts();
       await app.tap('Cash');
       app.sees('Edit account');
       app.doesNotSee('Remove account');

@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/entry_filter.dart';
 import '../domain/period.dart';
-import 'accounts_screen.dart';
+import 'analytics_screen.dart';
 import 'entry_screen.dart';
 import 'home_screen.dart';
 import 'icons.dart';
@@ -44,12 +44,14 @@ class _ShellState extends State<Shell> {
     super.dispose();
   }
 
-  void _openTransactions([EntryFilter filter = const EntryFilter()]) =>
-      setState(() {
-        _tab = 1;
-        _filter = filter;
-        _period = Period.monthOf(clock.now());
-      });
+  void _openTransactions([
+    EntryFilter filter = const EntryFilter(),
+    Period? period,
+  ]) => setState(() {
+    _tab = 1;
+    _filter = filter;
+    _period = period ?? Period.monthOf(clock.now());
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +72,7 @@ class _ShellState extends State<Shell> {
               onPeriod: (p) => setState(() => _period = p),
               onFilter: (f) => setState(() => _filter = f),
             ),
-            2 => const AccountsTab(),
+            2 => AnalyticsScreen(openTransactions: _openTransactions),
             _ => const SettingsScreen(),
           },
         ),
@@ -104,7 +106,7 @@ class _ShellState extends State<Shell> {
               _item(0, 'home', 'Home'),
               _item(1, 'list', 'Transactions'),
               const SizedBox(width: 78),
-              _item(2, 'wallet', 'Accounts'),
+              _item(2, 'chart', 'Analytics'),
               _item(3, 'sliders', 'Settings'),
             ],
           ),

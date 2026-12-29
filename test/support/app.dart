@@ -212,6 +212,12 @@ class AppDriver {
     find.descendant(of: find.byType(BottomAppBar), matching: find.text(label)),
   );
 
+  /// Opens the accounts, which are reached from Settings.
+  Future<void> accounts() async {
+    await tab('Settings');
+    await tap('Accounts');
+  }
+
   Future<void> add() => button('Add a transaction');
 
   /// Presses keys on the Add screen's own keypad.

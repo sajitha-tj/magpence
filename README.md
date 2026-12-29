@@ -19,6 +19,8 @@ needs no sign-up, and keeps your data on your phone.
   can spend per day for the rest of it
 - Saves budgets as templates to use again, or in every new month
 - Adds recurring expenses and income on their dates, or asks you first
+- Shows where your money goes in a month or a year, by category, day, month and
+  tag, and how that compares with the one before
 - Keeps deleted records in a trash for 30 days
 - Shows amounts in the currency you choose
 - Lets you choose the cards on Home and drag them into your own order
@@ -26,11 +28,10 @@ needs no sign-up, and keeps your data on your phone.
 
 ## Planned
 
-1. Charts
-2. Import and export as xlsx or csv, an app lock, a widget and reminders
-3. Sync with a Google Sheet you own, which you can also edit by hand
-4. An iPhone release
-5. On Android, reading bank SMSes with rules you define
+1. Import and export as xlsx or csv, an app lock, a widget and reminders
+2. Sync with a Google Sheet you own, which you can also edit by hand
+3. An iPhone release
+4. On Android, reading bank SMSes with rules you define
 
 ## Building it
 
