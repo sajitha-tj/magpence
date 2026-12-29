@@ -10,21 +10,19 @@ import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// The strong card with a touch of red. [strain] runs from 0 to 1, where 1 is
-/// for a budget that is exceeded.
-Color strainedHero(Palette p, double strain) {
-  final channels = [p.hero.r, p.hero.g, p.hero.b]..sort();
-  // A black card looks red with a little. A coloured one needs more.
-  final most = min(0.95, 0.35 + channels.last - channels.first);
-  return Color.lerp(
-    p.hero,
-    // A pale red under dark words, and a deep one under light words.
-    p.heroInk.computeLuminance() < 0.5
-        ? const Color(0xFFFF9185)
-        : const Color(0xFFA00A20),
-    most * strain,
-  )!;
-}
+/// A red glow in the top right corner of the strong card. [strength] runs from
+/// 0 to 1, where 1 is for a budget that is exceeded.
+RadialGradient glowOf(Palette p, double strength) => RadialGradient(
+  center: Alignment.topRight,
+  // A share of the card's shorter side.
+  radius: 0.4 + 1.2 * strength,
+  colors: [Color.lerp(p.hero, _glowRed(p), strength)!, p.hero],
+);
+
+/// The red that the words on the strong card can be read on.
+Color _glowRed(Palette p) => p.heroInk.computeLuminance() < 0.5
+    ? const Color(0xFFFF5A4F)
+    : const Color(0xFFDC1636);
 
 /// What is left of this month's budget, and how much that is per day.
 class BudgetCard extends StatelessWidget {
@@ -41,7 +39,13 @@ class BudgetCard extends StatelessWidget {
     final currency = context.store.currency;
     String money(int amount) => formatMoney(amount, currency);
     final month = monthNames[now.month - 1];
-    final quiet = TextStyle(fontSize: 15, color: c.heroMute);
+    // A weak glow looks brown on black, so it grows fast at first.
+    final glow = s.exceeded ? 1.0 : 0.85 * sqrt(s.strain);
+    final quiet = TextStyle(
+      fontSize: 15,
+      // Stronger where the glow reaches it.
+      color: Color.lerp(c.heroMute, c.heroInk, 0.7 * glow),
+    );
     final small = quiet.copyWith(fontSize: 13);
     final usedBars = (s.used.clamp(0, 1) * s.days).round();
     Widget figure(int amount, Color color) => FittedBox(
@@ -58,7 +62,8 @@ class BudgetCard extends StatelessWidget {
       ),
     );
     return Panel(
-      color: strainedHero(c, s.exceeded ? 1 : 0.8 * s.strain),
+      color: c.hero,
+      gradient: glow == 0 ? null : glowOf(c, glow),
       padding: const EdgeInsets.all(20),
       gap: 14,
       children: [

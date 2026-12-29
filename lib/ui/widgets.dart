@@ -49,12 +49,16 @@ class Panel extends StatelessWidget {
     super.key,
     required this.children,
     this.color,
+    this.gradient,
     this.padding = const EdgeInsets.all(16),
     this.gap = 12,
   });
 
   final List<Widget> children;
   final Color? color;
+
+  /// Painted over [color].
+  final Gradient? gradient;
   final EdgeInsets padding;
   final double gap;
 
@@ -63,7 +67,8 @@ class Panel extends StatelessWidget {
     color: color ?? context.colors.card,
     borderRadius: BorderRadius.circular(20),
     clipBehavior: Clip.antiAlias,
-    child: Padding(
+    child: Ink(
+      decoration: BoxDecoration(gradient: gradient),
       padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

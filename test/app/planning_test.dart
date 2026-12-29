@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/app.dart';
@@ -71,30 +73,88 @@ void main() {
       expect(app.tester.widget<Text>(amount).style!.color, p.expense);
     });
 
-    appTest('turns the card red bit by bit as it runs low', (app) async {
-      Color card() => app.tester
-          .widget<Panel>(
-            find.descendant(
-              of: find.byType(BudgetCard),
-              matching: find.byType(Panel),
-            ),
-          )
-          .color!;
+    appTest('glows red bit by bit as it runs low', (app) async {
+      RadialGradient? glow() =>
+          app.tester
+                  .widget<Panel>(
+                    find.descendant(
+                      of: find.byType(BudgetCard),
+                      matching: find.byType(Panel),
+                    ),
+                  )
+                  .gradient
+              as RadialGradient?;
       await app.store.saveBudget(budgetOf(3100));
       await app.settle();
       final p = app.tester.element(find.byType(BudgetCard)).colors;
-      expect(card(), p.hero);
+      expect(glow(), isNull);
       // An even share is 100 a day. This leaves 50, and then nothing.
       await app.save([record(2900)]);
-      expect(card(), strainedHero(p, 0.4));
+      expect(glow(), glowOf(p, 0.85 * sqrt(0.5)));
       await app.save([record(200)]);
-      expect(card(), strainedHero(p, 0.8));
+      expect(glow(), glowOf(p, 0.85));
       await app.save([record(1)]);
-      expect(card(), strainedHero(p, 1));
-      expect({
-        for (final s in [0.0, 0.4, 0.8, 1.0]) strainedHero(p, s),
-      }, hasLength(4));
+      expect(glow(), glowOf(p, 1));
     });
+
+    for (final scale in [1.0, 2.0]) {
+      for (final spent in [2900, 3100, 3101]) {
+        appTest('is easy to read with $spent of 3100 spent, text x$scale', (
+          app,
+        ) async {
+          await app.store.saveBudget(budgetOf(3100));
+          await app.save([record(spent)]);
+          for (final theme in palettes.keys) {
+            for (final mode in Brightness.values) {
+              await app.store.setTheme(theme);
+              app.tester.platformDispatcher.platformBrightnessTestValue = mode;
+              await app.settle();
+              final card = find.byType(BudgetCard);
+              final box = app.tester.getRect(card);
+              final glow =
+                  app.tester
+                          .widget<Panel>(
+                            find.descendant(
+                              of: card,
+                              matching: find.byType(Panel),
+                            ),
+                          )
+                          .gradient!
+                      as RadialGradient;
+              final p = app.tester.element(card).colors;
+              for (final e
+                  in find
+                      .descendant(of: card, matching: find.byType(Text))
+                      .evaluate()) {
+                final text = e.widget as Text;
+                final color = text.style?.color;
+                // Red words sit on a card of their own.
+                if (color == null || color == p.expense) continue;
+                // The end of the words, where the glow is the strongest.
+                final from = app.tester.getRect(find.byWidget(text)).topRight;
+                final far =
+                    (from - box.topRight).distance /
+                    (glow.radius * box.shortestSide);
+                final behind = Color.lerp(
+                  glow.colors.first,
+                  glow.colors.last,
+                  far.clamp(0, 1),
+                )!;
+                final light = [
+                  color.computeLuminance(),
+                  behind.computeLuminance(),
+                ]..sort();
+                expect(
+                  (light[1] + 0.05) / (light[0] + 0.05),
+                  greaterThan(4.5),
+                  reason: '"${text.data}" in $theme, ${mode.name}',
+                );
+              }
+            }
+          }
+        }, textScale: scale);
+      }
+    }
 
     appTest('sets aside bills to come', (app) async {
       await app.store.saveRecurring(

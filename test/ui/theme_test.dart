@@ -27,18 +27,20 @@ void main() {
         }
       });
 
-      test('$name in $mode is easy to read when the budget runs low', () {
-        for (final strain in [0.25, 0.5, 0.75, 1.0]) {
-          final card = strainedHero(p, strain);
-          expect(card, isNot(p.hero));
-          expect(_contrast(p.heroInk, card), greaterThan(4.5));
-          expect(_contrast(p.heroMute, card), greaterThan(4.5));
+      test('$name in $mode has a red glow the title can be read on', () {
+        for (final strength in [0.25, 0.5, 0.75, 1.0]) {
+          final [corner, end] = glowOf(p, strength).colors;
+          expect(end, p.hero);
+          expect(corner, isNot(p.hero));
+          for (final at in [0.0, 0.25, 0.5, 0.75]) {
+            final behind = Color.lerp(corner, p.hero, at)!;
+            expect(_contrast(p.heroInk, behind), greaterThan(4.5));
+          }
         }
-        expect(strainedHero(p, 0), p.hero);
-        // Red is the strongest colour in it well before it is exceeded.
-        final low = strainedHero(p, 0.8);
-        expect(low.r, greaterThan(low.g));
-        expect(low.r, greaterThan(low.b * 1.3));
+        // A true red once the budget is exceeded, not brown, orange or pink.
+        final red = HSLColor.fromColor(glowOf(p, 1).colors.first);
+        expect(red.hue, anyOf(greaterThan(345), lessThan(5)));
+        expect(red.saturation, greaterThan(0.7));
       });
 
       test('$name in $mode has a red that is not orange or pink', () {
