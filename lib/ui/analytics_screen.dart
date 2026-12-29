@@ -411,10 +411,10 @@ class _Picked extends StatelessWidget {
   );
 }
 
-/// The soft red of an overspent amount on the strong card.
-Color overspentColor(Palette p) => p.heroInk.computeLuminance() < 0.5
-    ? const Color(0xFFA30F22)
-    : const Color(0xFFFFB3B8);
+/// The strong card when more was spent than earned, the same in every theme.
+const overspentCard = Color(0xFFC8102E);
+const overspentInk = Color(0xFFFFFFFF);
+const overspentMute = Color(0xFFFFE0E3);
 
 /// What was saved or overspent, with the income and expenses behind it.
 class _SavedCard extends StatelessWidget {
@@ -444,7 +444,10 @@ class _SavedCard extends StatelessWidget {
     final c = context.colors;
     final net = a.totals.net;
     final isAll = a.period.mode == PeriodMode.all;
-    final quiet = TextStyle(fontSize: 14, color: c.heroMute);
+    final (color, ink, mute) = a.isOverspentForSure
+        ? (overspentCard, overspentInk, overspentMute)
+        : (c.hero, c.heroInk, c.heroMute);
+    final quiet = TextStyle(fontSize: 14, color: mute);
     final comparison = _comparison(context);
     Widget side(String label, EntryType type, int amount) => Expanded(
       child: Column(
@@ -454,14 +457,14 @@ class _SavedCard extends StatelessWidget {
           FitAmount(
             Text(
               amount == 0 ? '0' : signedAmount(context, type, amount),
-              style: context.amount.copyWith(fontSize: 18, color: c.heroInk),
+              style: context.amount.copyWith(fontSize: 18, color: ink),
             ),
           ),
         ],
       ),
     );
     return Panel(
-      color: c.hero,
+      color: color,
       padding: const EdgeInsets.all(20),
       children: [
         Column(
@@ -480,7 +483,7 @@ class _SavedCard extends StatelessWidget {
                   height: 1.2,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -1.1,
-                  color: net < 0 ? overspentColor(c) : c.heroInk,
+                  color: ink,
                 ),
               ),
             ),

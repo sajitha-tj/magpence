@@ -10,6 +10,56 @@ void main() {
   Analysis analyse(Period p, DateTime now, List<Entry> entries) =>
       Analysis(p, now: now, entries: entries);
 
+  group('is overspent for sure', () {
+    final now = DateTime(2026, 12, 31, 23);
+    Entry spent(DateTime when) => record(10, when: when);
+    bool sure(Period p, List<Entry> entries, [DateTime? at]) =>
+        analyse(p, at ?? now, entries).isOverspentForSure;
+
+    test('in a month once it is over', () {
+      final entries = [spent(DateTime(2026, 12, 3))];
+      expect(sure(december, entries), isFalse);
+      expect(sure(december, entries, DateTime(2027)), isTrue);
+      final even = [
+        ...entries,
+        record(10, type: EntryType.income, when: DateTime(2026, 12, 4)),
+      ];
+      expect(sure(december, even, DateTime(2027)), isFalse);
+      expect(sure(december, [], DateTime(2027)), isFalse);
+    });
+
+    test('in a year or all time with two months of records', () {
+      for (final (first, last, expected) in [
+        (DateTime(2026, 11), DateTime(2026, 12, 30, 23), false),
+        (DateTime(2026, 11, 1, 23), DateTime(2026, 12, 31), true),
+        (DateTime(2026, 6, 10), DateTime(2026, 8, 8), false),
+        (DateTime(2026, 6, 10), DateTime(2026, 8, 9), true),
+        (DateTime(2026, 12, 3), DateTime(2026, 12, 3), false),
+      ]) {
+        for (final mode in [PeriodMode.year, PeriodMode.all]) {
+          expect(
+            sure(Period(mode, 2026, 12), [spent(last), spent(first)]),
+            expected,
+            reason: '$mode, $first to $last',
+          );
+        }
+      }
+    });
+
+    test('counts only the records of that year', () {
+      final entries = [spent(DateTime(2025, 3)), spent(DateTime(2026, 12, 3))];
+      expect(sure(const Period(PeriodMode.year, 2026, 12), entries), isFalse);
+      expect(sure(const Period(PeriodMode.all, 2026, 12), entries), isTrue);
+    });
+
+    test('with two months that end in a short February', () {
+      const all = Period(PeriodMode.all, 2026, 12);
+      final first = spent(DateTime(2025, 12, 31));
+      expect(sure(all, [first, spent(DateTime(2026, 2, 26))]), isFalse);
+      expect(sure(all, [first, spent(DateTime(2026, 2, 27))]), isTrue);
+    });
+  });
+
   group('a month that is not over', () {
     final now = DateTime(2026, 12, 29, 15);
 

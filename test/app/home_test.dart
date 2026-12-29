@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
 import 'package:magpence/ui/home_screen.dart';
 import 'package:magpence/ui/theme.dart';
+import 'package:magpence/ui/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/app.dart';
@@ -62,6 +63,18 @@ void main() {
     await app.seesIn('Accounts', '−Rs 100');
     await app.seesIn('Accounts', 'Rs 500');
     app.doesNotSee('Old card');
+  });
+
+  appTest('shows the balance of a single account only once', (app) async {
+    await app.save([record(100)]);
+    final card = find.ancestor(
+      of: find.text('Accounts'),
+      matching: find.byType(Panel),
+    );
+    Finder inCard(String text) =>
+        find.descendant(of: card, matching: find.text(text));
+    await app.scrollTo(find.text('Accounts'));
+    expect(inCard('−Rs 100'), findsOneWidget);
   });
 
   appTest('opens a category of this month', (app) async {

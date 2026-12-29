@@ -44,19 +44,12 @@ void main() {
         expect(_contrast(perDayColor(p), p.hero), greaterThan(3));
       });
 
-      test(
-        '$name in $mode has a red overspent amount that is easy to read',
-        () {
-          final red = overspentColor(p);
-          // Large and bold, so 3 is enough.
-          expect(_contrast(red, p.hero), greaterThan(3));
-          expect(red.r, greaterThan(red.g));
-          expect(
-            HSLColor.fromColor(red).hue,
-            anyOf(greaterThan(345), lessThan(5)),
-          );
-        },
-      );
+      test('$name in $mode has a red overspent card that stands out', () {
+        expect(_contrast(overspentInk, overspentCard), greaterThan(4.5));
+        expect(_contrast(overspentMute, overspentCard), greaterThan(4.5));
+        expect(_contrast(overspentCard, p.bg), greaterThan(3));
+        expect(overspentCard, isNot(p.hero));
+      });
 
       test('$name in $mode has quiet colours for saved and lost', () {
         final (saved, lost) = (netColor(p, 1), netColor(p, -1));

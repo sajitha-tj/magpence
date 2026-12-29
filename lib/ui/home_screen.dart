@@ -271,6 +271,10 @@ class HomeScreen extends StatelessWidget {
             Text('Recent transactions', style: context.title),
             TextButton(
               onPressed: () => openTransactions(),
+              // Ends in line with the amounts below it.
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.only(left: 12),
+              ),
               child: const Text('See all'),
             ),
           ),
@@ -526,23 +530,67 @@ class _AccountsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final accounts = store.activeAccounts;
     final total = accounts.fold(0, (sum, a) => sum + store.balanceOf(a.id));
+    final c = context.colors;
     return Panel(
-      gap: 8,
+      // The row at the bottom reaches the edges of the card.
+      padding: const EdgeInsets.only(top: 16),
       children: [
-        _between(
-          Text('Accounts', style: context.title),
-          Text(formatMoney(total, store.currency), style: context.amount),
-        ),
-        for (final a in accounts)
-          _between(
-            Text(a.name, overflow: TextOverflow.ellipsis),
-            BalanceText(store.balanceOf(a.id)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              _between(
+                Text('Accounts', style: context.title),
+                // With one account, this would only say the same amount twice.
+                accounts.length > 1
+                    ? BalanceText(total, style: context.amount)
+                    : const SizedBox(),
+              ),
+              for (final a in accounts)
+                Row(
+                  spacing: 12,
+                  children: [
+                    IconBadge(a.icon, c.link),
+                    Expanded(
+                      child: _between(
+                        Text(a.name, overflow: TextOverflow.ellipsis),
+                        BalanceText(store.balanceOf(a.id)),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
           ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton(
-            onPressed: onOpen,
-            child: const Text('Open accounts'),
+        ),
+        // Its own button, so that a screen reader doesn't read the whole card.
+        Semantics(
+          container: true,
+          button: true,
+          child: InkWell(
+            onTap: onOpen,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: c.line)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Open accounts',
+                      style: TextStyle(
+                        color: c.link,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  MagIcon('right', size: 20, color: c.link),
+                ],
+              ),
+            ),
           ),
         ),
       ],

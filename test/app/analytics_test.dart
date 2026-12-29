@@ -57,17 +57,40 @@ void main() {
       app.sees('Rs 70');
       Color? amount(String text) =>
           app.tester.widget<Text>(find.text(text)).style?.color;
+      Color? card(String text) => app.tester
+          .widget<Panel>(
+            find.ancestor(of: find.text(text), matching: find.byType(Panel)),
+          )
+          .color;
       final colors = palettes['magpie']!.$1;
-      expect(amount('Rs 70'), overspentColor(colors));
+      expect(amount('Rs 70'), overspentInk);
+      expect(card('Rs 70'), overspentCard);
       app.sees('You saved Rs 270 in May');
       await app.button('Earlier');
       expect(amount('Rs 270'), colors.heroInk);
+      expect(card('Rs 270'), colors.hero);
       app.sees('You overspent Rs 100 in April');
       await app.button('Earlier');
       app.sees('Rs 20 less than in March');
       await app.button('Earlier');
       expect(find.textContaining('than'), findsNothing);
     });
+  });
+
+  appTest('an overspent month that is not over keeps its colour', (app) async {
+    await app.save([record(47, when: on(12, 5))]);
+    await app.tab('Analytics');
+    for (final (tab, title) in [
+      ('Month', 'Overspent in December'),
+      ('Year', 'Overspent in 2026'),
+      ('All', 'Overspent in all'),
+    ]) {
+      await app.tap(tab);
+      final card = app.tester.widget<Panel>(
+        find.ancestor(of: find.text(title), matching: find.byType(Panel)),
+      );
+      expect(card.color, palettes['magpie']!.$1.hero, reason: tab);
+    }
   });
 
   group('the period', () {
@@ -315,6 +338,8 @@ void main() {
   });
 
   appTest('accounts open from Home', (app) async {
+    await app.scrollTo(find.text('Open accounts'));
+    expect(find.bySemanticsLabel('Open accounts'), findsOneWidget);
     await app.tap('Open accounts');
     app.sees('Total balance');
   });

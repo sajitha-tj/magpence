@@ -3,6 +3,19 @@ import 'dart:math';
 import 'entry.dart';
 import 'period.dart';
 
+/// Whether there are two months from the first record to the last, with both of
+/// those days: 1 November to 31 December, or 10 November to 9 January.
+bool _coverTwoMonths(List<Entry> entries) {
+  if (entries.isEmpty) return false;
+  final days = [for (final e in entries) e.when]..sort();
+  final (first, last) = (days.first, days.last);
+  final after = DateTime(last.year, last.month, last.day + 1);
+  // Two months after 31 December is the end of February, not 3 March.
+  final end = DateTime(first.year, first.month + 3, 0).day;
+  final goal = DateTime(first.year, first.month + 2, min(first.day, end));
+  return !after.isBefore(goal);
+}
+
 /// The numbers behind the Analytics screen for one month or year, next to the
 /// month or year before it. All time has nothing before it.
 ///
@@ -34,6 +47,15 @@ class Analysis {
 
   late final Totals totals = Totals.of(entries);
   late final Totals totalsBefore = Totals.of(before);
+
+  /// Whether to warn that more was spent than earned. A month that is still
+  /// going on may get its income later, and a few weeks say little about a year
+  /// or about all time, so those don't count yet.
+  bool get isOverspentForSure {
+    if (totals.net >= 0) return false;
+    if (period.mode == PeriodMode.month) return !period.contains(now);
+    return _coverTwoMonths(entries);
+  }
 
   bool get isEmpty => entries.isEmpty;
   bool get canCompare => before.isNotEmpty;

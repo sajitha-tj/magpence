@@ -10,7 +10,7 @@ import 'widgets.dart';
 Future<String> _readVersion() async {
   final pubspec = await rootBundle.loadString('pubspec.yaml');
   return RegExp(
-    r'^version: ([\d.]+)',
+    r'^version: ([^+\s]+)',
     multiLine: true,
   ).firstMatch(pubspec)![1]!;
 }
