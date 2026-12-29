@@ -1,11 +1,10 @@
-import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/entry.dart';
 import '../domain/entry_filter.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
-import 'entry_view.dart';
+import 'day_panel.dart';
 import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -52,7 +51,6 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
     final c = context.colors;
     final period = widget.period;
     final filter = widget.filter;
-    final now = clock.now();
     final found = store.entries
         .where(
           (e) => period.contains(e.when) && filter.matches(e, store.searchText),
@@ -60,11 +58,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
         .toList();
     final totals = Totals.of(found);
 
-    final days = <List<Entry>>[];
-    for (final e in found) {
-      if (days.isEmpty || !sameDay(days.last.first.when, e.when)) days.add([]);
-      days.last.add(e);
-    }
+    final days = splitByDay(found);
 
     final header = [
       Text('Transactions', style: context.heading),
@@ -167,34 +161,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, i) {
         if (i < header.length) return header[i];
-        final day = days[i - header.length];
-        final net = Totals.of(day).net;
-        final date = day.first.when;
-        return Panel(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-          gap: 0,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    sameDay(date, now) ? 'Today' : shortDate(date, now),
-                    style: context.muted,
-                  ),
-                ),
-                FitAmount(
-                  Text(
-                    '${net > 0 ? '+' : ''}'
-                    '${formatNumber(net, store.currency)}',
-                    style: context.muted,
-                  ),
-                ),
-              ],
-            ),
-            for (final e in day)
-              EntryTile(e, onTap: () => openEntryView(context, e)),
-          ],
-        );
+        return DayPanel(days[i - header.length]);
       },
     );
   }

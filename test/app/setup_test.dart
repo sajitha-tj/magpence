@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
 import 'package:magpence/ui/theme.dart';
+import 'package:magpence/ui/icons.dart';
+import 'package:magpence/ui/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/app.dart';
@@ -493,6 +495,7 @@ void main() {
       app.sees('#trip');
       app.sees('0 records');
       await app.tap('#trip');
+      await app.button('Rename tag');
       await app.tester.enterText(find.byType(TextField).last, 'holiday');
       await app.tap('Save');
       app.sees('#holiday');
@@ -504,6 +507,7 @@ void main() {
       await app.store.addTag('work');
       await open(app);
       await app.tap('#trip');
+      await app.button('Rename tag');
       final name = find.byType(TextField).last;
       await app.tester.enterText(name, ' #, ');
       await app.tap('Save');
@@ -516,7 +520,7 @@ void main() {
       await app.tester.enterText(name, 'Trip,');
       await app.doubleTap('Save');
       expect(app.store.tag(trip)!.name, 'Trip');
-      // Still on the list of tags, not back in Settings.
+      // Still on the page of the tag, not back at the list.
       app.sees('#Trip');
     });
 
@@ -524,6 +528,7 @@ void main() {
       final trip = await app.store.addTag('trip');
       await open(app);
       await app.tap('#trip');
+      await app.button('Rename tag');
       final name = find.byType(TextField).last;
       await app.tester.enterText(name, 'holiday');
       final enter = app.tester.widget<TextField>(name).onSubmitted!;
@@ -532,6 +537,110 @@ void main() {
       await app.settle();
       expect(app.store.tag(trip)!.name, 'holiday');
       app.sees('#holiday');
+    });
+
+    appTest('show the income and the expenses they add up to', (app) async {
+      final bank = await app.addAccount('Bank');
+      final work = await app.store.addTag('work');
+      final trip = await app.store.addTag('trip');
+      final moved = await app.store.addTag('moved');
+      await app.save([
+        record(100, tags: [work]),
+        record(50.5, tags: [work, trip], when: DateTime(2025, 3, 2)),
+        record(900, type: EntryType.income, tags: [work]),
+        record(7000, id: 'gone', tags: [work]),
+        record(20, type: EntryType.transfer, to: bank, tags: [moved]),
+        record(3),
+      ]);
+      await app.store.moveToTrash('gone');
+      await open(app);
+
+      // The amounts on the line of a tag, with their arrows.
+      List<(String, String, Color?)> amounts(String tag) => [
+        for (final row
+            in find
+                .descendant(
+                  of: find.ancestor(
+                    of: find.text('#$tag'),
+                    matching: find.byType(InkWell),
+                  ),
+                  matching: find.byType(FitAmount),
+                )
+                .evaluate())
+          (
+            app.tester
+                .widget<MagIcon>(
+                  find.descendant(
+                    of: find.byElementPredicate((e) => e == row),
+                    matching: find.byType(MagIcon),
+                  ),
+                )
+                .name,
+            app.tester
+                .widget<Text>(
+                  find.descendant(
+                    of: find.byElementPredicate((e) => e == row),
+                    matching: find.byType(Text),
+                  ),
+                )
+                .data!,
+            app.tester
+                .widget<Text>(
+                  find.descendant(
+                    of: find.byElementPredicate((e) => e == row),
+                    matching: find.byType(Text),
+                  ),
+                )
+                .style!
+                .color,
+          ),
+      ];
+      final c = app.tester.element(find.text('#work')).colors;
+      expect(amounts('work'), [
+        ('rise', 'Rs 900', c.income),
+        ('fall', 'Rs 150.50', c.expense),
+      ]);
+      expect(amounts('trip'), [('fall', 'Rs 50.50', c.expense)]);
+      // A transfer is neither income nor an expense.
+      expect(amounts('moved'), isEmpty);
+      app.sees('3 records');
+
+      // Nothing is left empty at the end of the line.
+      final button = app.tester.getRect(find.byTooltip('Remove tag work'));
+      expect(button.right, greaterThan(390 - 16 - 8));
+    });
+
+    appTest('open all their records, from any time', (app) async {
+      final work = await app.store.addTag('work');
+      await app.save([
+        record(100, note: 'Desk', tags: [work]),
+        record(50, note: 'Lamp', tags: [work], when: DateTime(2025, 3, 2)),
+        record(3, note: 'Tea'),
+      ]);
+      await open(app);
+      await app.tap('#work');
+      app.sees('2 records');
+      app.sees('Rs 150');
+      app.sees('Desk');
+      app.sees('Lamp');
+      app.sees('Sun 2 Mar 2025');
+      app.doesNotSee('Tea');
+
+      // A record opens from here, and the total follows a change to it.
+      await app.edit('Lamp');
+      await app.keys('⌫⌫70');
+      await app.tap('Save changes');
+      app.sees('Rs 170');
+      await app.back();
+      app.sees('Rs 170');
+      app.sees('2 records');
+    });
+
+    appTest('say so when they have no records', (app) async {
+      await app.store.addTag('trip');
+      await open(app);
+      await app.tap('#trip');
+      app.sees('No records with this tag');
     });
 
     appTest('ask before they come off records', (app) async {

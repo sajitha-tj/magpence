@@ -134,12 +134,14 @@ void main() {
 
       await app.tap('Tags');
       await app.tap('#a tag with quite a long name');
+      await app.button('Rename tag');
       // This form opens with the phone's keyboard.
       app.tester.view.viewInsets = FakeViewPadding(bottom: size.height * 0.45);
       await app.settle();
       await form('Rename tag', error: 'Give the tag a name');
       app.tester.view.viewInsets = FakeViewPadding.zero;
       await app.settle();
+      await app.back();
       await app.back();
 
       await app.add();
@@ -211,6 +213,11 @@ void main() {
         );
         await app.settle();
         await app.tap(screen);
+        if (screen == 'Tags') {
+          await app.tap('#a tag with quite a long name');
+          await scrollThrough();
+          await app.back();
+        }
         await app.back();
       }
     });
