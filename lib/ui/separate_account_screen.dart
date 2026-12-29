@@ -98,6 +98,7 @@ class SeparateAccountScreen extends StatelessWidget {
           'No records yet',
           'They are shown only here, and don’t count in Home, budgets or '
               'Analytics.',
+          icon: 'coins',
         ),
     ];
     return Scaffold(

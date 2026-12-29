@@ -32,6 +32,7 @@ class TrashScreen extends StatelessWidget {
               const EmptyNote(
                 'The trash is empty',
                 'Records you delete stay here for $trashDays days.',
+                icon: 'trash',
               )
             else ...[
               Text(

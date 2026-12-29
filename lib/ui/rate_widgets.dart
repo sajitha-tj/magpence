@@ -47,6 +47,46 @@ String? aboutWorth(AppStore store, String accountId) {
       : '≈ ${formatMoney(wholeUnits(worth), store.currency)}';
 }
 
+/// What the separate accounts hold, and what there is with them, as
+/// `+ ≈ Rs 330,250 in separate accounts` and `≈ Rs 378,360 in all`. Money that
+/// has no rate is named in its own currency. Null without such accounts.
+(String, String)? separateTotal(AppStore store) {
+  final accounts = store.activeAccounts.where((a) => a.separate).toList();
+  if (accounts.isEmpty) return null;
+  var worth = 0;
+  var about = false;
+  var known = false;
+  final unknown = <String, int>{};
+  for (final a in accounts) {
+    final c = store.currencyOf(a.id);
+    final value = store.worthOf(a.id);
+    if (value == null) {
+      unknown[c.code] = (unknown[c.code] ?? 0) + store.balanceOf(a.id);
+      continue;
+    }
+    known = true;
+    worth += value;
+    about = about || c.code != store.currency.code;
+  }
+  final ordinary = store.ordinaryAccounts.fold(
+    0,
+    (sum, a) => sum + store.balanceOf(a.id),
+  );
+  String money(int amount) => about
+      ? '≈ ${formatMoney(wholeUnits(amount), store.currency)}'
+      : formatMoney(amount, store.currency);
+  final others = [
+    for (final MapEntry(:key, :value) in unknown.entries)
+      formatMoney(value, currencyByCode(key)),
+  ];
+  final separate = [if (known) money(worth), ...others].join(' + ');
+  final all = [money(ordinary + worth), ...others].join(' + ');
+  return (
+    '${worth < 0 ? '' : '+ '}$separate in separate accounts',
+    '$all in all',
+  );
+}
+
 /// Asks before the app uses the internet for the first time. Nothing is looked
 /// up before the answer is yes.
 Future<bool> askForLiveRates(BuildContext context) async {

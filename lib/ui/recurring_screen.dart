@@ -42,6 +42,7 @@ class RecurringScreen extends StatelessWidget {
                 'Nothing repeats yet',
                 'Add rent, bills or a salary once, and Magpence records them '
                     'on their dates.',
+                icon: 'repeat',
               )
             else
               Text(

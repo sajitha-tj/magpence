@@ -80,6 +80,13 @@ class AccountsScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (separateTotal(store) case (final separate, final all)) ...[
+                  Text(
+                    separate,
+                    style: TextStyle(color: context.colors.heroMute),
+                  ),
+                  Text(all, style: TextStyle(color: context.colors.heroMute)),
+                ],
               ],
             ),
             const SizedBox(height: 12),

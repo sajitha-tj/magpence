@@ -84,6 +84,23 @@ void main() {
           await app.type('Search currencies', '');
           await app.tap('Confirm Sri Lankan rupee');
           app.sees('Nothing recorded yet');
+          final page = find.byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          );
+          await app.tab('Transactions');
+          await app.tester.scrollUntilVisible(
+            find.text('Nothing recorded yet'),
+            100,
+            scrollable: page.first,
+          );
+          await app.tab('Analytics');
+          app.sees('Nothing to show yet');
+          // Below the edge of a low screen, where it can be scrolled to.
+          await app.tester.scrollUntilVisible(
+            find.text('Import a file'),
+            100,
+            scrollable: page.first,
+          );
         },
       );
     }

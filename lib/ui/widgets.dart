@@ -461,16 +461,29 @@ class LinkRow extends StatelessWidget {
 
 /// Said in place of a list that has nothing in it.
 class EmptyNote extends StatelessWidget {
-  const EmptyNote(this.title, this.text, {super.key});
+  const EmptyNote(this.title, this.text, {super.key, this.icon});
 
   final String title;
   final String text;
+  final String? icon;
 
   @override
   Widget build(BuildContext context) => Panel(
     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
     gap: 4,
     children: [
+      if (icon case final icon?)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Center(
+            child: MagIcon(
+              icon,
+              size: 44,
+              weight: 1.1,
+              color: context.colors.link,
+            ),
+          ),
+        ),
       Text(title, textAlign: TextAlign.center, style: context.title),
       Text(text, textAlign: TextAlign.center, style: context.muted),
     ],

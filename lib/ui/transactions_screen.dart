@@ -151,6 +151,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> {
             ? const EmptyNote(
                 'Nothing recorded yet',
                 'Tap the plus button to add your first record.',
+                icon: 'list',
               )
             : const EmptyNote(
                 'Nothing matches',

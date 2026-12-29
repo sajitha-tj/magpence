@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,6 +13,7 @@ import 'budget_screen.dart';
 import 'charts.dart';
 import 'entry_screen.dart';
 import 'entry_view.dart';
+import 'export_screen.dart';
 import 'home_screen.dart';
 import 'icons.dart';
 import 'period_bar.dart';
@@ -65,19 +68,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         Text('Analytics', style: context.heading),
         const SizedBox(height: 12),
         if (store.entries.isEmpty)
-          Panel(
-            children: [
-              _Heading(
-                'Nothing to show yet',
-                'Add a few expenses or incomes and your charts will appear '
-                    'here.',
-              ),
-              FilledButton(
-                onPressed: () => openEntryScreen(context),
-                child: const Text('Add a transaction'),
-              ),
-            ],
-          )
+          const _Empty()
         else ...[
           Segmented(
             options: const {
@@ -319,6 +310,59 @@ void _openRecords(
 );
 
 /// A card's title with a quiet line below it.
+/// Said before there is a record, with the two ways to get one.
+class _Empty extends StatefulWidget {
+  const _Empty();
+
+  @override
+  State<_Empty> createState() => _EmptyState();
+}
+
+class _EmptyState extends State<_Empty> with OneAtATime<_Empty> {
+  @override
+  Widget build(BuildContext context) => Padding(
+    // About the middle of the screen, or right below the title on a low one.
+    padding: EdgeInsets.only(
+      top: max(0, MediaQuery.sizeOf(context).height * 0.3 - 170),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: MagIcon(
+            'box',
+            size: 150,
+            weight: 0.5,
+            color: context.colors.link,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Nothing to show yet',
+          textAlign: TextAlign.center,
+          style: context.title,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Your charts appear here after your first expense or income.',
+          textAlign: TextAlign.center,
+          style: context.muted,
+        ),
+        const SizedBox(height: 20),
+        FilledButton(
+          onPressed: () => openEntryScreen(context),
+          child: const Text('Add a transaction'),
+        ),
+        const SizedBox(height: 10),
+        OutlinedButton(
+          onPressed: () => once(() => importRecords(context)),
+          child: const Text('Import a file'),
+        ),
+      ],
+    ),
+  );
+}
+
 class _Heading extends StatelessWidget {
   const _Heading(this.title, this.text, {this.color});
 

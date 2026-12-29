@@ -77,6 +77,7 @@ class _TagsScreenState extends State<TagsScreen> {
               const EmptyNote(
                 'No tags yet',
                 'Tags group records across categories, like a trip or work.',
+                icon: 'tag',
               )
             else
               Panel(

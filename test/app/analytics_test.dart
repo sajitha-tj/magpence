@@ -326,6 +326,7 @@ void main() {
     await app.tab('Analytics');
     app.sees('Nothing to show yet');
     app.doesNotSee('Month');
+    app.sees('Import a file');
     await app.tap(find.widgetWithText(FilledButton, 'Add a transaction'));
     expect(find.byKey(const ValueKey('key 1')), findsOneWidget);
   });

@@ -13,6 +13,25 @@ import 'period_bar.dart';
 import 'scope.dart';
 import 'widgets.dart';
 
+/// Asks for a file, and opens what is in it.
+Future<void> importRecords(BuildContext context) async {
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final file = await openFile();
+    if (file == null) return;
+    final rows = sheetFromFile(file.bytes);
+    if (!rows.any((r) => r.any((c) => c.trim().isNotEmpty))) {
+      throw const FileProblem('There is nothing in this file.');
+    }
+    await navigator.push(
+      MaterialPageRoute<void>(builder: (_) => ImportScreen(file.name, rows)),
+    );
+  } on FileProblem catch (e) {
+    say(messenger, e.text);
+  }
+}
+
 /// The way to the two things that a spreadsheet is for.
 class ExportImportScreen extends StatefulWidget {
   const ExportImportScreen({super.key});
@@ -23,24 +42,6 @@ class ExportImportScreen extends StatefulWidget {
 
 class _ExportImportScreenState extends State<ExportImportScreen>
     with OneAtATime {
-  Future<void> _import() async {
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final file = await openFile();
-      if (file == null) return;
-      final rows = sheetFromFile(file.bytes);
-      if (!rows.any((r) => r.any((c) => c.trim().isNotEmpty))) {
-        throw const FileProblem('There is nothing in this file.');
-      }
-      await navigator.push(
-        MaterialPageRoute<void>(builder: (_) => ImportScreen(file.name, rows)),
-      );
-    } on FileProblem catch (e) {
-      say(messenger, e.text);
-    }
-  }
-
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Export and import')),
@@ -65,7 +66,7 @@ class _ExportImportScreenState extends State<ExportImportScreen>
                 leading: const MagIcon('into'),
                 title: 'Import records',
                 subtitle: 'From an Excel or CSV file, from any app',
-                onTap: () => once(_import),
+                onTap: () => once(() => importRecords(context)),
               ),
             ],
           ),

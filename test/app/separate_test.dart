@@ -44,6 +44,39 @@ void main() {
     app.doesNotSee('USD savings');
   });
 
+  appTest('the total says what is kept separate', (app) async {
+    await app.save([record(1000.5, type: EntryType.income)]);
+    await app.accounts();
+    expect(find.textContaining('in separate accounts'), findsNothing);
+    expect(find.textContaining('in all'), findsNothing);
+    await app.back();
+    // In the same currency there is nothing to guess.
+    await app.store.saveAccount(
+      name: 'Rainy days',
+      icon: 'bank',
+      openingBalance: 500000,
+      separate: true,
+    );
+    await app.accounts();
+    await app.seesIn('Total balance', 'Rs 1,000.50');
+    app.sees('+ Rs 500 in separate accounts');
+    app.sees('Rs 1,500.50 in all');
+    await app.addDollars(opening: 1000);
+    app.sees('+ ≈ Rs 330,500 in separate accounts');
+    app.sees('≈ Rs 331,501 in all');
+    // Without a rate, money is named as it is.
+    await app.store.saveAccount(
+      name: 'Euro',
+      icon: 'bank',
+      openingBalance: 200000,
+      currency: 'EUR',
+      separate: true,
+    );
+    await app.settle();
+    app.sees('+ ≈ Rs 330,500 + €200 in separate accounts');
+    app.sees('≈ Rs 331,501 + €200 in all');
+  });
+
   appTest('money is moved out, and counts as income', (app) async {
     await app.addDollars();
     await openDollars(app);
