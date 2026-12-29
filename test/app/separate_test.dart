@@ -390,7 +390,7 @@ void main() {
       offline = false;
       await pickDollars('USD savings');
       expect(opened, hasLength(2));
-      app.sees(r'$1 = Rs 333.75, live rate of 28 Dec');
+      expect(find.textContaining('333.75'), findsNothing);
       app.doesNotSee(r'Your rate for $1 (Rs)');
       await app.type(r'Opening balance ($)', '100');
       await app.tap('Save');

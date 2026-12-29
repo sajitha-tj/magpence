@@ -376,11 +376,10 @@ class _AccountFormState extends State<_AccountForm>
               'records.',
               style: context.muted,
             ),
-          if (foreign && _lookingUp != null)
-            Text('Looking up the rate…', style: context.muted)
-          else if (foreign && store.rateOf(_currency.code) != null)
-            Text(rateLine(store, _currency), style: context.muted)
-          else if (foreign) ...[
+          // Only when no rate was found.
+          if (foreign &&
+              _lookingUp == null &&
+              store.rateOf(_currency.code) == null) ...[
             TextField(
               controller: _rate,
               keyboardType: const TextInputType.numberWithOptions(
