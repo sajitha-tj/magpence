@@ -4370,6 +4370,31 @@ class $ExchangeRatesTable extends ExchangeRates
     requiredDuringInsert: false,
   );
   @override
+  late final GeneratedColumnWithTypeConverter<RateUnit, String> unit =
+      GeneratedColumn<String>(
+        'unit',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('one'),
+      ).withConverter<RateUnit>($ExchangeRatesTable.$converterunit);
+  static const VerificationMeta _ownOnlyMeta = const VerificationMeta(
+    'ownOnly',
+  );
+  @override
+  late final GeneratedColumn<bool> ownOnly = GeneratedColumn<bool>(
+    'own_only',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("own_only" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  @override
   List<GeneratedColumn> get $columns => [
     currency,
     base,
@@ -4381,6 +4406,8 @@ class $ExchangeRatesTable extends ExchangeRates
     askedAt,
     address,
     path,
+    unit,
+    ownOnly,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4458,6 +4485,12 @@ class $ExchangeRatesTable extends ExchangeRates
         path.isAcceptableOrUnknown(data['path']!, _pathMeta),
       );
     }
+    if (data.containsKey('own_only')) {
+      context.handle(
+        _ownOnlyMeta,
+        ownOnly.isAcceptableOrUnknown(data['own_only']!, _ownOnlyMeta),
+      );
+    }
     return context;
   }
 
@@ -4507,6 +4540,16 @@ class $ExchangeRatesTable extends ExchangeRates
         DriftSqlType.string,
         data['${effectivePrefix}path'],
       ),
+      unit: $ExchangeRatesTable.$converterunit.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}unit'],
+        )!,
+      ),
+      ownOnly: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}own_only'],
+      )!,
     );
   }
 
@@ -4514,6 +4557,9 @@ class $ExchangeRatesTable extends ExchangeRates
   $ExchangeRatesTable createAlias(String alias) {
     return $ExchangeRatesTable(attachedDatabase, alias);
   }
+
+  static JsonTypeConverter2<RateUnit, String, String> $converterunit =
+      const EnumNameConverter<RateUnit>(RateUnit.values);
 }
 
 class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
@@ -4536,6 +4582,13 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
   /// See [FoundRate.path].
   final String? address;
   final String? path;
+
+  /// What the bank's number is for. Added in version 5.
+  final RateUnit unit;
+
+  /// Whether only the person's own rate is used, and nothing is looked up.
+  /// Added in version 5.
+  final bool ownOnly;
   const ExchangeRateRow({
     required this.currency,
     required this.base,
@@ -4547,6 +4600,8 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
     this.askedAt,
     this.address,
     this.path,
+    required this.unit,
+    required this.ownOnly,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4577,6 +4632,12 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
     if (!nullToAbsent || path != null) {
       map['path'] = Variable<String>(path);
     }
+    {
+      map['unit'] = Variable<String>(
+        $ExchangeRatesTable.$converterunit.toSql(unit),
+      );
+    }
+    map['own_only'] = Variable<bool>(ownOnly);
     return map;
   }
 
@@ -4604,6 +4665,8 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
           ? const Value.absent()
           : Value(address),
       path: path == null && nullToAbsent ? const Value.absent() : Value(path),
+      unit: Value(unit),
+      ownOnly: Value(ownOnly),
     );
   }
 
@@ -4623,6 +4686,10 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
       askedAt: serializer.fromJson<DateTime?>(json['askedAt']),
       address: serializer.fromJson<String?>(json['address']),
       path: serializer.fromJson<String?>(json['path']),
+      unit: $ExchangeRatesTable.$converterunit.fromJson(
+        serializer.fromJson<String>(json['unit']),
+      ),
+      ownOnly: serializer.fromJson<bool>(json['ownOnly']),
     );
   }
   @override
@@ -4639,6 +4706,10 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
       'askedAt': serializer.toJson<DateTime?>(askedAt),
       'address': serializer.toJson<String?>(address),
       'path': serializer.toJson<String?>(path),
+      'unit': serializer.toJson<String>(
+        $ExchangeRatesTable.$converterunit.toJson(unit),
+      ),
+      'ownOnly': serializer.toJson<bool>(ownOnly),
     };
   }
 
@@ -4653,6 +4724,8 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
     Value<DateTime?> askedAt = const Value.absent(),
     Value<String?> address = const Value.absent(),
     Value<String?> path = const Value.absent(),
+    RateUnit? unit,
+    bool? ownOnly,
   }) => ExchangeRateRow(
     currency: currency ?? this.currency,
     base: base ?? this.base,
@@ -4664,6 +4737,8 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
     askedAt: askedAt.present ? askedAt.value : this.askedAt,
     address: address.present ? address.value : this.address,
     path: path.present ? path.value : this.path,
+    unit: unit ?? this.unit,
+    ownOnly: ownOnly ?? this.ownOnly,
   );
   ExchangeRateRow copyWithCompanion(ExchangeRatesCompanion data) {
     return ExchangeRateRow(
@@ -4677,6 +4752,8 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
       askedAt: data.askedAt.present ? data.askedAt.value : this.askedAt,
       address: data.address.present ? data.address.value : this.address,
       path: data.path.present ? data.path.value : this.path,
+      unit: data.unit.present ? data.unit.value : this.unit,
+      ownOnly: data.ownOnly.present ? data.ownOnly.value : this.ownOnly,
     );
   }
 
@@ -4692,7 +4769,9 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
           ..write('fetchedAt: $fetchedAt, ')
           ..write('askedAt: $askedAt, ')
           ..write('address: $address, ')
-          ..write('path: $path')
+          ..write('path: $path, ')
+          ..write('unit: $unit, ')
+          ..write('ownOnly: $ownOnly')
           ..write(')'))
         .toString();
   }
@@ -4709,6 +4788,8 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
     askedAt,
     address,
     path,
+    unit,
+    ownOnly,
   );
   @override
   bool operator ==(Object other) =>
@@ -4723,7 +4804,9 @@ class ExchangeRateRow extends DataClass implements Insertable<ExchangeRateRow> {
           other.fetchedAt == this.fetchedAt &&
           other.askedAt == this.askedAt &&
           other.address == this.address &&
-          other.path == this.path);
+          other.path == this.path &&
+          other.unit == this.unit &&
+          other.ownOnly == this.ownOnly);
 }
 
 class ExchangeRatesCompanion extends UpdateCompanion<ExchangeRateRow> {
@@ -4737,6 +4820,8 @@ class ExchangeRatesCompanion extends UpdateCompanion<ExchangeRateRow> {
   final Value<DateTime?> askedAt;
   final Value<String?> address;
   final Value<String?> path;
+  final Value<RateUnit> unit;
+  final Value<bool> ownOnly;
   final Value<int> rowid;
   const ExchangeRatesCompanion({
     this.currency = const Value.absent(),
@@ -4749,6 +4834,8 @@ class ExchangeRatesCompanion extends UpdateCompanion<ExchangeRateRow> {
     this.askedAt = const Value.absent(),
     this.address = const Value.absent(),
     this.path = const Value.absent(),
+    this.unit = const Value.absent(),
+    this.ownOnly = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ExchangeRatesCompanion.insert({
@@ -4762,6 +4849,8 @@ class ExchangeRatesCompanion extends UpdateCompanion<ExchangeRateRow> {
     this.askedAt = const Value.absent(),
     this.address = const Value.absent(),
     this.path = const Value.absent(),
+    this.unit = const Value.absent(),
+    this.ownOnly = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : currency = Value(currency),
        base = Value(base);
@@ -4776,6 +4865,8 @@ class ExchangeRatesCompanion extends UpdateCompanion<ExchangeRateRow> {
     Expression<DateTime>? askedAt,
     Expression<String>? address,
     Expression<String>? path,
+    Expression<String>? unit,
+    Expression<bool>? ownOnly,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -4789,6 +4880,8 @@ class ExchangeRatesCompanion extends UpdateCompanion<ExchangeRateRow> {
       if (askedAt != null) 'asked_at': askedAt,
       if (address != null) 'address': address,
       if (path != null) 'path': path,
+      if (unit != null) 'unit': unit,
+      if (ownOnly != null) 'own_only': ownOnly,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4804,6 +4897,8 @@ class ExchangeRatesCompanion extends UpdateCompanion<ExchangeRateRow> {
     Value<DateTime?>? askedAt,
     Value<String?>? address,
     Value<String?>? path,
+    Value<RateUnit>? unit,
+    Value<bool>? ownOnly,
     Value<int>? rowid,
   }) {
     return ExchangeRatesCompanion(
@@ -4817,6 +4912,8 @@ class ExchangeRatesCompanion extends UpdateCompanion<ExchangeRateRow> {
       askedAt: askedAt ?? this.askedAt,
       address: address ?? this.address,
       path: path ?? this.path,
+      unit: unit ?? this.unit,
+      ownOnly: ownOnly ?? this.ownOnly,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4854,6 +4951,14 @@ class ExchangeRatesCompanion extends UpdateCompanion<ExchangeRateRow> {
     if (path.present) {
       map['path'] = Variable<String>(path.value);
     }
+    if (unit.present) {
+      map['unit'] = Variable<String>(
+        $ExchangeRatesTable.$converterunit.toSql(unit.value),
+      );
+    }
+    if (ownOnly.present) {
+      map['own_only'] = Variable<bool>(ownOnly.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4873,6 +4978,8 @@ class ExchangeRatesCompanion extends UpdateCompanion<ExchangeRateRow> {
           ..write('askedAt: $askedAt, ')
           ..write('address: $address, ')
           ..write('path: $path, ')
+          ..write('unit: $unit, ')
+          ..write('ownOnly: $ownOnly, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();

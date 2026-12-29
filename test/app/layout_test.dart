@@ -318,7 +318,9 @@ void main() {
         await app.tab('Settings');
         await app.tap('Currency');
         await scrollThrough();
-        await app.tap('Advanced');
+        await app.tap('US dollar');
+        await scrollThrough();
+        await app.tap('My bank');
         await app.type(
           'Address for US dollar',
           'https://rates.bank.lk/api/${'long' * 20}',
@@ -327,6 +329,9 @@ void main() {
         await app.tap('USD, selling rate');
         await scrollThrough();
         await app.tap('Use this rate');
+        await scrollThrough();
+        await app.back();
+        await scrollThrough();
         await app.tap('Live exchange rates');
         await app.tap('Live exchange rates');
       },

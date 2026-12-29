@@ -962,8 +962,10 @@ class AppStore extends ChangeNotifier {
   /// rate of [code] is from.
   bool hasAgreed(String code) {
     final bank = bankAddress(code);
-    return bank == null || _agreedSites.contains(bank.host);
+    return bank == null || hasAgreedTo(bank);
   }
+
+  bool hasAgreedTo(Uri address) => _agreedSites.contains(address.host);
 
   /// Whether the site answered last time, but not with a rate.
   bool rateFailed(String code) {
@@ -977,7 +979,7 @@ class AppStore extends ChangeNotifier {
   /// gives the numbers that could be the rate of [code]. Null when there is
   /// nothing to read, and throws a [SocketException] without internet.
   Future<List<FoundRate>?> lookUpBank(String code, Uri address) async {
-    if (!_agreedSites.contains(address.host)) {
+    if (!hasAgreedTo(address)) {
       await _set(
         agreedSitesKey,
         {..._agreedSites, address.host}.where((s) => s.isNotEmpty).join(' '),
@@ -989,26 +991,48 @@ class AppStore extends ChangeNotifier {
     return found.isEmpty ? null : found;
   }
 
-  /// Reads the rate of [code] from a bank from now on.
-  Future<void> useBank(String code, Uri address, FoundRate rate) async {
-    final now = clock.now();
+  /// Whether only the person's own rate is used for [code].
+  bool usesOwnRate(String code) => _rates[code]?.ownOnly ?? false;
+
+  /// Uses the person's own rate for [code], and looks nothing up for it.
+  Future<void> useOwnRate(String code) async {
     await _putRate(
       ExchangeRatesCompanion.insert(
         currency: code,
         base: currency.code,
-        live: Value(rate.value),
-        liveDate: Value(_day(now)),
-        fetchedAt: Value(now),
-        askedAt: Value(now),
-        address: Value(address.toString()),
-        path: Value(rate.path),
+        ownOnly: const Value(true),
       ),
     );
     await _refresh();
   }
 
-  /// Goes back to the usual site.
-  Future<void> stopBank(String code) async {
+  /// Reads the rate of [code] from a bank from now on.
+  Future<void> useBank(
+    String code,
+    Uri address,
+    FoundRate rate, [
+    RateUnit unit = RateUnit.one,
+  ]) async {
+    final now = clock.now();
+    await _putRate(
+      ExchangeRatesCompanion.insert(
+        currency: code,
+        base: currency.code,
+        live: Value(unit.convert(rate.value)),
+        liveDate: Value(_day(now)),
+        fetchedAt: Value(now),
+        askedAt: Value(now),
+        address: Value(address.toString()),
+        path: Value(rate.path),
+        unit: Value(unit),
+        ownOnly: const Value(false),
+      ),
+    );
+    await _refresh();
+  }
+
+  /// Uses the usual site for [code].
+  Future<void> useUsualRate(String code) async {
     _triedAt = null;
     await _putRate(
       ExchangeRatesCompanion.insert(
@@ -1020,6 +1044,8 @@ class AppStore extends ChangeNotifier {
         askedAt: const Value(null),
         address: const Value(null),
         path: const Value(null),
+        unit: const Value(RateUnit.one),
+        ownOnly: const Value(false),
       ),
     );
     await _refresh();
@@ -1036,7 +1062,8 @@ class AppStore extends ChangeNotifier {
     final base = currency.code;
     final needed = [
       for (final c in otherCurrencies)
-        if (hasAgreed(c.code) &&
+        if (!usesOwnRate(c.code) &&
+            hasAgreed(c.code) &&
             (_rates[c.code]?.askedAt == null ||
                 !sameDay(_rates[c.code]!.askedAt!, now)))
           c.code,
@@ -1058,7 +1085,7 @@ class AppStore extends ChangeNotifier {
         }
         // The person may have changed their mind in the meantime.
         if (!liveRates || currency.code != base) return;
-        if (bankAddress(code) != bank) continue;
+        if (bankAddress(code) != bank || usesOwnRate(code)) continue;
         final text = texts[address];
         final found = text == null
             ? null
@@ -1093,10 +1120,11 @@ class AppStore extends ChangeNotifier {
     DateTime now,
   ) {
     final row = _rates[code]!;
-    final value = readFound(text, row.path ?? '');
-    if (value == null) return null;
+    final number = readFound(text, row.path ?? '');
+    if (number == null) return null;
+    final value = row.unit.convert(number);
     final last = row.live ?? ownRate(code)?.value;
-    final fits = last == null || (value - last).abs() <= last / 4;
+    final fits = last == null || !isFarOff(value, last);
     return fits ? (value: value, day: _day(now)) : null;
   }
 
@@ -1151,6 +1179,7 @@ class AppStore extends ChangeNotifier {
   /// The rate to show amounts with. A live one is used for a day after it was
   /// looked up, and then the person's own, until there is a new one.
   Rate? rateOf(String code) {
+    if (usesOwnRate(code)) return ownRate(code);
     final live = liveRates && hasAgreed(code) && !rateFailed(code)
         ? liveRate(code)
         : null;

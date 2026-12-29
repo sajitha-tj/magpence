@@ -11,6 +11,7 @@ import '../domain/rate.dart';
 import '../domain/rate_text.dart';
 import 'file_widgets.dart';
 import 'icons.dart';
+import 'pickers.dart';
 import 'rate_widgets.dart';
 import 'scope.dart';
 import 'theme.dart';
@@ -31,36 +32,13 @@ class _CurrencyScreenState extends State<CurrencyScreen> with OneAtATime {
   Future<void> _switch(bool on) =>
       on ? askForLiveRates(context) : context.readStore.setLiveRates(false);
 
-  Future<void> _advanced() async {
-    final others = context.readStore.otherCurrencies;
-    final picked = others.length == 1
-        ? others.single
-        : await showPanel<Currency>(
-            context,
-            title: 'For which currency?',
-            builder: (context) => ListView(
-              shrinkWrap: true,
-              children: [
-                for (final c in others)
-                  LinkRow(
-                    leading: const MagIcon('coins'),
-                    title: c.name,
-                    subtitle: c.code,
-                    onTap: () => Navigator.pop(context, c),
-                  ),
-              ],
-            ),
-          );
-    if (picked != null && mounted) _open(BankRateScreen(picked));
-  }
-
   @override
   Widget build(BuildContext context) {
     final store = context.store;
     final others = store.otherCurrencies;
     final sites = {
       for (final c in others)
-        if (store.hasAgreed(c.code))
+        if (!store.usesOwnRate(c.code) && store.hasAgreed(c.code))
           store.bankAddress(c.code)?.host ?? rateSite,
     };
     return Scaffold(
@@ -97,13 +75,6 @@ class _CurrencyScreenState extends State<CurrencyScreen> with OneAtATime {
                 value: store.liveRates,
                 onChanged: (on) => once(() => _switch(on)),
               ),
-              if (store.liveRates && others.isNotEmpty)
-                LinkRow(
-                  leading: const MagIcon('sliders'),
-                  title: 'Advanced',
-                  subtitle: 'Use your bank’s own rates',
-                  onTap: () => once(_advanced),
-                ),
             ]),
             const SizedBox(height: 20),
             Text('Rates', style: context.title),
@@ -114,67 +85,290 @@ class _CurrencyScreenState extends State<CurrencyScreen> with OneAtATime {
                 'in Accounts.',
                 style: context.muted,
               )
-            else
-              for (final c in others) ..._rates(store, c),
+            else ...[
+              _panel([
+                for (final c in others)
+                  LinkRow(
+                    leading: MagIcon(
+                      store.rateOf(c.code)?.kind == RateKind.live
+                          ? 'coins'
+                          : 'edit',
+                    ),
+                    title: c.name,
+                    subtitle: switch (store.rateOf(c.code)) {
+                      null => 'No rate yet',
+                      final rate => _source(store, c, rate, briefDate),
+                    },
+                    trailing: switch (store.rateOf(c.code)) {
+                      null => null,
+                      final rate => Text(
+                        formatRate(rate.value, store.currency),
+                        style: context.amount,
+                      ),
+                    },
+                    onTap: () => _open(RateScreen(c)),
+                  ),
+              ]),
+              const SizedBox(height: 8),
+              for (final c in others)
+                if (_problem(store, c) case final problem?)
+                  Caution('${c.name}: $problem'),
+              Text(
+                'Tap a currency to change where its rate comes from.',
+                style: context.muted,
+              ),
+            ],
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _panel(List<Widget> children) => Panel(
-    gap: 0,
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-    children: children,
-  );
+Widget _panel(List<Widget> children) => Panel(
+  gap: 0,
+  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+  children: children,
+);
 
-  List<Widget> _rates(AppStore store, Currency c) {
+/// `Frankfurter, 29 Dec`
+String _source(
+  AppStore store,
+  Currency c,
+  Rate rate,
+  String Function(DateTime) day,
+) => switch (rate.kind) {
+  RateKind.live =>
+    '${store.bankAddress(c.code)?.host ?? 'Frankfurter'}, ${day(rate.date)}',
+  RateKind.moved => 'From moving money on ${briefDate(rate.date)}',
+  RateKind.typed => 'Your own rate, ${day(rate.date)}',
+};
+
+/// Why the rate of [c] isn't the one that was asked for, if so.
+String? _problem(AppStore store, Currency c) {
+  if (!store.liveRates || store.usesOwnRate(c.code)) return null;
+  final bank = store.bankAddress(c.code)?.host;
+  if (!store.hasAgreed(c.code)) {
+    return 'Magpence needs your OK to contact $bank. Pick My bank to give it.';
+  }
+  if (!store.rateFailed(c.code)) return null;
+  final own = store.ownRate(c.code);
+  return 'Couldn’t read ${bank == null ? 'the live rate' : 'your bank’s rate'}.'
+      '${own == null ? '' : ' Using your own rate from ${own.date.day} ${monthNames[own.date.month - 1]}.'}';
+}
+
+/// The rate of one currency, and where it comes from.
+class RateScreen extends StatefulWidget {
+  const RateScreen(this.currency, {super.key});
+
+  final Currency currency;
+
+  @override
+  State<RateScreen> createState() => _RateScreenState();
+}
+
+class _RateScreenState extends State<RateScreen> with OneAtATime {
+  String get _code => widget.currency.code;
+
+  /// Asks before the internet is used for the first time.
+  Future<bool> _mayLookUp() async =>
+      context.readStore.liveRates || await askForLiveRates(context);
+
+  Future<void> _useUsual() async {
+    final store = context.readStore;
+    if (!await _mayLookUp()) return;
+    if (store.usesOwnRate(_code) || store.bankAddress(_code) != null) {
+      await store.useUsualRate(_code);
+    }
+  }
+
+  Future<void> _useBank() async {
+    if (!await _mayLookUp() || !mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => BankRateScreen(widget.currency)),
+    );
+  }
+
+  Future<void> _useOwn() async {
+    final store = context.readStore;
+    // With live rates off nothing is looked up, so there is nothing to change.
+    if (store.liveRates) await store.useOwnRate(_code);
+    if (store.ownRate(_code) == null && mounted) {
+      await typeRate(context, widget.currency);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.store;
+    final c = widget.currency;
+    final colors = context.colors;
     final rate = store.rateOf(c.code);
     final own = store.ownRate(c.code);
     final bank = store.bankAddress(c.code)?.host;
-    final isLive = rate?.kind == RateKind.live;
-    Widget? value(Rate? rate) => rate == null
-        ? null
-        : Text(formatRate(rate.value, store.currency), style: context.amount);
-    String from(Rate rate) => switch (rate.kind) {
-      RateKind.live =>
-        '${bank == null ? 'Live' : 'From $bank'}, ${fullDate(rate.date)}',
-      RateKind.moved => 'From moving money on ${briefDate(rate.date)}',
-      RateKind.typed => 'Typed on ${briefDate(rate.date)}',
-    };
-    final String? problem;
-    if (!store.liveRates) {
-      problem = null;
-    } else if (!store.hasAgreed(c.code)) {
-      problem = 'Open Advanced to say if Magpence can contact $bank.';
-    } else if (store.rateFailed(c.code)) {
-      problem =
-          'Couldn’t read ${bank == null ? 'the live rate' : 'your bank’s rate'}.'
-          '${own == null ? '' : ' Using your own rate from ${own.date.day} ${monthNames[own.date.month - 1]}.'}';
-    } else {
-      problem = null;
-    }
-    return [
-      _panel([
-        LinkRow(
-          leading: MagIcon(isLive ? 'coins' : 'edit'),
-          title: c.name,
-          subtitle: rate == null ? 'No rate yet. Tap to type one.' : from(rate),
-          trailing: value(rate),
-          onTap: () => typeRate(context, c),
+    final onlyOwn = !store.liveRates || store.usesOwnRate(c.code);
+    final problem = _problem(store, c);
+    return Scaffold(
+      appBar: AppBar(title: Text(c.name)),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          children: [
+            Panel(
+              color: colors.hero,
+              padding: const EdgeInsets.all(20),
+              gap: 4,
+              children: [
+                Text(
+                  '${oneOf(c)} is',
+                  style: TextStyle(color: colors.heroMute),
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    rate == null
+                        ? 'No rate yet'
+                        : formatRate(rate.value, store.currency),
+                    style: TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.8,
+                      color: colors.heroInk,
+                    ),
+                  ),
+                ),
+                if (rate != null)
+                  Text(
+                    _source(store, c, rate, fullDate),
+                    style: TextStyle(fontSize: 13, color: colors.heroMute),
+                  ),
+              ],
+            ),
+            if (problem != null) Caution(problem),
+            const SizedBox(height: 20),
+            Text('Where the rate comes from', style: context.title),
+            const SizedBox(height: 8),
+            _panel([
+              _Choice(
+                'Frankfurter',
+                'The usual live rate',
+                selected: !onlyOwn && bank == null,
+                onTap: () => once(_useUsual),
+              ),
+              _Choice(
+                'My bank',
+                bank ?? 'Paste the address of its rates',
+                selected: !onlyOwn && bank != null,
+                opens: true,
+                onTap: () => once(_useBank),
+              ),
+              _Choice(
+                'My own rate',
+                'Nothing is looked up for ${c.name}',
+                selected: onlyOwn,
+                onTap: () => once(_useOwn),
+              ),
+            ]),
+            const SizedBox(height: 20),
+            Text('Your own rate', style: context.title),
+            const SizedBox(height: 8),
+            _panel([
+              LinkRow(
+                leading: const MagIcon('edit'),
+                title: own == null
+                    ? 'Type a rate'
+                    : formatRate(own.value, store.currency),
+                subtitle: switch (own?.kind) {
+                  null => 'For when there is no internet',
+                  RateKind.moved =>
+                    'From moving money on ${briefDate(own!.date)}',
+                  _ => 'Typed on ${briefDate(own!.date)}',
+                },
+                onTap: () => typeRate(context, c),
+              ),
+            ]),
+          ],
         ),
-        if (isLive)
-          LinkRow(
-            leading: const MagIcon('edit'),
-            title: 'Your own rate',
-            subtitle: own == null ? 'For when there is no internet' : from(own),
-            trailing: value(own),
-            onTap: () => typeRate(context, c),
+      ),
+    );
+  }
+}
+
+/// One of a few ways, of which one is in use.
+class _Choice extends StatelessWidget {
+  const _Choice(
+    this.title,
+    this.subtitle, {
+    required this.selected,
+    required this.onTap,
+    this.opens = false,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final bool opens;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      container: true,
+      checked: selected,
+      inMutuallyExclusiveGroup: true,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Row(
+            spacing: 14,
+            children: [
+              Container(
+                width: 20,
+                height: 20,
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    width: 2,
+                    color: selected ? c.link : c.mute,
+                  ),
+                ),
+                child: selected
+                    ? DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: c.link,
+                        ),
+                      )
+                    : null,
+              ),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    Text(subtitle, style: context.muted),
+                  ],
+                ),
+              ),
+              if (opens) MagIcon('right', color: c.mute),
+            ],
           ),
-      ]),
-      if (problem != null) Caution(problem),
-      const SizedBox(height: 12),
-    ];
+        ),
+      ),
+    );
   }
 }
 
@@ -190,13 +384,31 @@ class BankRateScreen extends StatefulWidget {
 
 class _BankRateScreenState extends State<BankRateScreen> with OneAtATime {
   late final _address = TextEditingController(
-    text: context.readStore.bankAddress(widget.currency.code)?.toString(),
+    text: _addressOf(_filledFrom ?? widget.currency)?.toString(),
   );
+
+  /// Another currency with an address, when this one has none. A bank often
+  /// has all its rates in one place.
+  late final Currency? _filledFrom = _addressOf(widget.currency) != null
+      ? null
+      : context.readStore.otherCurrencies
+            .where((c) => _addressOf(c) != null)
+            .firstOrNull;
+  RateUnit _unit = RateUnit.one;
   bool _looking = false;
   String? _error;
   Uri? _from;
   List<FoundRate> _found = const [];
   FoundRate? _picked;
+
+  Uri? _addressOf(Currency c) => context.readStore.bankAddress(c.code);
+
+  /// A rate to compare with what the bank gives.
+  double? get _usual {
+    final store = context.readStore;
+    final code = widget.currency.code;
+    return (store.ownRate(code) ?? store.liveRate(code))?.value;
+  }
 
   @override
   void dispose() {
@@ -229,11 +441,19 @@ class _BankRateScreenState extends State<BankRateScreen> with OneAtATime {
     }
     if (!mounted) return;
     // Leaves out numbers that can't be a rate, such as a position in a list.
-    final last = (store.ownRate(code) ?? store.liveRate(code))?.value;
-    final likely = [
-      for (final f in found ?? const <FoundRate>[])
-        if (last == null || (f.value > last / 5 && f.value < last * 5)) f,
-    ];
+    final usual = _usual;
+    bool isLikely(FoundRate f) {
+      if (usual == null) return true;
+      bool near(RateUnit unit, int times) {
+        final value = unit.convert(f.value);
+        return value > usual / times && value < usual * times;
+      }
+
+      return near(RateUnit.one, 5) ||
+          RateUnit.values.any((unit) => near(unit, 2));
+    }
+
+    final likely = [...?found?.where(isLikely)];
     setState(() {
       _looking = false;
       _error = error;
@@ -242,13 +462,75 @@ class _BankRateScreenState extends State<BankRateScreen> with OneAtATime {
     });
   }
 
+  void _pick(FoundRate rate) {
+    final usual = _usual;
+    setState(() {
+      _picked = rate;
+      _unit = usual == null
+          ? RateUnit.one
+          : RateUnit.closest(rate.value, usual);
+    });
+  }
+
+  /// What the bank's number can be for.
+  String _amountOf(RateUnit unit) => unit == RateUnit.inverse
+      ? oneOf(context.readStore.currency)
+      : formatMoney(unit.amount * unitScale, widget.currency);
+
+  Future<void> _pickUnit() async {
+    final picked = await showPanel<RateUnit>(
+      context,
+      title: 'The bank’s number is for',
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        children: [
+          for (final unit in RateUnit.values)
+            LinkRow(
+              leading: MagIcon(
+                'check',
+                color: unit == _unit ? context.colors.link : Colors.transparent,
+              ),
+              title: _amountOf(unit),
+              subtitle: unit == RateUnit.inverse ? 'The other way round' : null,
+              onTap: () => Navigator.pop(context, unit),
+            ),
+        ],
+      ),
+    );
+    if (picked != null && mounted) setState(() => _unit = picked);
+  }
+
+  Future<void> _use(FoundRate rate) async {
+    final store = context.readStore;
+    final navigator = Navigator.of(context);
+    final value = _unit.convert(rate.value);
+    final usual = _usual;
+    if (usual != null && isFarOff(value, usual)) {
+      final one = oneOf(widget.currency);
+      final yes = await confirm(
+        context,
+        title: 'Is $one really ${formatRate(value, store.currency)}?',
+        text:
+            'The rate you had is ${formatRate(usual, store.currency)}, which '
+            'is far from this. You may have picked another number.',
+        action: 'Use this rate',
+      );
+      if (!yes) return;
+    }
+    await store.useBank(widget.currency.code, _from!, rate, _unit);
+    navigator.pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = context.store;
     final c = widget.currency;
     final address = parseBankAddress(_address.text);
-    final last = store.ownRate(c.code);
+    final usual = _usual;
     final picked = _picked;
+    final value = picked == null ? null : _unit.convert(picked.value);
+    final filled = _filledFrom;
+    final agreed = address != null && store.hasAgreedTo(address);
     return Scaffold(
       appBar: AppBar(title: const Text('Your bank’s rates')),
       body: SafeArea(
@@ -278,6 +560,11 @@ class _BankRateScreenState extends State<BankRateScreen> with OneAtATime {
               }),
             ),
             const SizedBox(height: 4),
+            if (filled != null && address == _addressOf(filled))
+              Caution(
+                'Filled in from ${filled.name}, as one address often has all '
+                'the rates.',
+              ),
             Caution(
               address != null
                   ? 'Magpence will contact ${address.host} at most once a day. '
@@ -291,7 +578,13 @@ class _BankRateScreenState extends State<BankRateScreen> with OneAtATime {
               onPressed: address == null || _looking
                   ? null
                   : () => once(() => _lookUp(address)),
-              child: Text(_looking ? 'Looking…' : 'Agree and look up rates'),
+              child: Text(
+                _looking
+                    ? 'Looking…'
+                    : agreed
+                    ? 'Look up rates'
+                    : 'Agree and look up rates',
+              ),
             ),
             if (_found.isNotEmpty) ...[
               const SizedBox(height: 20),
@@ -319,40 +612,33 @@ class _BankRateScreenState extends State<BankRateScreen> with OneAtATime {
                         ),
                         title: f.label,
                         trailing: Text(
-                          formatRate(f.value, store.currency),
+                          plainRate(f.value),
                           style: context.amount,
                         ),
-                        onTap: () => setState(() => _picked = f),
+                        onTap: () => _pick(f),
                       ),
                     ),
                 ],
               ),
               Caution(
                 'Buying is usually what the bank gives you for ${oneOf(c)}, '
-                'and selling is what you pay for it.'
-                '${last == null ? '' : ' Your own rate is ${formatRate(last.value, store.currency)}.'}',
+                'and selling is what you pay for it. '
+                '${usual == null ? 'There is no other rate to compare with, so check the number on your bank’s page.' : 'The rate you had is ${formatRate(usual, store.currency)}.'}',
               ),
+              const SizedBox(height: 8),
+              FieldBox(
+                label: 'The bank’s number is for',
+                text: _amountOf(_unit),
+                onTap: () => once(_pickUnit),
+              ),
+              if (value != null)
+                Caution('${oneOf(c)} is ${formatRate(value, store.currency)}.'),
               const SizedBox(height: 8),
               FilledButton(
                 onPressed: picked == null
                     ? null
-                    : () => once(() async {
-                        final navigator = Navigator.of(context);
-                        await store.useBank(c.code, _from!, picked);
-                        navigator.pop();
-                      }),
+                    : () => once(() => _use(picked)),
                 child: const Text('Use this rate'),
-              ),
-            ],
-            if (store.bankAddress(c.code) != null) ...[
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () => once(() async {
-                  final navigator = Navigator.of(context);
-                  await store.stopBank(c.code);
-                  navigator.pop();
-                }),
-                child: const Text('Go back to $rateSite'),
               ),
             ],
           ],

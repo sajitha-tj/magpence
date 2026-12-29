@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/data/live_rates.dart';
 import 'package:magpence/domain/currencies.dart';
 import 'package:magpence/domain/money.dart';
+import 'package:magpence/domain/rate.dart';
 import 'package:magpence/domain/rate_text.dart';
 
 void main() {
@@ -124,6 +125,66 @@ void main() {
       expect(find('{"base":"USD","rates":{"LKR":330.25}}'), [
         ('USD, rates, lkr', 330.25),
       ]);
+    });
+
+    test('in the ways that banks write them', () {
+      for (final (text, value) in [
+        ('330.25', 330.25),
+        ('330,25', 330.25),
+        ('0,0030', 0.003),
+        ('1,330.25', 1330.25),
+        ('1.330,25', 1330.25),
+        ('1 330,25', 1330.25),
+        ('12,330', 12330.0),
+        ('1.234.567', 1234567.0),
+        ('Rs. 330.25', 330.25),
+        ('LKR 330.25', 330.25),
+        (r'$ 1.25', 1.25),
+      ]) {
+        expect(find('{"USD":"$text"}'), [('USD', value)], reason: text);
+      }
+      for (final text in ['2026-12-28', '10:30', '-5', 'n/a', '1,2,3.4.5']) {
+        expect(find('{"USD":"$text"}'), isEmpty, reason: text);
+      }
+    });
+
+    test('by a name that has the code in it', () {
+      for (final name in ['US Dollar (USD)', 'USD/LKR', 'US Dollars']) {
+        final text = '[{"name":"Euro","buy":350},{"name":"$name","buy":330}]';
+        final found = findRates(text, 'USD', 'LKR');
+        expect(found.single.value, 330, reason: name);
+        expect(readFound(text, found.single.path), 330);
+      }
+      // An exact code wins, and a word is no code.
+      expect(
+        find(
+          '[{"code":"EUR","note":"per USD","buy":350},{"code":"USD","buy":330}]',
+        ),
+        [('USD, buy', 330.0)],
+      );
+      expect(findRates('[{"text":"Try again","n":5}]', 'TRY', 'LKR'), isEmpty);
+    });
+
+    test('in rows without names', () {
+      const rows = '[["EUR",350,361],["USD",330.25,"337,50"]]';
+      expect(find(rows), [('USD, column 2', 330.25), ('USD, column 3', 337.5)]);
+      final path = findRates(rows, 'USD', 'LKR').last.path;
+      expect(readFound('[["AED",1,2],${rows.substring(1)}', path), 337.5);
+      expect(readFound('[["EUR",350,361]]', path), isNull);
+      expect(find('{"data":[["Currency","Buying Rate"],["USD",330.25]]}'), [
+        ('USD, buying rate', 330.25),
+      ]);
+    });
+
+    test('for one, for 100 or the other way round', () {
+      expect(RateUnit.closest(330.25, 325), RateUnit.one);
+      expect(RateUnit.closest(202.4, 2.1), RateUnit.hundred);
+      expect(RateUnit.closest(20.6, 0.0206), RateUnit.thousand);
+      expect(RateUnit.closest(0.003028, 330), RateUnit.inverse);
+      expect(RateUnit.hundred.convert(202), 2.02);
+      expect(RateUnit.inverse.convert(0.004), 250);
+      expect(isFarOff(330, 300), isFalse);
+      expect(isFarOff(33025, 330), isTrue);
     });
 
     test('for the right pair', () {

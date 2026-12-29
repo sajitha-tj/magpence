@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../domain/entry.dart';
+import '../domain/rate.dart';
 import '../domain/rate_text.dart';
 import '../domain/recurring.dart';
 
@@ -190,6 +191,14 @@ class ExchangeRates extends Table {
   TextColumn get address => text().nullable()();
   TextColumn get path => text().nullable()();
 
+  /// What the bank's number is for. Added in version 5.
+  TextColumn get unit =>
+      textEnum<RateUnit>().withDefault(const Constant('one'))();
+
+  /// Whether only the person's own rate is used, and nothing is looked up.
+  /// Added in version 5.
+  BoolColumn get ownOnly => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column> get primaryKey => {currency, base};
 }
@@ -273,7 +282,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'magpence'));
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -299,6 +308,10 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(accounts, accounts.separate);
         await m.addColumn(entries, entries.toAmount);
         await m.createTable(exchangeRates);
+      }
+      if (from == 4) {
+        await m.addColumn(exchangeRates, exchangeRates.unit);
+        await m.addColumn(exchangeRates, exchangeRates.ownOnly);
       }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),

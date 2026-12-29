@@ -20,7 +20,7 @@ import '../support/app.dart';
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   final versions = [
-    for (final n in [1, 2, 3, 4])
+    for (final n in [1, 2, 3, 4, 5])
       File('test/fixtures/database_v$n.sql').readAsStringSync(),
   ];
 
@@ -134,6 +134,16 @@ void main() {
     expect(store.liveRate('USD')!.value, 330.25);
     expect(store.bankAddress('USD')!.host, 'rates.bank.lk');
     expect(store.liveRates, isFalse);
+    expect(store.usesOwnRate('USD'), isFalse);
+  });
+
+  test('a database from version 5 opens with everything in it', () async {
+    final store = await open(versions[4]);
+    expect(store.records, hasLength(5));
+    expect(store.usesOwnRate('USD'), isFalse);
+    expect(store.usesOwnRate('JPY'), isTrue);
+    expect(store.rateOf('JPY')!.value, 2.1);
+    expect(store.liveRate('JPY')!.value, 2.02);
   });
 
   group('Housing becomes Rent', () {

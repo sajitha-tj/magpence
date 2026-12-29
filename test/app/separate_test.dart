@@ -290,7 +290,6 @@ void main() {
       await app.tab('Settings');
       await app.tap('Currency');
       app.sees('Off. The app doesn’t use the internet.');
-      app.doesNotSee('Advanced');
       await app.tap('Live exchange rates');
       app.sees('Use the internet for rates?');
       expect(opened, isEmpty);
@@ -301,8 +300,7 @@ void main() {
       app.sees('On. Looked up at frankfurter.dev, at most once a day.');
       expect(opened, hasLength(1));
       app.sees('Rs 333.75');
-      app.sees('Live, 28 December 2026');
-      app.sees('Your own rate');
+      app.sees('Frankfurter, 28 Dec');
       await app.tap('Live exchange rates');
       app.sees('Off. The app doesn’t use the internet.');
       app.doesNotSee('Rs 333.75');
@@ -313,7 +311,8 @@ void main() {
       await app.store.setLiveRates(true);
       await app.tab('Settings');
       await app.tap('Currency');
-      await app.tap('Advanced');
+      await app.tap('US dollar');
+      await app.tap('My bank');
       await app.type('Address for US dollar', 'http://rates.bank.lk/api');
       opened.clear();
       final look = find.widgetWithText(FilledButton, 'Agree and look up rates');
@@ -331,19 +330,24 @@ void main() {
         find.textContaining('can’t find a rate for USD there'),
         findsOneWidget,
       );
+      // This site has been agreed to now.
+      final again = find.widgetWithText(FilledButton, 'Look up rates');
       offline = true;
-      await app.tap(look);
+      await app.tap(again);
       expect(find.textContaining('can’t be reached'), findsOneWidget);
       offline = false;
       bankText = _bankText;
-      await app.tap(look);
+      await app.tap(again);
       app.sees(r'Which one is $1 in LKR?');
       // The position in the list is no rate.
       app.doesNotSee('USD, display order');
       await app.tap('USD, buying rate');
+      app.sees(r'$1 is Rs 330.25.');
       await app.tap('Use this rate');
+      app.sees('rates.bank.lk, 28 December 2026');
+      await app.back();
       app.sees('On. Looked up at rates.bank.lk, at most once a day.');
-      app.sees('From rates.bank.lk, 28 December 2026');
+      app.sees('rates.bank.lk, 28 Dec');
       app.sees('Rs 330.25');
 
       bankText = '{}';
@@ -353,12 +357,96 @@ void main() {
       );
       await app.settle();
       app.sees(
-        'Couldn’t read your bank’s rate. Using your own rate from '
+        'US dollar: Couldn’t read your bank’s rate. Using your own rate from '
         '28 December.',
       );
-      await app.tap('Advanced');
-      await app.tap('Go back to frankfurter.dev');
+      await app.tap('US dollar');
+      await app.tap('Frankfurter');
       app.sees('Rs 333.75');
+    });
+
+    appTest('are not needed for a currency', fetch: fetch, (app) async {
+      await app.addDollars(rate: null);
+      await app.store.saveAccount(
+        name: 'Euro savings',
+        icon: 'bank',
+        openingBalance: 0,
+        currency: 'EUR',
+        separate: true,
+      );
+      await app.store.setOwnRate('EUR', 350);
+      await app.tab('Settings');
+      await app.tap('Currency');
+      app.sees('No rate yet');
+      // With live rates off, a source on the internet asks first.
+      await app.tap('US dollar');
+      await app.tap('Frankfurter');
+      app.sees('Use the internet for rates?');
+      expect(opened, isEmpty);
+      await app.tap('Turn on live rates');
+      app.sees('Rs 333.75');
+      // Without a rate of your own yet, it asks for one.
+      await app.tap('My own rate');
+      app.sees(r'Your rate for $1');
+      await app.type(r'$1 in LKR', '320');
+      await app.tap('Save');
+      app.sees('Your own rate, 28 December 2026');
+      await app.back();
+      app.sees('Rs 320');
+      // The other currency keeps its own source.
+      expect(app.store.usesOwnRate('EUR'), isFalse);
+      opened.clear();
+      await withClock(
+        Clock.fixed(testNow.add(const Duration(days: 1))),
+        app.store.refreshRates,
+      );
+      expect(opened.single.query, contains('EUR'));
+    });
+
+    appTest('from a bank are checked and converted', fetch: fetch, (app) async {
+      await app.addDollars();
+      await app.store.saveAccount(
+        name: 'Yen',
+        icon: 'bank',
+        openingBalance: 0,
+        currency: 'JPY',
+        separate: true,
+      );
+      await app.store.setOwnRate('JPY', 2.1);
+      await app.store.setLiveRates(true);
+      bankText = '{"USD":{"buy":330.25,"wrong":900},"JPY":{"buy":"202,4"}}';
+      await app.tab('Settings');
+      await app.tap('Currency');
+      await app.tap('US dollar');
+      await app.tap('My bank');
+      await app.type('Address for US dollar', 'https://rates.bank.lk/api');
+      await app.tap('Agree and look up rates');
+      await app.tap('USD, wrong');
+      await app.tap('Use this rate');
+      app.sees(r'Is $1 really Rs 900?');
+      await app.tap('Cancel');
+      expect(app.store.bankAddress('USD'), isNull);
+      await app.tap('USD, buy');
+      await app.tap('Use this rate');
+      await app.back();
+
+      // The next currency starts with the same address.
+      await app.tap('Japanese yen');
+      await app.tap('My bank');
+      app.sees('https://rates.bank.lk/api');
+      expect(find.textContaining('Filled in from US dollar'), findsOneWidget);
+      await app.tap('Look up rates');
+      await app.tap('JPY, buy');
+      app.sees('¥100');
+      app.sees('¥1 is Rs 2.024.');
+      await app.tap('The bank’s number is for');
+      await app.tap('The other way round');
+      app.doesNotSee('¥1 is Rs 2.024.');
+      await app.tap('The bank’s number is for');
+      await app.tap('¥100');
+      await app.tap('Use this rate');
+      expect(app.store.rateOf('JPY')!.value, closeTo(2.024, 1e-9));
+      expect(app.store.rateOf('USD')!.value, 330.25);
     });
   });
 }

@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../domain/currencies.dart';
 import '../domain/entry.dart';
+import '../domain/rate.dart';
 import '../domain/rate_text.dart';
 import '../domain/recurring.dart';
 import 'database.dart';
@@ -216,6 +217,7 @@ Map<String, Object?> _checkedRow(
     final names = switch (name) {
       'type' => EntryType.values.asNameMap(),
       'repeat' => Repeat.values.asNameMap(),
+      'unit' => RateUnit.values.asNameMap(),
       _ => null,
     };
     if (names != null && !names.containsKey(value)) throw _damaged;

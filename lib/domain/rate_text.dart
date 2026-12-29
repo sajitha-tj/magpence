@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'currencies.dart';
+
 /// Where live rates come from. It is free, open source and needs no key.
 const rateSite = 'frankfurter.dev';
 
@@ -60,12 +62,35 @@ class FoundRate {
   final double value;
 
   /// Names, positions, and for an item of a list the texts that it has to
-  /// have, such as `{"currencyCode": "USD"}`. As JSON.
+  /// have, such as `{"currencyCode": "USD"}`, or `{"0": "USD"}` in a row
+  /// without names. As JSON.
   final String path;
 }
 
-/// The numbers that belong to [code] in the text of a bank.
+/// The numbers that belong to [code] in the text of a bank. Texts that only
+/// mention the currency, such as `US Dollar (USD)`, are looked at when none is
+/// exactly its code.
 List<FoundRate> findRates(String text, String code, String base) {
+  final answer = _decode(text);
+  final exact = _find(answer, code, base, _isCode);
+  return exact.isNotEmpty ? exact : _find(answer, code, base, _mentions);
+}
+
+/// Whether a text is about a currency.
+typedef _Test = bool Function(String text, String code);
+
+bool _isCode(String text, String code) => text.trim().toUpperCase() == code;
+
+bool _mentions(String text, String code) {
+  if (text.length > 80) return false;
+  // Only in capitals, as some codes are words too, such as TRY and ALL.
+  if (text.split(RegExp('[^A-Za-z]+')).contains(code)) return true;
+  final name = currencyByCode(code).name.toLowerCase();
+  final clean = text.trim().toLowerCase();
+  return clean == name || clean == '${name}s';
+}
+
+List<FoundRate> _find(Object? answer, String code, String base, _Test isAbout) {
   final found = <FoundRate>[];
   bool names(String text, String code) =>
       text.trim().toUpperCase().split(RegExp('[^A-Z]+')).contains(code) ||
@@ -95,9 +120,7 @@ List<FoundRate> findRates(String text, String code, String base) {
   void look(Object? value, List<Object> path, int deep) {
     if (deep > 8 || found.length >= 40) return;
     if (value is Map) {
-      final about = value.values.any(
-        (v) => v is String && v.trim().toUpperCase() == code,
-      );
+      final about = value.values.any((v) => v is String && isAbout(v, code));
       if (about) return collect(value, path, [], deep);
       for (final MapEntry(:key, value: inner) in value.entries) {
         final next = [...path, '$key'];
@@ -107,12 +130,30 @@ List<FoundRate> findRates(String text, String code, String base) {
       }
     } else if (value is List) {
       for (final (i, inner) in value.indexed) {
-        look(inner, [...path, _marks(inner, code, base) ?? i], deep + 1);
+        final next = [...path, _marks(inner, code, base, isAbout) ?? i];
+        if (inner is List &&
+            inner.any((v) => v is String && isAbout(v, code))) {
+          // A row, below one with the names of the columns or not.
+          final head = value.first;
+          for (final (column, cell) in inner.indexed) {
+            final name =
+                head is List &&
+                    column < head.length &&
+                    head[column] is String &&
+                    _rate(head[column]) == null &&
+                    i > 0
+                ? _words('${head[column]}')
+                : 'column ${column + 1}';
+            collect(cell, [...next, column], [name], deep + 2);
+          }
+        } else {
+          look(inner, next, deep + 1);
+        }
       }
     }
   }
 
-  look(_decode(text), [], 0);
+  look(answer, [], 0);
   final seen = <String>{};
   return [
     for (final f in found)
@@ -131,14 +172,7 @@ double? readFound(String text, String path) {
       (final List<dynamic> list, final int i) =>
         i >= 0 && i < list.length ? list[i] : null,
       (final List<dynamic> list, final Map<String, dynamic> marks) =>
-        list
-            .where(
-              (item) =>
-                  item is Map &&
-                  marks.isNotEmpty &&
-                  marks.entries.every((m) => item[m.key] == m.value),
-            )
-            .firstOrNull,
+        list.where((item) => _hasMarks(item, marks)).firstOrNull,
       _ => null,
     };
   }
@@ -147,15 +181,36 @@ double? readFound(String text, String path) {
 
 /// The texts by which an item of a list is found again when the bank adds
 /// another currency above it.
-Map<String, String>? _marks(Object? item, String code, String base) {
-  if (item is! Map) return null;
+Map<String, String>? _marks(
+  Object? item,
+  String code,
+  String base,
+  _Test isAbout,
+) {
+  final values = switch (item) {
+    final Map<dynamic, dynamic> map => map,
+    final List<dynamic> row => row.asMap(),
+    _ => const <Object?, Object?>{},
+  };
   final marks = {
-    for (final MapEntry(:key, :value) in item.entries)
-      if (value is String && [code, base].contains(value.trim().toUpperCase()))
+    for (final MapEntry(:key, :value) in values.entries)
+      if (value is String && (isAbout(value, code) || isAbout(value, base)))
         '$key': value,
   };
-  return marks.values.any((v) => v.trim().toUpperCase() == code) ? marks : null;
+  return marks.values.any((v) => isAbout(v, code)) ? marks : null;
 }
+
+bool _hasMarks(Object? item, Map<String, dynamic> marks) =>
+    marks.isNotEmpty &&
+    marks.entries.every((m) {
+      if (item is Map) return item[m.key] == m.value;
+      final column = int.tryParse(m.key);
+      return item is List &&
+          column != null &&
+          column >= 0 &&
+          column < item.length &&
+          item[column] == m.value;
+    });
 
 Object? _decode(String text) {
   try {
@@ -168,12 +223,35 @@ Object? _decode(String text) {
 double? _rate(Object? value) {
   final number = switch (value) {
     num() => value.toDouble(),
-    String() => double.tryParse(value.replaceAll(',', '').trim()),
+    String() => _number(value),
     _ => null,
   };
   return number != null && number.isFinite && number > 0 && number < 1e9
       ? number
       : null;
+}
+
+/// Reads `1,330.25`, `1.330,25`, `330,25` and `Rs. 330.25`.
+double? _number(String text) {
+  final digits = RegExp(
+    r'^(?:[A-Za-z]{1,4}\.?|[^\w\s.,-]{1,2})?\s*(\d[\d.,\s]*)$',
+  ).firstMatch(text.trim())?.group(1)?.replaceAll(RegExp(r'\s'), '');
+  if (digits == null) return null;
+  final comma = digits.lastIndexOf(',');
+  final point = digits.lastIndexOf('.');
+  final String plain;
+  if (comma >= 0 && point >= 0) {
+    // The last one is for the decimals.
+    plain = comma > point
+        ? digits.replaceAll('.', '').replaceAll(',', '.')
+        : digits.replaceAll(',', '');
+  } else if (RegExp(r'^[1-9]\d{0,2}(,\d{3})+$').hasMatch(digits) ||
+      RegExp(r'^[1-9]\d{0,2}(\.\d{3}){2,}$').hasMatch(digits)) {
+    plain = digits.replaceAll(RegExp('[.,]'), '');
+  } else {
+    plain = digits.replaceAll(',', '.');
+  }
+  return double.tryParse(plain);
 }
 
 /// `buyingRate` and `buying_rate` as `buying rate`.

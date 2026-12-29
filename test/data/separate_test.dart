@@ -297,9 +297,48 @@ void main() {
           expect(store.rateOf('USD')!.kind, RateKind.typed);
         });
       }
-      await store.stopBank('USD');
+      await store.useUsualRate('USD');
       expect(store.rateOf('USD')!.value, 333.75);
       expect(store.bankAddress('USD'), isNull);
+    });
+
+    at('can be for 100, or the other way round', () async {
+      final store = await rupees(fetch);
+      await dollars(store);
+      await store.setLiveRates(true);
+      answer = '{"USD":{"per100":33025,"back":0.0032}}';
+      final [hundred, back] = (await store.lookUpBank('USD', bank))!;
+      await store.useBank('USD', bank, hundred, RateUnit.hundred);
+      expect(store.rateOf('USD')!.value, 330.25);
+      answer = answer!.replaceFirst('33025', '33200');
+      await after(const Duration(days: 1), () async {
+        await store.refreshRates();
+        expect(store.rateOf('USD')!.value, 332);
+        await store.useBank('USD', bank, back, RateUnit.inverse);
+        expect(store.rateOf('USD')!.value, 312.5);
+      });
+    });
+
+    at('stay away from a currency with your own rate', () async {
+      final store = await rupees(fetch);
+      await dollars(store);
+      await store.setLiveRates(true);
+      expect(store.rateOf('USD')!.kind, RateKind.live);
+      await store.useOwnRate('USD');
+      expect(store.rateOf('USD')!.value, 330);
+      opened.clear();
+      await after(const Duration(days: 1), store.refreshRates);
+      expect(opened, isEmpty);
+      await after(const Duration(days: 1), () => store.useUsualRate('USD'));
+      expect(opened, hasLength(1));
+      // The address of a bank is kept for when it is wanted again.
+      final found = await store.lookUpBank('USD', bank);
+      await store.useBank('USD', bank, found!.first);
+      await store.useOwnRate('USD');
+      expect(store.bankAddress('USD'), bank);
+      expect(store.rateOf('USD')!.kind, RateKind.typed);
+      await store.useBank('USD', bank, found.first);
+      expect(store.usesOwnRate('USD'), isFalse);
     });
 
     at('stay as this phone has them after a restore', () async {

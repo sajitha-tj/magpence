@@ -12,7 +12,7 @@ import '../support/app.dart';
 
 void main() {
   Future<(AppStore, AppDatabase)> full() async {
-    final sql = File('test/fixtures/database_v4.sql').readAsStringSync();
+    final sql = File('test/fixtures/database_v5.sql').readAsStringSync();
     final db = AppDatabase(
       NativeDatabase.memory(setup: (raw) => raw.execute(sql)),
     );
