@@ -18,6 +18,9 @@ Finder month(int month) => find.byKey(ValueKey('month ${month - 1}'));
 Entry income(num rupees, DateTime when) =>
     record(rupees, type: EntryType.income, when: when);
 
+/// Shows a whole page at once.
+const tall = Size(390, 2600);
+
 void main() {
   group('the total', () {
     appTest('is compared with the same days of last month', (app) async {
@@ -314,5 +317,131 @@ void main() {
   appTest('accounts open from Home', (app) async {
     await app.tap('Open accounts');
     app.sees('Total balance');
+  });
+
+  group('the trend of a year', () {
+    appTest('needs two months of records', size: tall, (app) async {
+      await app.save([record(300)]);
+      await app.tab('Analytics');
+      expect(find.text('Spending in 2026'), findsNothing);
+      await app.tap('Year');
+      expect(
+        find.textContaining('once you have records in two months'),
+        findsOneWidget,
+      );
+      expect(find.byType(TrendLine), findsNothing);
+
+      await app.save([record(100, when: on(11, 5))]);
+      await app.settle();
+      app.sees('The dashed line is your average, 200 a month');
+      expect(find.byType(TrendLine), findsOneWidget);
+    });
+
+    appTest('leaves out income', size: tall, (app) async {
+      await app.save([
+        record(100, when: on(11, 5)),
+        record(300),
+        income(5000, on(12, 1)),
+      ]);
+      await app.tab('Analytics');
+      await app.tap('Year');
+      app.sees('The dashed line is your average, 200 a month');
+    });
+  });
+
+  group('all time', () {
+    appTest('adds everything up since the first record', size: tall, (
+      app,
+    ) async {
+      await app.store.saveAccount(
+        name: 'Bank',
+        icon: 'bank',
+        openingBalance: 40000,
+      );
+      final bank = app.store.accounts.last.id;
+      await app.save([
+        record(20, when: on(12, 5)),
+        record(90, category: transport, when: on(4, 2, 2025)),
+        income(500, on(3, 4, 2025)),
+        record(100, type: EntryType.transfer, to: bank, when: on(5, 1)),
+      ]);
+      await app.tab('Analytics');
+      await app.tap('All');
+      app.sees('Since 4 March 2025');
+      app.sees('Saved in all');
+      app.sees('Rs 390');
+      app.sees('+500');
+      app.sees('−110');
+      app.sees('What you have');
+      // 290 in cash, and 140 in the bank.
+      app.sees('Rs 430');
+      app.sees('Rs 290');
+      app.sees('Rs 140');
+      app.sees('390 more than when you started');
+      app.sees('Most expensive month');
+      app.sees('April 2025');
+      app.sees('March 2025');
+      app.sees('The average of 21 months');
+      expect(find.byTooltip('Earlier'), findsNothing);
+      expect(find.textContaining('Compared with'), findsNothing);
+
+      await app.tap('Month');
+      app.sees('Overspent in December');
+      expect(find.text('What you have'), findsNothing);
+    });
+
+    appTest('works from the first day', size: tall, (app) async {
+      await app.save([record(70)]);
+      await app.tab('Analytics');
+      await app.tap('All');
+      app.sees('Since 28 December 2026');
+      app.sees('Overspent in all');
+      app.sees('70 less than when you started');
+      expect(find.textContaining('Only December has records'), findsOneWidget);
+      expect(find.text('Highlights'), findsNothing);
+      await app.tap('Income');
+      app.sees('No income recorded so far.');
+    });
+
+    appTest('shows the usual months of one category', size: tall, (app) async {
+      await app.save([
+        record(500, when: on(4, 1, 2025)),
+        record(300, when: on(4, 1)),
+        record(900, category: transport, when: on(6, 1)),
+      ]);
+      await app.tab('Analytics');
+      await app.tap('All');
+      app.sees('You usually spend the most in June');
+      app.sees('An average of 1 to 2 years for each month');
+      await app.tap('All categories');
+      await app.tap(find.text('Food').last);
+      app.sees('You usually spend the most in April');
+      await app.tap(find.byKey(const ValueKey('usual 3')));
+      expect(find.text('400'), findsNWidgets(2));
+      await app.tap(find.byKey(const ValueKey('usual 3')));
+      expect(find.text('400'), findsOneWidget);
+
+      await app.tap(find.text('Food').last);
+      await app.tap('All categories');
+      app.sees('You usually spend the most in June');
+    });
+
+    appTest('opens a category with all its records', size: tall, (app) async {
+      await app.save([
+        record(30, when: on(4, 1, 2025)),
+        record(30, when: on(12, 1)),
+        record(60, category: transport),
+      ]);
+      await app.tab('Analytics');
+      await app.tap('All');
+      await app.tap(find.text('Food').first);
+      app.sees('Since 1 April 2025');
+      app.sees('Rs 60');
+      app.sees('50% of what you spent so far');
+      app.sees('Food so far');
+      app.sees('Last 12 months');
+      await app.tap('See all in Transactions');
+      app.sees('Expenses Rs 60');
+    });
   });
 }

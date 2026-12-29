@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../domain/all_time.dart';
 import '../domain/analytics.dart';
 import '../domain/budget.dart';
 import '../domain/entry.dart';
@@ -461,7 +462,7 @@ class ColorKey extends StatelessWidget {
   );
 }
 
-/// One category over twelve months, with a dashed line for the average.
+/// One category, or all spending, over twelve months, with a dashed line for the average.
 class TrendLine extends StatelessWidget {
   const TrendLine(this.trend, {super.key});
 
@@ -573,4 +574,203 @@ class _TrendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TrendPainter old) => true;
+}
+
+/// All the money there was, from the first record until now.
+class MoneyLine extends StatelessWidget {
+  const MoneyLine(this.money, {super.key});
+
+  final MoneyOverTime money;
+
+  @override
+  Widget build(BuildContext context) {
+    final currency = context.store.currency;
+    final scaler = MediaQuery.textScalerOf(context);
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      label:
+          'From ${formatMoney(money.amounts.first, currency)} to '
+          '${formatMoney(money.amounts.last, currency)}',
+      child: SizedBox(
+        height: 106 + scaler.scale(20),
+        width: double.infinity,
+        child: CustomPaint(
+          painter: _MoneyPainter(
+            money,
+            colors: context.colors,
+            style: context.muted.copyWith(fontSize: 13),
+            scaler: scaler,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MoneyPainter extends CustomPainter {
+  _MoneyPainter(
+    this.money, {
+    required this.colors,
+    required this.style,
+    required this.scaler,
+  });
+
+  final MoneyOverTime money;
+  final Palette colors;
+  final TextStyle style;
+  final TextScaler scaler;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Room for the dot at the end, and for the names below.
+    const edge = 7.0;
+    final bottom = size.height - scaler.scale(20) - 6;
+    final amounts = money.amounts;
+    final low = min(0, amounts.reduce(min));
+    // Never zero, and never the same as the lowest.
+    final high = max(max(1, low + 1), amounts.reduce(max));
+    double x(int i) =>
+        edge + i / (amounts.length - 1) * (size.width - 2 * edge);
+    double y(int amount) =>
+        bottom - (amount - low) / (high - low) * (bottom - edge);
+    final points = [
+      for (final (i, amount) in amounts.indexed) Offset(x(i), y(amount)),
+    ];
+    final line = Path()..addPolygon(points, false);
+    final area = Path.from(line)
+      ..lineTo(points.last.dx, y(0))
+      ..lineTo(points.first.dx, y(0))
+      ..close();
+    canvas
+      ..drawPath(area, Paint()..color = colors.link.withValues(alpha: 0.12))
+      ..drawLine(
+        Offset(0, y(0)),
+        Offset(size.width, y(0)),
+        Paint()..color = colors.line,
+      )
+      ..drawPath(line, _stroke(colors.link));
+    _dot(canvas, points.last, 5, colors.link, colors.card);
+
+    // From the end back, leaving out names that don't fit.
+    var free = size.width;
+    for (final (i, name) in money.marks.reversed) {
+      final text = TextPainter(
+        text: TextSpan(text: name, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final left = (x(i) - text.width / 2)
+          .clamp(0.0, max(0.0, size.width - text.width))
+          .toDouble();
+      if (left + text.width <= free) {
+        text.paint(canvas, Offset(left, bottom + 6));
+        free = left - 8;
+      }
+      text.dispose();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MoneyPainter old) => true;
+}
+
+/// A bar for each month from January to December. The highest one stands out.
+class UsualBars extends StatelessWidget {
+  const UsualBars(
+    this.months, {
+    super.key,
+    required this.picked,
+    required this.onPick,
+  });
+
+  final UsualMonths months;
+  final int? picked;
+  final ValueChanged<int> onPick;
+
+  static const _height = 100.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final currency = context.store.currency;
+    final top = months.highest;
+    final highest = top == null ? 1 : months.averages[top];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (top != null)
+          // Above its bar, or as near as the edges allow.
+          Align(
+            alignment: Alignment(top / 5.5 - 1, 0),
+            child: FitAmount(
+              Text(
+                formatNumber(roundAverage(highest), currency),
+                style: context.muted.copyWith(
+                  color: c.ink,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        Row(
+          children: [
+            for (final (i, amount) in months.averages.indexed)
+              Expanded(
+                child: Semantics(
+                  container: true,
+                  button: true,
+                  selected: i == picked,
+                  excludeSemantics: true,
+                  label:
+                      '${monthNames[i]}, '
+                      '${months.years[i] == 0 ? 'no records' : formatMoney(roundAverage(amount), currency)}',
+                  onTap: () => onPick(i),
+                  child: Material(
+                    key: ValueKey('usual $i'),
+                    color: i == picked ? c.bar : Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => onPick(i),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 6,
+                          horizontal: 3,
+                        ),
+                        child: Column(
+                          spacing: 4,
+                          children: [
+                            Container(
+                              height: _height,
+                              alignment: Alignment.bottomCenter,
+                              child: Container(
+                                height: amount == 0
+                                    ? 0
+                                    : max(2, amount / highest * _height),
+                                constraints: const BoxConstraints(maxWidth: 18),
+                                decoration: BoxDecoration(
+                                  color: i == top
+                                      ? c.link
+                                      : Color.lerp(c.card, c.link, 0.45),
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(4),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            MonthInitial(i, strong: i == top),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 }

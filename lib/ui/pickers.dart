@@ -100,6 +100,36 @@ Future<String?> pickCategory(
   ),
 );
 
+/// Asks which of [ids] to show. Returns null for all of them, or [current] when
+/// nothing was picked.
+Future<String?> pickCategoryToShow(
+  BuildContext context,
+  List<String> ids,
+  String? current,
+) async {
+  final picked = await showPanel<(String?,)>(
+    context,
+    title: 'Show one category',
+    builder: (context) => ListView(
+      shrinkWrap: true,
+      children: [
+        for (final id in [null, ...ids])
+          _SheetChoice(
+            leading: id == null
+                ? IconBadge('list', context.colors.link)
+                : CategoryBadge(id),
+            label: id == null
+                ? 'All categories'
+                : context.store.category(id)?.name ?? '',
+            selected: id == current,
+            onTap: () => Navigator.pop(context, (id,)),
+          ),
+      ],
+    ),
+  );
+  return picked == null ? current : picked.$1;
+}
+
 /// Asks for an account, and returns its ID.
 Future<String?> pickAccount(
   BuildContext context,

@@ -1,6 +1,7 @@
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../domain/all_time.dart';
 import '../domain/analytics.dart';
 import '../domain/entry.dart';
 import '../domain/entry_filter.dart';
@@ -10,8 +11,10 @@ import 'budget_screen.dart';
 import 'charts.dart';
 import 'entry_screen.dart';
 import 'entry_view.dart';
+import 'home_screen.dart';
 import 'icons.dart';
 import 'period_bar.dart';
+import 'pickers.dart';
 import 'records_screen.dart';
 import 'scope.dart';
 import 'theme.dart';
@@ -20,7 +23,8 @@ import 'widgets.dart';
 /// Opens the Transactions screen, on this month unless told otherwise.
 typedef OpenTransactions = void Function([EntryFilter filter, Period? period]);
 
-/// Where the money went in a month or a year, and how that compares.
+/// Where the money went in a month or a year and how that compares, or how it
+/// all adds up since the first record.
 class AnalyticsScreen extends StatefulWidget {
   const AnalyticsScreen({super.key, required this.openTransactions});
 
@@ -52,6 +56,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     final now = clock.now();
     final a = Analysis(_period, now: now, entries: store.entries);
     final isMonth = _period.mode == PeriodMode.month;
+    final isAll = _period.mode == PeriodMode.all;
     // A new period starts with nothing picked.
     final key = ValueKey((_period.mode, _period.label));
     return ListView(
@@ -75,14 +80,18 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           )
         else ...[
           Segmented(
-            options: const {PeriodMode.month: 'Month', PeriodMode.year: 'Year'},
+            options: const {
+              PeriodMode.month: 'Month',
+              PeriodMode.year: 'Year',
+              PeriodMode.all: 'All',
+            },
             selected: _period.mode,
             onPick: _setMode,
           ),
           const SizedBox(height: 4),
-          PeriodBar(_period, _show),
+          if (isAll) const _Since() else PeriodBar(_period, _show),
           const SizedBox(height: 4),
-          if (a.isEmpty)
+          if (a.isEmpty && !isAll)
             Panel(
               children: [
                 _Heading(
@@ -95,6 +104,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           else
             for (final card in [
               _SavedCard(a),
+              if (isAll) ..._accounts(context, now),
               _CategoriesCard(
                 a,
                 onOpen: (id) => Navigator.push(
@@ -112,8 +122,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 ?_budget(context, a),
                 if (a.totals.expense > 0) _DaysCard(a, key: key),
               ],
-              _MonthsCard(a, key: ValueKey(_period.year)),
-              ?_tags(context, a),
+              if (isAll) ...[
+                if (a.totals.expense > 0) _UsualMonthsCard(now),
+                ?_highlights(context, now),
+              ] else ...[
+                _MonthsCard(a, key: ValueKey(_period.year)),
+                if (!isMonth) ?_trend(context, a),
+                ?_tags(context, a),
+              ],
             ]) ...[card, const SizedBox(height: 12)],
         ],
       ],
@@ -161,6 +177,105 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
+  /// What is in each account, and how the total got there.
+  List<Widget> _accounts(BuildContext context, DateTime now) {
+    final store = context.store;
+    final accounts = store.activeAccounts;
+    final have = accounts.fold(0, (sum, a) => sum + store.balanceOf(a.id));
+    final money = MoneyOverTime(store.entries, have: have, now: now);
+    final change = money.change;
+    return [
+      Panel(
+        children: [
+          _Line(
+            Text('What you have', style: context.title),
+            BalanceText(have, style: context.amount),
+          ),
+          for (final a in accounts)
+            Row(
+              spacing: 12,
+              children: [
+                IconBadge(a.icon, context.colors.link),
+                Expanded(
+                  child: _Line(
+                    Text(a.name, overflow: TextOverflow.ellipsis),
+                    BalanceText(store.balanceOf(a.id)),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
+      Panel(
+        children: [
+          _Heading(
+            'Your money over time',
+            change == 0
+                ? 'The same as when you started'
+                : '${_change(change, (n) => formatNumber(n, store.currency))} '
+                      'than when you started',
+          ),
+          MoneyLine(money),
+        ],
+      ),
+    ];
+  }
+
+  Widget? _highlights(BuildContext context, DateTime now) {
+    final store = context.store;
+    final h = Highlights.of(store.entries, now);
+    if (h == null) return null;
+    return Panel(
+      children: [
+        Text('Highlights', style: context.title),
+        for (final (name, detail, amount) in [
+          if (h.expensive case (final month, final amount))
+            ('Most expensive month', month, amount),
+          if (h.best case (final month, final amount))
+            ('Best month for saving', month, amount),
+          (
+            'Spent in a usual month',
+            'The average of ${h.months} months',
+            h.usual,
+          ),
+        ])
+          _Line(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name),
+                Text(detail, style: context.muted),
+              ],
+            ),
+            Text(formatNumber(amount, store.currency), style: context.amount),
+          ),
+      ],
+    );
+  }
+
+  /// The spending of each month of a year, as a line.
+  Widget? _trend(BuildContext context, Analysis a) {
+    final store = context.store;
+    if (a.totals.expense == 0) return null;
+    final trend = Trend(_period, null, now: a.now, entries: store.entries);
+    // A line needs two months. A year that is over won't get them any more.
+    if (trend.count < 2 && !_period.contains(a.now)) return null;
+    return Panel(
+      children: [
+        _Heading(
+          'Spending in ${a.name}',
+          trend.count < 2
+              ? 'A line of your spending appears here once you have records in '
+                    'two months.'
+              : 'The dashed line is your average, '
+                    '${formatNumber(roundAverage(trend.average), store.currency)} '
+                    'a month',
+        ),
+        if (trend.count > 1) TrendLine(trend),
+      ],
+    );
+  }
+
   Widget? _tags(BuildContext context, Analysis a) {
     final store = context.store;
     final sums = spendingByTag(a.entries).take(5).toList();
@@ -202,6 +317,24 @@ void _openRecords(
   context,
   MaterialPageRoute<void>(builder: (_) => RecordsScreen(title, test)),
 );
+
+/// `Since 4 March 2024`, in the place of the arrows.
+class _Since extends StatelessWidget {
+  const _Since();
+
+  @override
+  Widget build(BuildContext context) {
+    final first = firstDay(context.store.entries, clock.now());
+    return Container(
+      constraints: const BoxConstraints(minHeight: 48),
+      alignment: Alignment.center,
+      child: Text(
+        'Since ${first.day} ${monthNames[first.month - 1]} ${first.year}',
+        style: context.muted,
+      ),
+    );
+  }
+}
 
 /// A card's title with a quiet line below it.
 class _Heading extends StatelessWidget {
@@ -328,6 +461,7 @@ class _SavedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final net = a.totals.net;
+    final isAll = a.period.mode == PeriodMode.all;
     final quiet = TextStyle(fontSize: 14, color: c.heroMute);
     final comparison = _comparison(context);
     Widget side(String label, EntryType type, int amount) => Expanded(
@@ -352,7 +486,7 @@ class _SavedCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${net < 0 ? 'Overspent' : 'Saved'} in ${a.name}',
+              '${net < 0 ? 'Overspent' : 'Saved'} in ${isAll ? 'all' : a.name}',
               style: quiet.copyWith(fontSize: 15),
             ),
             FittedBox(
@@ -374,8 +508,16 @@ class _SavedCard extends StatelessWidget {
         Row(
           spacing: 12,
           children: [
-            side('Income', EntryType.income, a.totals.income),
-            side('Expenses', EntryType.expense, a.totals.expense),
+            side(
+              isAll ? 'Earned' : 'Income',
+              EntryType.income,
+              a.totals.income,
+            ),
+            side(
+              isAll ? 'Spent' : 'Expenses',
+              EntryType.expense,
+              a.totals.expense,
+            ),
           ],
         ),
       ],
@@ -418,8 +560,8 @@ class _CategoriesCardState extends State<_CategoriesCard> {
         if (sums.isEmpty)
           Text(
             _type == EntryType.income
-                ? 'No income recorded in ${a.name}.'
-                : 'No expenses recorded in ${a.name}.',
+                ? 'No income recorded ${a.inPeriod}.'
+                : 'No expenses recorded ${a.inPeriod}.',
             style: context.muted,
           )
         else
@@ -647,6 +789,108 @@ class _MonthsCardState extends State<_MonthsCard> {
   }
 }
 
+/// Which months of the year usually cost the most, for all spending or one
+/// category.
+class _UsualMonthsCard extends StatefulWidget {
+  const _UsualMonthsCard(this.now);
+
+  final DateTime now;
+
+  @override
+  State<_UsualMonthsCard> createState() => _UsualMonthsCardState();
+}
+
+class _UsualMonthsCardState extends State<_UsualMonthsCard> {
+  String? _category;
+  int? _picked;
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.store;
+    final c = context.colors;
+    final spent = [
+      for (final sum in totalsByCategory(store.entries, EntryType.expense))
+        sum.key,
+    ];
+    // Its last record may have been deleted.
+    final category = spent.contains(_category) ? _category : null;
+    final months = UsualMonths(
+      store.entries,
+      now: widget.now,
+      categoryId: category,
+    );
+    final picked = _picked;
+    final basis = months.basis;
+    return Panel(
+      children: [
+        _Heading('Months that cost the most', months.summary),
+        Semantics(
+          button: true,
+          child: Material(
+            color: c.bar,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () async {
+                final id = await pickCategoryToShow(context, spent, category);
+                if (mounted) setState(() => _category = id);
+              },
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  spacing: 12,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        category == null
+                            ? 'All categories'
+                            : store.category(category)?.name ?? '',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    RotatedBox(
+                      quarterTurns: 1,
+                      child: MagIcon('right', size: 18, color: c.mute),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        UsualBars(
+          months,
+          picked: picked,
+          onPick: (i) => setState(() => _picked = i == _picked ? null : i),
+        ),
+        if (basis != null) Text(basis, style: context.muted),
+        if (picked != null)
+          _Picked(
+            child: _Line(
+              Text(
+                monthNames[picked],
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              Text(
+                months.years[picked] == 0
+                    ? 'No records yet'
+                    : formatNumber(
+                        roundAverage(months.averages[picked]),
+                        store.currency,
+                      ),
+                style: months.years[picked] == 0
+                    ? context.muted
+                    : context.amount,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// One category: what it came to, how it moves, and its latest records.
 class CategoryAnalyticsScreen extends StatefulWidget {
   const CategoryAnalyticsScreen(
@@ -700,7 +944,10 @@ class _CategoryAnalyticsScreenState extends State<CategoryAnalyticsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           children: [
-            PeriodBar(_period, (p) => setState(() => _period = p)),
+            if (_period.mode == PeriodMode.all)
+              const _Since()
+            else
+              PeriodBar(_period, (p) => setState(() => _period = p)),
             const SizedBox(height: 4),
             Panel(
               gap: 2,
@@ -723,7 +970,7 @@ class _CategoryAnalyticsScreenState extends State<CategoryAnalyticsScreen> {
                 if (amount > 0)
                   Text(
                     '${_percent(amount, all)} of what you '
-                    '${isIncome ? 'earned' : 'spent'} in ${a.name}',
+                    '${isIncome ? 'earned' : 'spent'} ${a.inPeriod}',
                     style: context.muted,
                   ),
               ],
@@ -747,14 +994,16 @@ class _CategoryAnalyticsScreenState extends State<CategoryAnalyticsScreen> {
             ],
             if (records.isEmpty)
               Panel(
-                children: [_Heading('$name in ${a.name}', 'Nothing recorded.')],
+                children: [
+                  _Heading('$name ${a.inPeriod}', 'Nothing recorded.'),
+                ],
               )
             else
               Panel(
                 gap: 0,
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 children: [
-                  Text('$name in ${a.name}', style: context.title),
+                  Text('$name ${a.inPeriod}', style: context.title),
                   for (final e in records.take(5))
                     EntryTile(
                       e,

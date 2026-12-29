@@ -21,6 +21,8 @@ needs no sign-up, and keeps your data on your phone.
 - Adds recurring expenses and income on their dates, or asks you first
 - Shows where your money goes in a month or a year, by category, day, month and
   tag, and how that compares with the one before
+- Adds up everything since your first record, and shows which months usually cost
+  you the most
 - Keeps deleted records in a trash for 30 days
 - Shows amounts in the currency you choose
 - Lets you choose the cards on Home and drag them into your own order

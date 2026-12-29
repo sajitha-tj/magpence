@@ -4,7 +4,7 @@ import 'entry.dart';
 import 'period.dart';
 
 /// The numbers behind the Analytics screen for one month or year, next to the
-/// month or year before it.
+/// month or year before it. All time has nothing before it.
 ///
 /// A period that isn't over is compared with the same days of the one before,
 /// so that half a month is never held against a whole one.
@@ -16,7 +16,8 @@ class Analysis {
       ],
       before = [
         for (final e in entries)
-          if (e.type != EntryType.transfer &&
+          if (period.mode != PeriodMode.all &&
+              e.type != EntryType.transfer &&
               period.step(-1).contains(e.when) &&
               (!_isPartial(period, now) || _isBySameDay(period, now, e.when)))
             e,
@@ -44,6 +45,9 @@ class Analysis {
   String get name => period.mode == PeriodMode.year
       ? '${period.year}'
       : monthNames[period.month - 1];
+
+  /// `in December`, `in 2026` or `so far`, to end a sentence with.
+  String get inPeriod => period.mode == PeriodMode.all ? 'so far' : 'in $name';
 
   /// The period before, with the year where it is another one.
   String get nameBefore {
@@ -74,7 +78,7 @@ class Analysis {
       : 'by ${now.day} $nameBefore';
 
   static bool _isPartial(Period p, DateTime now) {
-    if (!p.contains(now)) return false;
+    if (p.mode == PeriodMode.all || !p.contains(now)) return false;
     final last = p.step(-1);
     return p.mode == PeriodMode.year
         ? now.month < 12 || now.day < 31
@@ -138,23 +142,29 @@ List<MapEntry<String, int>> spendingByTag(Iterable<Entry> entries) {
   return sums.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
 }
 
-/// What one category came to in each of twelve months.
+/// What one category, or all spending, came to in each of twelve months.
 class Trend {
-  /// The months of a year, or the twelve that end with a month.
+  /// The months of a year, or the twelve that end with a month. For all time
+  /// they end with this month. Without a [categoryId] all expenses count.
   Trend(
     Period period,
-    String categoryId, {
+    String? categoryId, {
     required DateTime now,
     required Iterable<Entry> entries,
-  }) : start = period.mode == PeriodMode.year
-           ? DateTime(period.year)
-           : DateTime(period.year, period.month - 11) {
+  }) : start = switch (period.mode) {
+         PeriodMode.month => DateTime(period.year, period.month - 11),
+         PeriodMode.year => DateTime(period.year),
+         PeriodMode.all => DateTime(now.year, now.month - 11),
+       } {
     int at(DateTime d) => (d.year - start.year) * 12 + d.month - start.month;
     int? first;
     for (final e in entries) {
       final i = at(e.when);
       if (first == null || i < first) first = i;
-      if (e.categoryId == categoryId && i >= 0 && i < 12) {
+      final counts = categoryId == null
+          ? e.type == EntryType.expense
+          : e.categoryId == categoryId;
+      if (counts && i >= 0 && i < 12) {
         amounts[i] += e.amount;
       }
     }

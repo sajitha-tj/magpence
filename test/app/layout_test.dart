@@ -209,6 +209,16 @@ void main() {
         await app.tab(tab);
         await scrollThrough();
       }
+      await app.tab('Analytics');
+      for (final period in ['Year', 'All']) {
+        await app.tester.drag(
+          find.byType(ListView).last,
+          const Offset(0, 5000),
+        );
+        await app.settle();
+        await app.tap(period);
+        await scrollThrough();
+      }
       await app.tab('Transactions');
       await app.button('Filter');
       await app.tap(find.byTooltip('Close').last);
