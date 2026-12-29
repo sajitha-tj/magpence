@@ -965,6 +965,13 @@ class AppStore extends ChangeNotifier {
     return bank == null || hasAgreedTo(bank);
   }
 
+  /// The sites of banks that may be contacted, also for a currency that no
+  /// account has now, as it can be picked again.
+  Set<String> get agreedBanks => {
+    for (final code in _rates.keys)
+      if (!usesOwnRate(code) && hasAgreed(code)) ?bankAddress(code)?.host,
+  };
+
   bool hasAgreedTo(Uri address) => _agreedSites.contains(address.host);
 
   /// Whether the site answered last time, but not with a rate.

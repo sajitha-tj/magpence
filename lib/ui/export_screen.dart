@@ -22,7 +22,7 @@ Future<void> importRecords(BuildContext context) async {
   try {
     final file = await openFile();
     if (file == null) return;
-    // A big one, or one that may unpack to a lot, is read aside, so that the screen doesn't freeze.
+    // One that can hold a lot is read aside, so the screen doesn't freeze.
     final bytes = file.bytes;
     final rows = bytes.length > 10000
         ? await Isolate.run(() => sheetFromFile(bytes))

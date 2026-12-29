@@ -26,6 +26,7 @@ class MainActivity : FlutterActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "magpence/files")
             .setMethodCallHandler(files)
+        files.finishSaving()
     }
 
     @Deprecated("FlutterActivity has no newer way to get an answer")

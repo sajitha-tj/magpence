@@ -216,6 +216,7 @@ void main() {
       String strings = '',
       String styles = '',
       String book = '',
+      String sheets = '',
     }) {
       final zip = Archive();
       void add(String name, String text) =>
@@ -223,7 +224,7 @@ void main() {
       add(
         'xl/workbook.xml',
         '<x:workbook xmlns:x="a" xmlns:r="b">$book<x:sheets>'
-            '<x:sheet name="A" r:id="r1"/><x:sheet name="B" r:id="r2"/>'
+            '<x:sheet name="A" r:id="r1"/><x:sheet name="B" r:id="r2"/>$sheets'
             '</x:sheets></x:workbook>',
       );
       add(
@@ -294,6 +295,90 @@ void main() {
       expect(rows.last, ['2026-12-28', '1', '59999']);
       expect(watch.elapsed, lessThan(const Duration(seconds: 20)));
       printOnFailure('${watch.elapsed}');
+    });
+
+    test('are read right wherever the pieces are cut', () {
+      // The pieces are a power of two long, and this moves by one each time.
+      for (var shift = 0; shift < 14; shift++) {
+        final texts = [
+          for (var r = 0; r < 6000; r++)
+            '${'x' * (r == 0 ? shift : r % 7)}T&C <$r>\r\n"é🐦"&amp;\t&',
+        ];
+        String xml(String s) => s
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('é', '&#xE9;')
+            .replaceAll('"', '&quot;');
+        final inline = [
+          for (final t in texts)
+            '<row><c t="inlineStr"><is><t>${xml(t)}</t></is></c>'
+                '<c t="str"><v>${xml(t)}</v></c></row>',
+        ].join();
+        final shared = [for (final t in texts) '<si><t>${xml(t)}</t></si>'];
+        final byNumber = [
+          for (var r = 0; r < texts.length; r++)
+            '<row><c t="s"><v>${r + 2}</v></c></row>',
+        ].join();
+        // XML has one kind of line end.
+        final expected = [for (final t in texts) t.replaceAll('\r\n', '\n')];
+        final rows = fromXlsx(
+          workbook(
+            sheet: '$sheet$inline$byNumber',
+            strings: '$strings${shared.join()}',
+            styles: styles,
+          ),
+        ).skip(4).toList();
+        expect(rows.map((r) => r.first), [...expected, ...expected]);
+        expect(rows.take(6000).map((r) => r.last), expected);
+      }
+    });
+
+    at('come back from a long export just as they were', () async {
+      final store = await newStore();
+      final plan = planOf(store, [
+        ['Date', 'Amount', 'Note', 'Account', 'Category', 'Tags'],
+        for (var i = 1; i <= 1500; i++)
+          ['2026-12-01', '$i', 'Tea & cake at M&S\n<$i>', 'A&B', 'C&D', 'E&F'],
+      ]);
+      await store.importRecords(plan);
+      for (final write in [recordsToXlsx, recordsToCsv]) {
+        final back = planOf(store, sheetFromFile(write(store, store.entries)));
+        expect((back.known, back.different), (1500, 0));
+        expect([...back.toAdd, ...back.newAccounts, ...back.newTags], isEmpty);
+      }
+    });
+
+    test('that are made to be slow are refused, or read in time', () {
+      final problem = throwsA(isA<FileProblem>());
+      final watch = Stopwatch()..start();
+      final many = '<c/>' * 10000;
+      expect(
+        fromXlsx(
+          workbook(
+            sheet: '<row><c t="str"><v>Hi</v></c>$many</row>',
+            sheets: '<x:sheet name="B" r:id="r2"/>' * 20000,
+          ),
+        ),
+        isNotEmpty,
+      );
+      final pieces = '<![CDATA[ab]]>' * 200000;
+      final rows = fromXlsx(
+        workbook(
+          sheet: '$sheet<row><c t="str"><v>$pieces</v></c></row>',
+          strings: strings,
+          styles: styles,
+        ),
+      );
+      expect(rows.last.single.length, 400000);
+      for (final sheet in [
+        '<a>' * 1000000,
+        '<row><c><v><![CDATA[${'<' * (20 << 20)}]]></v></c></row>',
+        '<row ${'a' * (20 << 20)}="1"/>',
+        '<!-- ${'< ' * (10 << 20)}',
+      ]) {
+        expect(() => fromXlsx(workbook(sheet: sheet)), problem);
+      }
+      expect(watch.elapsed, lessThan(const Duration(seconds: 30)));
     });
 
     test('that unpack to far too much are refused', () {

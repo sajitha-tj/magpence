@@ -412,6 +412,21 @@ void main() {
       expect((store.liveRates, store.hasAgreed('USD')), (true, true));
     });
 
+    at(
+      'are named while a bank can be asked, also without an account',
+      () async {
+        final store = await rupees(fetch);
+        final id = await dollars(store);
+        expect(store.agreedBanks, isEmpty);
+        final [_, selling] = (await store.lookUpBank('USD', bank))!;
+        await store.useBank('USD', bank, selling, RateUnit.one);
+        await store.setAccountArchived(id, true);
+        expect(store.agreedBanks, {bank.host});
+        await store.useOwnRate('USD');
+        expect(store.agreedBanks, isEmpty);
+      },
+    );
+
     at('refuse a backup with an unsafe address or currency', () async {
       final store = await rupees(fetch);
       await dollars(store);

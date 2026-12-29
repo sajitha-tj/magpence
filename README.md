@@ -79,6 +79,12 @@ Once the app has been released, a change to a table also needs a higher
 flutter test
 ```
 
+Saving a file safely is Android's own code, so its tests run in `android`:
+
+```sh
+./gradlew :app:testDebugUnitTest
+```
+
 | Folder | What it checks |
 | --- | --- |
 | `test/domain` | The calculator, money, periods, totals, filters, budgets and repeating dates |

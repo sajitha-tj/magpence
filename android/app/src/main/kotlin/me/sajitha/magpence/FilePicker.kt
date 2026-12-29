@@ -7,6 +7,7 @@ import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.widget.Toast
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
@@ -20,6 +21,8 @@ import kotlin.concurrent.thread
 class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandler {
     private var waiting: MethodChannel.Result? = null
     private var toSave: ByteArray? = null
+    private val files by lazy { activity.contentResolver }
+    private val saver by lazy { SafeSave(activity.noBackupFilesDir) }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         if (waiting != null) return result.error("busy", null, null)
@@ -81,20 +84,53 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
         return true
     }
 
-    private fun save(uri: Uri, bytes: ByteArray): Boolean {
-        val files = activity.contentResolver
-        saveSafely(
-            bytes,
-            size = { query(uri, OpenableColumns.SIZE) { getLong(0) } },
-            read = { read(uri) },
-            write = { content ->
-                // "wt" empties a file that is written over, which "w" may not do.
-                val out = files.openOutputStream(uri, "wt") ?: throw IOException()
-                out.use { it.write(content) }
-            },
-            delete = { DocumentsContract.deleteDocument(files, uri) },
-        )
-        return true
+    private fun save(uri: Uri, bytes: ByteArray): Boolean =
+        synchronized(saving) {
+            // Lets the app put a file back after it was stopped.
+            runCatching { files.takePersistableUriPermission(uri, BOTH) }
+            try {
+                saver.save(Picked(uri), bytes)
+            } finally {
+                if (saver.unfinished == null) letGo(uri)
+            }
+            true
+        }
+
+    /** Undoes a save that was cut off when the app stopped. */
+    fun finishSaving() {
+        if (saver.unfinished == null) return
+        thread {
+            synchronized(saving) {
+                val uri = Uri.parse(saver.unfinished ?: return@thread)
+                val isBack = runCatching { saver.putBack(Picked(uri)) }.isSuccess
+                // Without the file there is nothing to try again.
+                if (!isBack) saver.forget()
+                letGo(uri)
+                activity.runOnUiThread {
+                    val text = if (isBack) R.string.save_undone else R.string.save_broken
+                    Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun letGo(uri: Uri) {
+        runCatching { files.releasePersistableUriPermission(uri, BOTH) }
+    }
+
+    private inner class Picked(private val uri: Uri) : PickedFile {
+        override val address = uri.toString()
+
+        override fun size() = query(uri, OpenableColumns.SIZE) { getLong(0) }
+
+        override fun read() = files.openInputStream(uri) ?: throw IOException()
+
+        // "wt" empties a file that is written over, which "w" may not do.
+        override fun write() = files.openOutputStream(uri, "wt") ?: throw IOException()
+
+        override fun delete() {
+            DocumentsContract.deleteDocument(files, uri)
+        }
     }
 
     private fun open(uri: Uri): Map<String, Any> {
@@ -104,7 +140,7 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
     }
 
     private fun read(uri: Uri): ByteArray {
-        val input = activity.contentResolver.openInputStream(uri) ?: throw IOException()
+        val input = files.openInputStream(uri) ?: throw IOException()
         return input.use {
             val all = ByteArrayOutputStream()
             val part = ByteArray(64 * 1024)
@@ -120,13 +156,17 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
 
     /** What Android knows about a file, or null when it doesn't. */
     private fun <T> query(uri: Uri, column: String, get: Cursor.() -> T): T? =
-        activity.contentResolver.query(uri, arrayOf(column), null, null, null)?.use {
+        files.query(uri, arrayOf(column), null, null, null)?.use {
             if (it.moveToFirst() && !it.isNull(0)) it.get() else null
         }
 
     private class TooBig : IOException()
 
     private companion object {
+        /** Only one file is saved or put back at a time. */
+        val saving = Any()
+        const val BOTH =
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         const val SAVE = 71
         const val OPEN = 72
         const val MAX_SIZE = 50 * 1024 * 1024

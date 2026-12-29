@@ -90,11 +90,7 @@ String? aboutWorth(AppStore store, String accountId) {
 Future<bool> askForLiveRates(BuildContext context) async {
   final store = context.readStore;
   // The banks that the person agreed to before are looked up again as well.
-  final banks = {
-    for (final c in store.otherCurrencies)
-      if (!store.usesOwnRate(c.code) && store.hasAgreed(c.code))
-        ?store.bankAddress(c.code)?.host,
-  };
+  final banks = store.agreedBanks;
   final yes = await askToContact(
     context,
     title: 'Use the internet for rates?',

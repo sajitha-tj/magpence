@@ -159,6 +159,11 @@ const _maxXml = 64 * 1024 * 1024;
 const _maxRows = 100000;
 const _maxColumns = 200;
 const _maxCells = 2000000;
+const _maxSheets = 500;
+const _maxDepth = 100;
+
+/// The longest text or tag. A cell in Excel holds 32,767 letters.
+const _maxText = 1 << 20;
 
 const _tooBig = FileProblem('This file is too big.');
 const _unreadable = FileProblem(
@@ -184,10 +189,14 @@ Sheet fromXlsx(Uint8List bytes) {
       final file = zip.find(path);
       if (file == null) return false;
       if (file.size > limit.bytes) limit.reached();
+      final events = _Events(reader, limit);
       final xml = XmlEventDecoder(validateNesting: true)
-          .startChunkedConversion(_Events(reader));
+          .startChunkedConversion(events);
       final out = SinkOutputStream(
-        _Counted(utf8.decoder.startChunkedConversion(xml), limit),
+        _Counted(
+          utf8.decoder.startChunkedConversion(_Whole(xml, events, limit)),
+          limit,
+        ),
       );
       file.writeContent(out);
       out.flush();
@@ -206,8 +215,11 @@ Sheet fromXlsx(Uint8List bytes) {
     final dates = styles.dates;
 
     Sheet? first;
-    for (final id in book.sheets) {
-      final target = links.targets[id];
+    for (final target
+        in book.sheets
+            .map((id) => links.targets[id])
+            .toSet()
+            .take(_maxSheets)) {
       if (target == null) continue;
       final path = target.startsWith('/') ? target.substring(1) : 'xl/$target';
       final sheet = _SheetReader(strings.all, dates, book.mac, limit);
@@ -260,20 +272,72 @@ class _Counted implements Sink<List<int>> {
   void close() => _next.close();
 }
 
+/// Splits the XML only before a tag. The XML package gives what it has at the
+/// end of a piece, and would read half of `&amp;` as it is.
+class _Whole implements Sink<String> {
+  _Whole(this._next, this._events, this._limit);
+
+  final Sink<String> _next;
+  final _Events _events;
+  final _Limit _limit;
+  final _held = StringBuffer();
+
+  /// How much was passed on since something was read from it.
+  int _waiting = 0;
+
+  @override
+  void add(String text) {
+    final at = text.lastIndexOf('<');
+    if (at < 0) {
+      _held.write(text);
+    } else {
+      _held.write(text.substring(0, at));
+      _pass();
+      _held.write(text.substring(at));
+    }
+    if (_held.length > _maxText) _limit.reached();
+  }
+
+  void _pass() {
+    if (_held.isEmpty) return;
+    final before = _events.count;
+    _next.add(_held.toString());
+    // What isn't complete yet is read again with each piece.
+    _waiting = _events.count > before ? 0 : _waiting + _held.length;
+    if (_waiting > _maxText) _limit.reached();
+    _held.clear();
+  }
+
+  @override
+  void close() {
+    _pass();
+    _next.close();
+  }
+}
+
 /// Gives each tag and text to a reader.
 class _Events implements Sink<List<XmlEvent>> {
-  _Events(this._reader);
+  _Events(this._reader, this._limit);
 
   final _Reader _reader;
+  final _Limit _limit;
+  int count = 0;
+  int _depth = 0;
 
   @override
   void add(List<XmlEvent> events) {
+    count += events.length;
     for (final event in events) {
       switch (event) {
         case XmlStartElementEvent():
           _reader.start(event.localName, event);
-          if (event.isSelfClosing) _reader.end(event.localName);
+          if (event.isSelfClosing) {
+            _reader.end(event.localName);
+          } else if (++_depth > _maxDepth) {
+            _limit.reached();
+          }
         case XmlEndElementEvent():
+          _depth--;
           _reader.end(event.localName);
         case XmlTextEvent():
           _reader.text(event.value);
@@ -424,7 +488,7 @@ class _SheetReader extends _Reader with _RunReader {
   /// The cell that is being read, unless it is too far to the right.
   XmlStartElementEvent? _cell;
   int _column = 0;
-  String? _value;
+  StringBuffer? _value;
   bool _inValue = false;
 
   @override
@@ -445,7 +509,7 @@ class _SheetReader extends _Reader with _RunReader {
     } else if (_cell != null) {
       _startRun(name);
       _inValue = name == 'v' && _value == null;
-      if (_inValue) _value = '';
+      if (_inValue) _value = StringBuffer();
     }
   }
 
@@ -461,7 +525,7 @@ class _SheetReader extends _Reader with _RunReader {
     while (row.length < _column) {
       row.add('');
     }
-    row.add(_cellText(cell, _value, _takeRuns()));
+    row.add(_cellText(cell, _value?.toString(), _takeRuns()));
     _cell = null;
     if ((_limit.cells -= row.length - before) < 0) _limit.reached();
   }
@@ -469,7 +533,7 @@ class _SheetReader extends _Reader with _RunReader {
   @override
   void text(String text) {
     super.text(text);
-    if (_inValue) _value = '$_value$text';
+    if (_inValue) _value!.write(text);
   }
 
   String _cellText(XmlStartElementEvent cell, String? value, String runs) {
