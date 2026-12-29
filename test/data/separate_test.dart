@@ -266,6 +266,45 @@ void main() {
       });
     });
 
+    at('are looked up for a currency that was just picked', () async {
+      final store = await rupees(fetch);
+      await dollars(store);
+      await store.refreshRates('USD');
+      expect(opened, isEmpty, reason: 'Live rates are off');
+      await store.setLiveRates(true);
+      await store.refreshRates('LKR');
+      expect(opened, hasLength(1));
+      // Another currency soon after doesn't have to wait.
+      await store.saveAccount(
+        name: 'AUD savings',
+        icon: 'bank',
+        openingBalance: 0,
+        currency: 'AUD',
+        separate: true,
+      );
+      await store.refreshRates('AUD');
+      expect(opened, hasLength(2));
+      expect(opened.last.query, contains('AUD'));
+      await store.refreshRates('AUD');
+      expect(opened, hasLength(2), reason: 'Once a day is enough');
+      // It keeps the source that the person chose.
+      await store.useOwnRate('EUR');
+      await store.refreshRates('EUR');
+      expect(opened, hasLength(2));
+      // Two at once don't get in each other's way.
+      await Future.wait([
+        store.refreshRates('GBP'),
+        store.refreshRates('JPY'),
+        store.refreshRates('GBP'),
+      ]);
+      expect(opened, hasLength(4));
+      // Without internet, picking it again tries again.
+      offline = true;
+      await store.refreshRates('CHF');
+      await store.refreshRates('CHF');
+      expect(opened, hasLength(6));
+    });
+
     at('can come from your bank', () async {
       final store = await rupees(fetch);
       await dollars(store);

@@ -94,7 +94,7 @@ Future<bool> askForLiveRates(BuildContext context) async {
     title: 'Use the internet for rates?',
     texts: const [
       'Magpence will look up exchange rates at $rateSite, at most once a day, '
-          'while you have an account in another currency.',
+          'when you have or add an account in another currency.',
       'It sends only the currency names, such as USD and LKR. Your amounts and '
           'records stay on your phone. Like any website, Frankfurter can see '
           'your internet address.',

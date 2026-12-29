@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
@@ -198,6 +200,9 @@ class _AccountFormState extends State<_AccountForm>
   String? _openingError;
   String? _rateError;
 
+  /// The currency whose live rate is being looked up.
+  Currency? _lookingUp;
+
   @override
   void dispose() {
     _name.dispose();
@@ -273,7 +278,26 @@ class _AccountFormState extends State<_AccountForm>
         ),
       ),
     );
-    if (picked != null && mounted) setState(() => _currency = picked);
+    if (picked == null || !mounted || picked.code == _currency.code) return;
+    setState(() {
+      _currency = picked;
+      _rate.clear();
+      _rateError = null;
+    });
+    // The rest of the form can be filled in meanwhile.
+    unawaited(_lookUp());
+  }
+
+  Future<void> _lookUp() async {
+    final store = context.readStore;
+    final c = _currency;
+    if (!store.liveRates || c.code == store.currency.code) return;
+    setState(() => _lookingUp = c);
+    try {
+      await store.refreshRates(c.code);
+    } finally {
+      if (mounted && _lookingUp == c) setState(() => _lookingUp = null);
+    }
   }
 
   Future<void> _archive(bool archived) async {
@@ -352,7 +376,11 @@ class _AccountFormState extends State<_AccountForm>
               'records.',
               style: context.muted,
             ),
-          if (foreign && store.rateOf(_currency.code) == null) ...[
+          if (foreign && _lookingUp != null)
+            Text('Looking up the rate…', style: context.muted)
+          else if (foreign && store.rateOf(_currency.code) != null)
+            Text(rateLine(store, _currency), style: context.muted)
+          else if (foreign) ...[
             TextField(
               controller: _rate,
               keyboardType: const TextInputType.numberWithOptions(
@@ -366,10 +394,18 @@ class _AccountFormState extends State<_AccountForm>
               ),
             ),
             if (store.liveRates)
-              Text('Leave it empty to use the live rate.', style: context.muted)
+              Text(
+                'Couldn’t look up the live rate. Leave this empty to use it '
+                'once it is found.',
+                style: context.muted,
+              )
             else
               TextButton(
-                onPressed: () => once(() => askForLiveRates(context)),
+                onPressed: () => once(() async {
+                  if (await askForLiveRates(context) && mounted) {
+                    unawaited(_lookUp());
+                  }
+                }),
                 child: const Text('Or look up live rates'),
               ),
           ],

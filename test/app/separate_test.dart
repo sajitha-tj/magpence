@@ -365,6 +365,40 @@ void main() {
       app.sees('Rs 333.75');
     });
 
+    appTest('are looked up while adding an account', fetch: fetch, (app) async {
+      await app.accounts();
+      Future<void> pickDollars(String name) async {
+        await app.tap('Add an account');
+        await app.type('Name', name);
+        await app.tap('Currency');
+        await app.type('Search currencies', 'USD');
+        await app.tap('US dollar');
+      }
+
+      await pickDollars('USD savings');
+      expect(opened, isEmpty, reason: 'Live rates are off');
+      await app.tap('Or look up live rates');
+      expect(opened, isEmpty);
+      offline = true;
+      await app.tap('Turn on live rates');
+      expect(opened, hasLength(1));
+      expect(find.textContaining('Couldn’t look up'), findsOneWidget);
+      app.sees(r'Your rate for $1 (Rs)');
+      await app.tester.binding.handlePopRoute();
+      await app.settle();
+
+      offline = false;
+      await pickDollars('USD savings');
+      expect(opened, hasLength(2));
+      app.sees(r'$1 = Rs 333.75, live rate of 28 Dec');
+      app.doesNotSee(r'Your rate for $1 (Rs)');
+      await app.type(r'Opening balance ($)', '100');
+      await app.tap('Save');
+      expect(find.text('≈ Rs 33,375'), findsWidgets);
+      expect(opened, hasLength(2));
+      expect(app.store.ownRate('USD'), isNull);
+    });
+
     appTest('are not needed for a currency', fetch: fetch, (app) async {
       await app.addDollars(rate: null);
       await app.store.saveAccount(

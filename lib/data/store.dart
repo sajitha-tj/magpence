@@ -470,7 +470,7 @@ class AppStore extends ChangeNotifier {
       );
     }
     await _refresh();
-    unawaited(refreshRates());
+    unawaited(refreshRates(currency));
   }
 
   Future<void> setAccountArchived(String id, bool archived) async {
@@ -939,7 +939,7 @@ class AppStore extends ChangeNotifier {
       if (currencyOf(a.id).code != currency.code) currencyOf(a.id),
   }.toList();
 
-  bool _lookingUp = false;
+  Future<void>? _lookUp;
   DateTime? _triedAt;
 
   /// The person has to have said yes to this, as it uses the internet.
@@ -1055,25 +1055,48 @@ class AppStore extends ChangeNotifier {
   static String _day(DateTime d) => d.toIso8601String().substring(0, 10);
 
   /// Looks up the rates that are needed, once a day, and only when the person
-  /// has turned that on.
-  Future<void> refreshRates() async {
-    if (!liveRates || _lookingUp) return;
+  /// has turned that on. The rate of [picked], a currency that the person has
+  /// just picked, is looked up even when no account has it yet.
+  Future<void> refreshRates([String? picked]) async {
+    if (!liveRates) return;
+    while (_lookUp != null) {
+      if (picked == null) return;
+      await _lookUp;
+    }
     final now = clock.now();
     final base = currency.code;
     final needed = [
-      for (final c in otherCurrencies)
-        if (!usesOwnRate(c.code) &&
-            hasAgreed(c.code) &&
-            (_rates[c.code]?.askedAt == null ||
-                !sameDay(_rates[c.code]!.askedAt!, now)))
-          c.code,
+      for (final code in {
+        if (picked != null && picked != base) picked,
+        for (final c in otherCurrencies) c.code,
+      })
+        if (!usesOwnRate(code) &&
+            hasAgreed(code) &&
+            (_rates[code]?.askedAt == null ||
+                !sameDay(_rates[code]!.askedAt!, now)))
+          code,
     ];
     if (needed.isEmpty) return;
     // Opening the app again and again without internet doesn't try each time.
     final tried = _triedAt;
-    if (tried != null && now.difference(tried).inMinutes.abs() < 15) return;
-    _triedAt = now;
-    _lookingUp = true;
+    if (picked == null &&
+        tried != null &&
+        now.difference(tried).inMinutes.abs() < 15) {
+      return;
+    }
+    final work = _lookUp = _lookUpRates(needed, now, base);
+    try {
+      await work;
+    } finally {
+      _lookUp = null;
+    }
+  }
+
+  Future<void> _lookUpRates(
+    List<String> needed,
+    DateTime now,
+    String base,
+  ) async {
     // Two currencies can be at one address.
     final texts = <Uri, String?>{};
     try {
@@ -1103,12 +1126,12 @@ class AppStore extends ChangeNotifier {
           ),
         );
       }
+      _triedAt = null;
       await _refresh();
     } on SocketException {
       // No internet. The rates that were found before stay.
+      _triedAt = now;
       await _refresh();
-    } finally {
-      _lookingUp = false;
     }
   }
 
