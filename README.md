@@ -43,6 +43,19 @@ flutter pub get
 flutter run
 ```
 
+This installs "Magpence Dev", which has its own records and can stay next to
+the published app.
+
+A release build works too, but without the release key Android won't install it
+over the published app. Whoever publishes Magpence keeps that key outside this
+folder, and its details in `android/key.properties`, which git ignores:
+
+```properties
+storeFile=C:/path/to/the/key.p12
+keyAlias=magpence
+password=the password of the key
+```
+
 After changing a table in `lib/data/database.dart`, generate its code again:
 
 ```sh
@@ -63,7 +76,7 @@ flutter test
 | `test/domain` | The calculator, money, periods, totals, filters, budgets and repeating dates |
 | `test/data` | Saving, the trash, accounts, categories, tags, budgets and recurring records, and that databases from earlier versions still open |
 | `test/ui` | That every theme is easy to read |
-| `test/platform` | That the app ID stays the same, and that Android keeps records out of cloud backups |
+| `test/platform` | That the app ID stays the same, that git ignores the release key, and that Android keeps records out of cloud backups |
 | `test/app` | The whole app, used through its screens on a phone at a fixed date |
 
 The app tests tap and type through `AppDriver` in `test/support/app.dart`.

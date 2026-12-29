@@ -1,8 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Where the release key is, and its password. Git ignores this file, and only
+// whoever publishes the app has it.
+val keyDetails = rootProject.file("key.properties")
+val releaseKey =
+    if (keyDetails.exists()) {
+        Properties().apply { keyDetails.reader().use(::load) }
+    } else {
+        null
+    }
 
 android {
     namespace = "me.sajitha.magpence"
@@ -26,13 +38,37 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appName"] = "Magpence"
+    }
+
+    signingConfigs {
+        if (releaseKey != null) {
+            create("release") {
+                fun detail(name: String) =
+                    releaseKey.getProperty(name)?.takeIf { it.isNotBlank() }
+                        ?: throw GradleException("android/key.properties has no $name")
+                storeFile = file(detail("storeFile"))
+                storePassword = detail("password")
+                keyAlias = detail("keyAlias")
+                keyPassword = detail("password")
+            }
+        }
     }
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the release key the app still builds, but Android won't
+            // install it over a published version.
+            signingConfig =
+                signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
+        // Versions for development are an app of their own, so that they never
+        // touch the records in the published one.
+        for (name in listOf("debug", "profile")) {
+            getByName(name) {
+                applicationIdSuffix = ".dev"
+                manifestPlaceholders["appName"] = "Magpence Dev"
+            }
         }
     }
 }

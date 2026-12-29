@@ -20,7 +20,17 @@ void main() {
   test('the app ID stays the same', () {
     final gradle = _read('android/app/build.gradle.kts');
     expect(gradle, contains('applicationId = "$_id"'));
-    expect(gradle, isNot(contains('applicationIdSuffix')));
+    // Only versions for development have an ID of their own.
+    expect('applicationIdSuffix'.allMatches(gradle), hasLength(1));
+    expect(
+      gradle,
+      matches(
+        RegExp(
+          r'for \(name in listOf\("debug", "profile"\)\) \{\s+'
+          r'getByName\(name\) \{\s+applicationIdSuffix = "\.dev"',
+        ),
+      ),
+    );
     // Android finds the first screen by these two.
     expect(gradle, contains('namespace = "$_id"'));
     expect(
@@ -35,6 +45,15 @@ void main() {
         m[1],
     };
     expect(ids, {_id, '$_id.RunnerTests'});
+  });
+
+  // Whoever has the release key can publish updates in Magpence's name.
+  test('git ignores the release key and its password', () {
+    final ignored = _read('android/.gitignore').split(RegExp(r'\r?\n'));
+    expect(
+      ignored,
+      containsAll(['key.properties', '**/*.jks', '**/*.keystore', '**/*.p12']),
+    );
   });
 
   // The welcome screens promise that records stay on the phone.
