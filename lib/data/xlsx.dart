@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:xml/xml.dart';
+import 'package:xml/xml_events.dart';
 
 import '../domain/sheet.dart';
 import 'backup.dart';
@@ -153,11 +153,14 @@ final _start = DateTime.utc(1899, 12, 30);
 int _serial(DateTime d) =>
     DateTime.utc(d.year, d.month, d.day).difference(_start).inDays;
 
-/// A phone could run out of memory on more than this.
-const _maxXml = 100 * 1024 * 1024;
+/// How much a file may unpack to, as a small one can hold very much. Tens of
+/// thousands of records fit in this.
+const _maxXml = 64 * 1024 * 1024;
 const _maxRows = 100000;
 const _maxColumns = 200;
+const _maxCells = 2000000;
 
+const _tooBig = FileProblem('This file is too big.');
 const _unreadable = FileProblem(
   'This Excel file can’t be read. Save it as .xlsx or .csv, then try again.',
 );
@@ -168,43 +171,48 @@ bool isZip(Uint8List bytes) =>
 
 /// Reads the first sheet that has records in it, or else the first one with
 /// anything at all.
+///
+/// The file is read piece by piece, as a phone could run out of memory on a
+/// tree of all of its XML.
 Sheet fromXlsx(Uint8List bytes) {
+  final limit = _Limit();
   try {
     final zip = ZipDecoder().decodeBytes(bytes);
-    XmlDocument? read(String path) {
+
+    /// Whether there is such a file.
+    bool read(String path, _Reader reader) {
       final file = zip.find(path);
-      if (file == null) return null;
-      if (file.size > _maxXml) throw const FileProblem('This file is too big.');
-      return XmlDocument.parse(utf8.decode(file.readBytes()!));
+      if (file == null) return false;
+      if (file.size > limit.bytes) limit.reached();
+      final xml = XmlEventDecoder(validateNesting: true)
+          .startChunkedConversion(_Events(reader));
+      final out = SinkOutputStream(
+        _Counted(utf8.decoder.startChunkedConversion(xml), limit),
+      );
+      file.writeContent(out);
+      out.flush();
+      out.closeSync();
+      return true;
     }
 
-    final workbook = read('xl/workbook.xml')!;
-    final links = {
-      for (final r in _all(read('xl/_rels/workbook.xml.rels')!, 'Relationship'))
-        r.getAttribute('Id'): r.getAttribute('Target')!,
-    };
-    final mac = _all(
-      workbook,
-      'workbookPr',
-    ).any((p) => const {'1', 'true'}.contains(p.getAttribute('date1904')));
-    final strings = [
-      for (final s in _all(read('xl/sharedStrings.xml') ?? XmlDocument(), 'si'))
-        _textOf(s),
-    ];
-    final dates = _dateStyles(read('xl/styles.xml'));
+    final book = _BookReader();
+    if (!read('xl/workbook.xml', book)) throw _unreadable;
+    final links = _LinkReader();
+    if (!read('xl/_rels/workbook.xml.rels', links)) throw _unreadable;
+    final strings = _StringReader();
+    read('xl/sharedStrings.xml', strings);
+    final styles = _StyleReader();
+    read('xl/styles.xml', styles);
+    final dates = styles.dates;
 
     Sheet? first;
-    for (final sheet in _all(workbook, 'sheet')) {
-      final id = sheet.attributes
-          .where((a) => a.name.local == 'id' && a.name.prefix != null)
-          .firstOrNull
-          ?.value;
-      final target = links[id];
+    for (final id in book.sheets) {
+      final target = links.targets[id];
       if (target == null) continue;
       final path = target.startsWith('/') ? target.substring(1) : 'xl/$target';
-      final document = read(path);
-      if (document == null) continue;
-      final rows = _rows(document, strings, dates, mac);
+      final sheet = _SheetReader(strings.all, dates, book.mac, limit);
+      if (!read(path, sheet)) continue;
+      final rows = sheet.rows;
       if (rows.isEmpty) continue;
       final heading = guessColumns(rows[headingRow(rows)]);
       if (heading.containsKey(SheetColumn.date) &&
@@ -218,30 +226,181 @@ Sheet fromXlsx(Uint8List bytes) {
     rethrow;
   } catch (_) {
     // A damaged zip and odd XML can fail in many ways.
-    throw _unreadable;
+    throw limit.isReached ? _tooBig : _unreadable;
   }
 }
 
-Iterable<XmlElement> _all(XmlNode node, String name) =>
-    node.descendants.whereType<XmlElement>().where((e) => e.name.local == name);
+/// What is left of what one file may hold.
+class _Limit {
+  int bytes = _maxXml;
+  int cells = _maxCells;
+  bool isReached = false;
+
+  Never reached() {
+    isReached = true;
+    throw _tooBig;
+  }
+}
+
+/// Passes on what is unpacked, up to the limit.
+class _Counted implements Sink<List<int>> {
+  _Counted(this._next, this._limit);
+
+  final Sink<List<int>> _next;
+  final _Limit _limit;
+
+  @override
+  void add(List<int> data) {
+    if ((_limit.bytes -= data.length) < 0) _limit.reached();
+    // The unpacker uses its list again for the next piece.
+    _next.add(Uint8List.fromList(data));
+  }
+
+  @override
+  void close() => _next.close();
+}
+
+/// Gives each tag and text to a reader.
+class _Events implements Sink<List<XmlEvent>> {
+  _Events(this._reader);
+
+  final _Reader _reader;
+
+  @override
+  void add(List<XmlEvent> events) {
+    for (final event in events) {
+      switch (event) {
+        case XmlStartElementEvent():
+          _reader.start(event.localName, event);
+          if (event.isSelfClosing) _reader.end(event.localName);
+        case XmlEndElementEvent():
+          _reader.end(event.localName);
+        case XmlTextEvent():
+          _reader.text(event.value);
+        case XmlCDATAEvent():
+          _reader.text(event.value);
+      }
+    }
+  }
+
+  @override
+  void close() {}
+}
+
+/// Takes what it needs from one XML file, by names without their prefix.
+abstract class _Reader {
+  void start(String name, XmlStartElementEvent tag) {}
+  void end(String name) {}
+  void text(String text) {}
+}
+
+/// `xl/workbook.xml`
+class _BookReader extends _Reader {
+  /// The links to the sheets, in order.
+  final sheets = <String?>[];
+  bool mac = false;
+
+  @override
+  void start(String name, XmlStartElementEvent tag) {
+    if (name == 'sheet') {
+      sheets.add(
+        tag.attributes
+            .where((a) => a.localName == 'id' && a.namespacePrefix != null)
+            .firstOrNull
+            ?.value,
+      );
+    } else if (name == 'workbookPr') {
+      mac |= const {'1', 'true'}.contains(tag.getAttribute('date1904'));
+    }
+  }
+}
+
+class _LinkReader extends _Reader {
+  final targets = <String?, String?>{};
+
+  @override
+  void start(String name, XmlStartElementEvent tag) {
+    if (name == 'Relationship') {
+      targets[tag.getAttribute('Id')] = tag.getAttribute('Target');
+    }
+  }
+}
 
 /// The text in all runs of a cell, without the reading aids of Japanese.
-String _textOf(XmlElement cell) => [
-  for (final t in _all(cell, 't'))
-    if (t.parentElement?.name.local != 'rPh') t.innerText,
-].join();
+mixin _RunReader on _Reader {
+  final _runs = StringBuffer();
+  bool _inText = false;
+  bool _inAid = false;
 
-/// The styles that show a number as a date or a time.
-Set<int> _dateStyles(XmlDocument? styles) {
-  if (styles == null) return const {};
-  final codes = {
-    for (final f in _all(styles, 'numFmt'))
-      int.tryParse(f.getAttribute('numFmtId') ?? ''):
-          f.getAttribute('formatCode') ?? '',
-  };
-  bool isDate(int id) {
+  void _startRun(String name) {
+    if (name == 'rPh') _inAid = true;
+    if (name == 't') _inText = !_inAid;
+  }
+
+  void _endRun(String name) {
+    if (name == 'rPh') _inAid = false;
+    if (name == 't') _inText = false;
+  }
+
+  String _takeRuns() {
+    final text = _runs.toString();
+    _runs.clear();
+    return text;
+  }
+
+  @override
+  void text(String text) {
+    if (_inText) _runs.write(text);
+  }
+}
+
+class _StringReader extends _Reader with _RunReader {
+  final all = <String>[];
+
+  @override
+  void start(String name, XmlStartElementEvent tag) => _startRun(name);
+
+  @override
+  void end(String name) {
+    _endRun(name);
+    if (name == 'si') all.add(_takeRuns());
+  }
+}
+
+class _StyleReader extends _Reader {
+  final _codes = <int?, String>{};
+  final _formats = <int>[];
+  bool _inCells = false;
+
+  @override
+  void start(String name, XmlStartElementEvent tag) {
+    int? format() => int.tryParse(tag.getAttribute('numFmtId') ?? '');
+    if (name == 'numFmt') {
+      _codes[format()] = tag.getAttribute('formatCode') ?? '';
+    } else if (name == 'cellXfs') {
+      _inCells = true;
+    } else if (name == 'xf' && _inCells) {
+      _formats.add(format() ?? 0);
+    }
+  }
+
+  @override
+  void end(String name) {
+    if (name == 'cellXfs') _inCells = false;
+  }
+
+  /// The styles that show a number as a date or a time.
+  Set<int> get dates {
+    final are = {for (final id in _formats.toSet()) id: _isDate(id)};
+    return {
+      for (final (i, id) in _formats.indexed)
+        if (are[id]!) i,
+    };
+  }
+
+  bool _isDate(int id) {
     if ((id >= 14 && id <= 22) || (id >= 45 && id <= 47)) return true;
-    final code = codes[id];
+    final code = _codes[id];
     if (code == null) return false;
     // Leaves out text in quotes, colours and escaped letters.
     final plain = code
@@ -249,41 +408,91 @@ Set<int> _dateStyles(XmlDocument? styles) {
         .replaceAll(RegExp(r'\[(?!h+\]|m+\]|s+\])[^\]]*\]'), '');
     return RegExp('[ymdhs]', caseSensitive: false).hasMatch(plain);
   }
-
-  final cells = _all(styles, 'cellXfs').firstOrNull;
-  if (cells == null) return const {};
-  return {
-    for (final (i, xf) in cells.childElements.indexed)
-      if (isDate(int.tryParse(xf.getAttribute('numFmtId') ?? '') ?? 0)) i,
-  };
 }
 
-Sheet _rows(
-  XmlDocument document,
-  List<String> strings,
-  Set<int> dates,
-  bool mac,
-) {
+class _SheetReader extends _Reader with _RunReader {
+  _SheetReader(this._strings, this._dates, this._mac, this._limit);
+
+  final List<String> _strings;
+  final Set<int> _dates;
+  final bool _mac;
+  final _Limit _limit;
+
   final rows = <List<String>>[];
-  for (final row in _all(document, 'row')) {
-    // Empty rows are left out of the file, and still count.
-    final number = int.tryParse(row.getAttribute('r') ?? '') ?? rows.length + 1;
-    if (number > _maxRows) throw const FileProblem('This file is too big.');
-    while (rows.length < number - 1) {
-      rows.add(const []);
-    }
-    final cells = <String>[];
-    for (final c in row.childElements.where((c) => c.name.local == 'c')) {
-      final column = _columnOf(c.getAttribute('r')) ?? cells.length;
-      if (column >= _maxColumns) break;
-      while (cells.length < column) {
-        cells.add('');
+  List<String>? _row;
+
+  /// The cell that is being read, unless it is too far to the right.
+  XmlStartElementEvent? _cell;
+  int _column = 0;
+  String? _value;
+  bool _inValue = false;
+
+  @override
+  void start(String name, XmlStartElementEvent tag) {
+    if (name == 'row') {
+      // Empty rows are left out of the file, and still count.
+      final number =
+          int.tryParse(tag.getAttribute('r') ?? '') ?? rows.length + 1;
+      if (number > _maxRows || rows.length >= _maxRows) _limit.reached();
+      while (rows.length < number - 1) {
+        rows.add(const []);
       }
-      cells.add(_cellText(c, strings, dates, mac));
+      rows.add(_row = []);
+    } else if (name == 'c' && _row != null) {
+      _column = _columnOf(tag.getAttribute('r')) ?? _row!.length;
+      _cell = _column < _maxColumns ? tag : null;
+      _value = null;
+    } else if (_cell != null) {
+      _startRun(name);
+      _inValue = name == 'v' && _value == null;
+      if (_inValue) _value = '';
     }
-    rows.add(cells);
   }
-  return rows;
+
+  @override
+  void end(String name) {
+    _endRun(name);
+    if (name == 'v') _inValue = false;
+    if (name == 'row') _row = null;
+    final cell = _cell;
+    if (name != 'c' || cell == null) return;
+    final row = _row!;
+    final before = row.length;
+    while (row.length < _column) {
+      row.add('');
+    }
+    row.add(_cellText(cell, _value, _takeRuns()));
+    _cell = null;
+    if ((_limit.cells -= row.length - before) < 0) _limit.reached();
+  }
+
+  @override
+  void text(String text) {
+    super.text(text);
+    if (_inValue) _value = '$_value$text';
+  }
+
+  String _cellText(XmlStartElementEvent cell, String? value, String runs) {
+    final type = cell.getAttribute('t') ?? 'n';
+    if (type == 'inlineStr') return runs;
+    if (value == null) return '';
+    if (type == 's') return _strings[int.parse(value)];
+    if (type != 'n') return value;
+    final number = double.tryParse(value);
+    // Nothing that is a date or an amount is this big.
+    if (number == null || !(number.abs() < 1e15)) return value;
+    if (!_dates.contains(int.tryParse(cell.getAttribute('s') ?? '') ?? 0)) {
+      // Four places and no exponent, so that it can only be read in one way.
+      final digits = number.toStringAsFixed(4);
+      return digits.replaceFirst(RegExp(r'\.?0+$'), '');
+    }
+    if (number.abs() > 1e6) return value;
+    final minutes = (number * 1440).round();
+    final at = _start.add(Duration(days: _mac ? 1462 : 0, minutes: minutes));
+    final text = at.toIso8601String();
+    if (number < 1) return text.substring(11, 16);
+    return minutes % 1440 == 0 ? text.substring(0, 10) : text.substring(0, 16);
+  }
 }
 
 /// `C7` is in column 2.
@@ -291,33 +500,4 @@ int? _columnOf(String? at) {
   final letters = RegExp('^[A-Z]{1,3}').stringMatch(at ?? '');
   if (letters == null) return null;
   return letters.codeUnits.fold(0, (sum, c) => sum * 26 + c - 64) - 1;
-}
-
-String _cellText(
-  XmlElement cell,
-  List<String> strings,
-  Set<int> dates,
-  bool mac,
-) {
-  final type = cell.getAttribute('t') ?? 'n';
-  if (type == 'inlineStr') return _textOf(cell);
-  final value = cell.childElements
-      .where((e) => e.name.local == 'v')
-      .firstOrNull
-      ?.innerText;
-  if (value == null) return '';
-  if (type == 's') return strings[int.parse(value)];
-  if (type != 'n') return value;
-  final number = double.tryParse(value);
-  if (number == null) return value;
-  if (!dates.contains(int.tryParse(cell.getAttribute('s') ?? '') ?? 0)) {
-    // Four places and no exponent, so that it can only be read in one way.
-    final digits = number.toStringAsFixed(4);
-    return digits.replaceFirst(RegExp(r'\.?0+$'), '');
-  }
-  final minutes = (number * 1440).round();
-  final at = _start.add(Duration(days: mac ? 1462 : 0, minutes: minutes));
-  final text = at.toIso8601String();
-  if (number < 1) return text.substring(11, 16);
-  return minutes % 1440 == 0 ? text.substring(0, 10) : text.substring(0, 16);
 }

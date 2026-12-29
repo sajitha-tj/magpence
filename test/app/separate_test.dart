@@ -348,6 +348,14 @@ void main() {
       await app.back();
       app.sees('On. Looked up at rates.bank.lk, at most once a day.');
       app.sees('rates.bank.lk, 28 Dec');
+      // Turning it off and on again names the bank as well.
+      await app.tap('Live exchange rates');
+      await app.tap('Live exchange rates');
+      expect(
+        find.textContaining('at frankfurter.dev and rates.bank.lk, at most'),
+        findsOneWidget,
+      );
+      await app.tap('Turn on live rates');
       app.sees('Rs 330.25');
 
       bankText = '{}';

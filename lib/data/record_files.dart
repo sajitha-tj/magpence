@@ -77,8 +77,8 @@ Uint8List recordsToCsv(AppStore store, Iterable<Entry> entries) {
         _time(e.when),
         _typeName(e.type),
         _amount(e.amount),
-        ..._texts(store, e),
-        if (separate) ...[_received(e), ..._moreTexts(store, e)],
+        ..._texts(store, e).map(withGuard),
+        if (separate) ...[_received(e), ..._moreTexts(store, e).map(withGuard)],
       ],
   ];
   return utf8.encode('\uFEFF${toCsv(rows)}');
@@ -135,7 +135,12 @@ Sheet sheetFromFile(Uint8List bytes) {
   if (text.contains('\u0000')) {
     throw const FileProblem('This isn’t an Excel or CSV file.');
   }
-  return fromCsv(text);
+  final rows = fromCsv(text);
+  // Only Magpence's own files are known to have a guard on such text.
+  if (rows.isEmpty || ownColumns(rows[headingRow(rows)]) == null) return rows;
+  return [
+    for (final row in rows) [for (final cell in row) withoutGuard(cell)],
+  ];
 }
 
 String textFromFile(Uint8List bytes) {

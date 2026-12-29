@@ -27,7 +27,7 @@ int? parseAmount(String text, Currency currency) {
   final clean = text.replaceAll(RegExp(r'[,\s]'), '').replaceAll('−', '-');
   if (!RegExp(r'^-?(\d+\.?\d*|\.\d+)$').hasMatch(clean)) return null;
   final value = double.tryParse(clean);
-  if (value == null) return null;
+  if (value == null || value.abs() > maxAmount) return null;
   final amount = amountFrom(value, currency);
   return amount.abs() > maxAmount ? null : amount;
 }

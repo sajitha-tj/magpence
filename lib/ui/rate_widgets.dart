@@ -89,15 +89,23 @@ String? aboutWorth(AppStore store, String accountId) {
 /// up before the answer is yes.
 Future<bool> askForLiveRates(BuildContext context) async {
   final store = context.readStore;
+  // The banks that the person agreed to before are looked up again as well.
+  final banks = {
+    for (final c in store.otherCurrencies)
+      if (!store.usesOwnRate(c.code) && store.hasAgreed(c.code))
+        ?store.bankAddress(c.code)?.host,
+  };
   final yes = await askToContact(
     context,
     title: 'Use the internet for rates?',
-    texts: const [
-      'Magpence will look up exchange rates at $rateSite, at most once a day, '
+    texts: [
+      'Magpence will look up exchange rates at '
+          '${[rateSite, ...banks].join(' and ')}, at most once a day, '
           'when you have or add an account in another currency.',
       'It sends only the currency names, such as USD and LKR. Your amounts and '
-          'records stay on your phone. Like any website, Frankfurter can see '
-          'your internet address.',
+          'records stay on your phone. Like any website, '
+          '${banks.isEmpty ? 'Frankfurter' : 'they'} can see your internet '
+          'address.',
     ],
     action: 'Turn on live rates',
   );

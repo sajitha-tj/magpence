@@ -94,6 +94,38 @@ void main() {
     });
   }
 
+  at('notes that look like a formula are plain text in a CSV file', () async {
+    const notes = [
+      '=1+1', '+94 77 123', '-5 refund', '@home', "'=quoted", "''-twice", //
+      "'tis fine", 'a=b', '＝1+1',
+    ];
+    final store = await newStore();
+    for (final note in notes) {
+      await store.saveEntry(record(1, note: note, category: null));
+    }
+    await store.saveAccount(name: '=Bank', icon: 'bank', openingBalance: 0);
+    await store.saveEntry(
+      record(2, type: EntryType.transfer, to: store.accounts.last.id),
+    );
+    final file = recordsToCsv(store, store.entries);
+    final cells = fromCsv(utf8.decode(file)).expand((row) => row);
+    expect(cells.where((c) => RegExp('^[=+@＝-]').hasMatch(c)), isEmpty);
+    expect(cells, containsAll(["'=1+1", "''=quoted", "'tis fine", 'a=b']));
+
+    final rows = sheetFromFile(file);
+    final here = planOf(store, rows);
+    expect((here.known, here.different), (notes.length + 1, 0));
+    final other = await newStore();
+    await other.importRecords(planOf(other, rows));
+    expect(facts(other), facts(store));
+
+    // A file from elsewhere is read as it is.
+    expect(
+      sheetFromFile(utf8.encode("Date,Amount,Note\n2026-12-01,5,'=x\n"))[1][2],
+      "'=x",
+    );
+  });
+
   at('a record in the trash is brought back', () async {
     final store = await filled();
     final rows = sheetFromFile(recordsToCsv(store, store.entries));
@@ -248,6 +280,52 @@ void main() {
       expect(rows[2].first, '2026-12-28');
     });
 
+    test('can hold a lot in a small file', () {
+      final many = [
+        for (var r = 5; r < 60000; r++)
+          '<row r="$r"><c r="A$r" s="1"><v>46384</v></c><c r="B$r"><f>A1</f>'
+              '<v>1</v></c><c r="C$r"><v>$r</v></c></row>',
+      ].join();
+      final watch = Stopwatch()..start();
+      final rows = fromXlsx(
+        workbook(sheet: '$sheet$many', strings: strings, styles: styles),
+      );
+      expect(rows.length, 59999);
+      expect(rows.last, ['2026-12-28', '1', '59999']);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 20)));
+      printOnFailure('${watch.elapsed}');
+    });
+
+    test('that unpack to far too much are refused', () {
+      final problem = throwsA(
+        isA<FileProblem>().having((p) => p.text, 'text', contains('too big')),
+      );
+      // One long text, very many cells, and a row far down.
+      for (final sheet in [
+        '<row><c t="str"><v>${' ' * (70 << 20)}</v></c></row>',
+        '<row><c r="GR1"/></row>' * 15000,
+        '<row r="100001"/>',
+      ]) {
+        expect(() => fromXlsx(workbook(sheet: sheet)), problem);
+      }
+    });
+
+    test('keep a number that is out of all bounds as text', () {
+      final digits = '9' * 400;
+      final rows = fromXlsx(
+        workbook(
+          sheet:
+              '$sheet<row><c s="1"><v>1E300</v></c><c><v>1<![CDATA[2]]>&#51;'
+              '</v></c><c><v>$digits</v></c></row>',
+          strings: strings,
+          styles: styles,
+        ),
+      );
+      expect(rows.last, ['1E300', '123', digits]);
+      final read = readSheet(rows, heading: 0, columns: guessColumns(rows[0]));
+      expect(read.problems.last.$1, 5);
+    });
+
     test('that are damaged or of another kind say so', () {
       final good = workbook(sheet: sheet, strings: strings, styles: styles);
       for (final bytes in [
@@ -255,6 +333,8 @@ void main() {
         Uint8List.fromList([0x50, 0x4B, 3, 4, 0, 0]),
         Uint8List.fromList([0xD0, 0xCF, 0x11, 0xE0, 0]),
         Uint8List.fromList([0x25, 0x50, 0, 0, 1]),
+        workbook(sheet: '<row><c></row>'),
+        workbook(sheet: '<row><c t="s"><v>7</v></c></row>'),
       ]) {
         expect(() => sheetFromFile(bytes), throwsA(isA<FileProblem>()));
       }

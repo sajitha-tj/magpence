@@ -13,6 +13,17 @@ String _quoted(String cell) => RegExp(r'[",\r\n;\t]|^\s|\s$').hasMatch(cell)
     ? '"${cell.replaceAll('"', '""')}"'
     : cell;
 
+/// A program for sheets runs a cell that starts like this as a formula, also
+/// one that came from a note.
+final _formula = RegExp(r"^'*\s*[=+\-@＝＋－＠]");
+
+/// Puts an apostrophe before text that would run as a formula, which makes it
+/// plain text. [withoutGuard] takes it off again.
+String withGuard(String cell) => _formula.hasMatch(cell) ? "'$cell" : cell;
+
+String withoutGuard(String cell) =>
+    cell.startsWith("'") && _formula.hasMatch(cell) ? cell.substring(1) : cell;
+
 /// Reads CSV that is split by commas, semicolons or tabs.
 Sheet fromCsv(String text) {
   final source = text.startsWith('\uFEFF') ? text.substring(1) : text;
@@ -292,7 +303,8 @@ int? parseSheetAmount(String text) {
     clean = clean.replaceAll('.', '');
   }
   final value = double.tryParse(clean);
-  if (value == null) return null;
+  // One with hundreds of digits is no number at all.
+  if (value == null || value > maxAmount) return null;
   final amount = (value * unitScale * (1 + 1e-15)).round();
   if (amount > maxAmount) return null;
   return negative ? -amount : amount;
@@ -454,17 +466,13 @@ SheetReading readSheet(
     final id = cell(row, SheetColumn.id);
     final tagText = cell(row, SheetColumn.tags);
     final tags = <String, String>{};
-    for (final tag
-        in tagText == null ? const <String>[] : fromCsv(tagText).first) {
+    for (final tag in _namesIn(tagText)) {
       final name = tag.trim().replaceFirst(RegExp('^#'), '');
       if (name.isNotEmpty) tags.putIfAbsent(nameKey(name), () => name);
     }
     final received = parseSheetAmount(cell(row, SheetColumn.received) ?? '');
     final separateText = cell(row, SheetColumn.separate);
-    final separate = {
-      if (separateText != null)
-        for (final name in fromCsv(separateText).first) nameKey(name),
-    };
+    final separate = {for (final name in _namesIn(separateText)) nameKey(name)};
     records.add(
       SheetRecord(
         row: number,
@@ -501,6 +509,10 @@ SheetReading readSheet(
   }
   return SheetReading(records, problems);
 }
+
+/// The names in one cell, split by commas.
+List<String> _namesIn(String? cell) =>
+    fromCsv(cell ?? '').firstOrNull ?? const [];
 
 /// Names that differ only in capitals or in spaces around them are the same.
 String nameKey(String name) => name.trim().toLowerCase();

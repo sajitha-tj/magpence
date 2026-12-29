@@ -1231,13 +1231,22 @@ class AppStore extends ChangeNotifier {
   String get theme => _settings['theme'] ?? 'magpie';
 
   /// `system`, `light` or `dark`.
-  String get brightness => _settings['brightness'] ?? 'system';
+  String get brightness =>
+      _oneOf('brightness', const ['system', 'light', 'dark']);
 
   /// The big number on the budget card: `left` for the month or `perDay`.
-  String get budgetFigure => _settings['budgetFigure'] ?? 'left';
+  String get budgetFigure => _oneOf('budgetFigure', const ['left', 'perDay']);
 
   /// How the budget card shows spending: `days`, `one` or `blocks`.
-  String get budgetBars => _settings['budgetBars'] ?? 'days';
+  String get budgetBars =>
+      _oneOf('budgetBars', const ['days', 'one', 'blocks']);
+
+  /// A setting that has to be one of [known], and is the first when it isn't. A
+  /// backup that someone changed can hold anything.
+  String _oneOf(String key, List<String> known) {
+    final value = _settings[key];
+    return known.contains(value) ? value! : known.first;
+  }
 
   /// The cards of Home in order, with the hidden ones.
   List<HomeSlot> get homeCards => homeFromText(_settings['homeCards']);

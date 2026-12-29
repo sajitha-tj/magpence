@@ -12,7 +12,11 @@ const brightnessNames = {
 };
 
 /// `Magpie` for `magpie`.
-String themeName(String theme) => theme[0].toUpperCase() + theme.substring(1);
+String themeName(String theme) {
+  // The app shows this one in place of a theme that it doesn't know.
+  final name = palettes.containsKey(theme) ? theme : 'magpie';
+  return name[0].toUpperCase() + name.substring(1);
+}
 
 /// The colour theme, and whether it is light or dark.
 class AppearanceScreen extends StatelessWidget {

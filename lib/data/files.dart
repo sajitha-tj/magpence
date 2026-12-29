@@ -16,8 +16,16 @@ Future<bool> saveFile(String name, String type, Uint8List bytes) async {
           'bytes': bytes,
         }) ??
         false;
-  } on PlatformException {
-    throw const FileProblem('The file couldn’t be saved.');
+  } on PlatformException catch (e) {
+    throw FileProblem(switch (e.code) {
+      'keep' =>
+        'The file with this name couldn’t be replaced, so it was left as it '
+            'was. Save under another name.',
+      'broken' =>
+        'The file couldn’t be saved, and the one with this name may be '
+            'damaged now. Save again under another name.',
+      _ => 'The file couldn’t be saved.',
+    });
   } on MissingPluginException {
     throw _notHere;
   }

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/data/record_files.dart';
 import 'package:magpence/domain/entry.dart';
@@ -25,6 +27,20 @@ void main() {
       app.sees('28 December 2026, 1:45 PM');
       await app.back();
       app.sees('Last saved on 28 December 2026');
+    });
+
+    appTest('says what became of the file it would replace', (app) async {
+      final files = await open(app);
+      for (final (code, text) in [
+        ('keep', 'so it was left as it was. Save under another name.'),
+        ('broken', 'may be damaged now. Save again under another name.'),
+        ('failed', 'The file couldn’t be saved.'),
+      ]) {
+        files.fails = code;
+        await app.tap('Save a backup');
+        expect(find.textContaining(text), findsOneWidget, reason: code);
+      }
+      app.sees('Never');
     });
 
     appTest('is not counted when it was not saved', (app) async {
@@ -62,6 +78,32 @@ void main() {
       await app.tap('Replace everything');
       expect(app.store.entries, hasLength(2));
       expect(app.store.theme, 'kingfisher');
+    });
+
+    appTest('with settings that are not known leaves them all working', (
+      app,
+    ) async {
+      final files = await open(app);
+      await app.tap('Save a backup');
+      final backup = jsonDecode(utf8.decode(files.bytes!)) as Map;
+      final settings = (backup['tables'] as Map)['settings'] as List;
+      const odd = ['theme', 'brightness', 'budgetFigure', 'budgetBars'];
+      settings
+        ..removeWhere((s) => odd.contains((s as Map)['key']))
+        ..addAll([
+          for (final key in odd)
+            {'key': key, 'value': key == 'theme' ? '' : 'purple'},
+          {'key': 'homeCards', 'value': 'purple,-'},
+        ]);
+      files.hold('b.json', jsonEncode(backup));
+      await app.tap('Restore a backup');
+      await app.tap('Replace everything');
+      app.sees('Before a restore');
+      await app.back();
+      app.sees('Magpie, same as phone');
+      await app.tap('Appearance');
+      await app.back();
+      await app.tab('Home');
     });
 
     appTest('says when a file is not a backup', (app) async {

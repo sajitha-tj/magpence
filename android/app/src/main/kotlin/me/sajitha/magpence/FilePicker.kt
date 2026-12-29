@@ -3,6 +3,7 @@ package me.sajitha.magpence
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -65,45 +66,63 @@ class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandl
             activity.runOnUiThread {
                 answer
                     .onSuccess { result.success(it) }
-                    .onFailure { result.error(if (it is TooBig) "big" else "failed", null, null) }
+                    .onFailure {
+                        val code =
+                            when (it) {
+                                is TooBig -> "big"
+                                is CantReplace -> "keep"
+                                is LeftBroken -> "broken"
+                                else -> "failed"
+                            }
+                        result.error(code, null, null)
+                    }
             }
         }
         return true
     }
 
     private fun save(uri: Uri, bytes: ByteArray): Boolean {
-        try {
-            // "wt" empties a file that is written over, which "w" may not do.
-            val out = activity.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()
-            out.use { it.write(bytes) }
-            return true
-        } catch (e: Exception) {
-            // Half a file could pass for a good backup.
-            runCatching { DocumentsContract.deleteDocument(activity.contentResolver, uri) }
-            throw e
-        }
+        val files = activity.contentResolver
+        saveSafely(
+            bytes,
+            size = { query(uri, OpenableColumns.SIZE) { getLong(0) } },
+            read = { read(uri) },
+            write = { content ->
+                // "wt" empties a file that is written over, which "w" may not do.
+                val out = files.openOutputStream(uri, "wt") ?: throw IOException()
+                out.use { it.write(content) }
+            },
+            delete = { DocumentsContract.deleteDocument(files, uri) },
+        )
+        return true
     }
 
     private fun open(uri: Uri): Map<String, Any> {
-        val input = activity.contentResolver.openInputStream(uri) ?: throw IOException()
-        val bytes =
-            input.use {
-                val all = ByteArrayOutputStream()
-                val part = ByteArray(64 * 1024)
-                while (true) {
-                    val n = it.read(part)
-                    if (n < 0) break
-                    all.write(part, 0, n)
-                    if (all.size() > MAX_SIZE) throw TooBig()
-                }
-                all.toByteArray()
-            }
-        val name =
-            activity.contentResolver
-                .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        val bytes = read(uri)
+        val name = query(uri, OpenableColumns.DISPLAY_NAME) { getString(0) }
         return mapOf("name" to (name ?: "File"), "bytes" to bytes)
     }
+
+    private fun read(uri: Uri): ByteArray {
+        val input = activity.contentResolver.openInputStream(uri) ?: throw IOException()
+        return input.use {
+            val all = ByteArrayOutputStream()
+            val part = ByteArray(64 * 1024)
+            while (true) {
+                val n = it.read(part)
+                if (n < 0) break
+                all.write(part, 0, n)
+                if (all.size() > MAX_SIZE) throw TooBig()
+            }
+            all.toByteArray()
+        }
+    }
+
+    /** What Android knows about a file, or null when it doesn't. */
+    private fun <T> query(uri: Uri, column: String, get: Cursor.() -> T): T? =
+        activity.contentResolver.query(uri, arrayOf(column), null, null, null)?.use {
+            if (it.moveToFirst() && !it.isNull(0)) it.get() else null
+        }
 
     private class TooBig : IOException()
 

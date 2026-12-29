@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,7 +22,11 @@ Future<void> importRecords(BuildContext context) async {
   try {
     final file = await openFile();
     if (file == null) return;
-    final rows = sheetFromFile(file.bytes);
+    // A big one, or one that may unpack to a lot, is read aside, so that the screen doesn't freeze.
+    final bytes = file.bytes;
+    final rows = bytes.length > 10000
+        ? await Isolate.run(() => sheetFromFile(bytes))
+        : sheetFromFile(bytes);
     if (!rows.any((r) => r.any((c) => c.trim().isNotEmpty))) {
       throw const FileProblem('There is nothing in this file.');
     }

@@ -220,6 +220,32 @@ void main() {
       ]);
     });
 
+    test('with odd amounts or tags do not stop the rest', () {
+      final digits = '9' * 400;
+      final read = readSheet(
+        [
+          ['Date', 'Amount', 'Tags'],
+          ['2026-12-01', digits, ''],
+          ['2026-12-01', '-$digits', ''],
+          ['2026-12-01', '0.$digits', ''],
+          ['2026-12-01', '5', '""'],
+          ['2026-12-01', '5', '"'],
+        ],
+        heading: 0,
+        columns: const {
+          SheetColumn.date: 0,
+          SheetColumn.amount: 1,
+          SheetColumn.tags: 2,
+        },
+      );
+      expect([for (final p in read.problems) p.$1], [2, 3]);
+      expect(read.problems.first.$2, startsWith('The amount is “999'));
+      expect(
+        [for (final r in read.records) r.tags],
+        [isEmpty, isEmpty, isEmpty],
+      );
+    });
+
     test('can have several tags, and a short row is fine', () {
       final reading = read([
         ['Date', 'Amount', 'Tags', 'Note'],

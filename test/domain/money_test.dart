@@ -36,6 +36,8 @@ void main() {
     expect(parseAmount(' -40 ', lkr), -40000);
     expect(parseAmount('−40', lkr), -40000);
     expect(parseAmount('.5', lkr), 500);
+    expect(parseAmount('9' * 400, lkr), isNull);
+    expect(parseAmount('1${'0' * 306}', lkr), isNull);
     for (final bad in ['', 'abc', '12a', '1.2.3', '--4', '5-']) {
       expect(parseAmount(bad, lkr), isNull, reason: '"$bad"');
     }
