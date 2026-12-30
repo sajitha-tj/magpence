@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 
+import '../domain/entry.dart';
+
 const _channel = MethodChannel('magpence/widgets');
 
 /// The widgets that the app has for the home screen. Android knows them by
@@ -25,16 +27,32 @@ enum PhoneWidget {
   final int width, height;
 }
 
-/// What a tap on a widget asks for: `add`, `add` with the ID of a category,
-/// `budget` or `analytics`.
+/// What a tap on a widget or a notification asks for: `add`, `add` with the ID
+/// of a category, `income`, or a place in the app such as `budget`. `approve`
+/// and `skip` come with the ID of a recurring record and the date.
 class WidgetTap {
   WidgetTap(String link) : this._(link.split(':'));
-  WidgetTap._(List<String> parts)
-    : place = parts.first,
-      category = parts.elementAtOrNull(1);
+  WidgetTap._(this._parts);
 
-  final String place;
-  final String? category;
+  final List<String> _parts;
+
+  String get place => _parts.first;
+  bool get adds => place == 'add' || place == 'income';
+  String? get category => place == 'add' ? _parts.elementAtOrNull(1) : null;
+  EntryType get type =>
+      place == 'income' ? EntryType.income : EntryType.expense;
+
+  /// Whether it changes a record, and not only opens something.
+  bool get decides => place == 'approve' || place == 'skip';
+
+  /// The recurring record that it decides on, and the date.
+  (String, DateTime)? get record {
+    if (!decides || _parts.length < 3) return null;
+    final date = DateTime.tryParse(_parts.last);
+    return date == null
+        ? null
+        : (_parts.sublist(1, _parts.length - 1).join(':'), date);
+  }
 }
 
 /// Hands the widgets what they show.

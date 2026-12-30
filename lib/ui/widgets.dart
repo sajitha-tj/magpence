@@ -503,17 +503,22 @@ class SwitchRow extends StatelessWidget {
     this.title,
     this.about, {
     super.key,
+    this.icon,
     required this.value,
     required this.onChanged,
   });
 
   final String title, about;
+  final String? icon;
   final bool value;
   final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) => SwitchListTile(
     contentPadding: EdgeInsets.zero,
+    horizontalTitleGap: 12,
+    minLeadingWidth: 24,
+    secondary: icon == null ? null : MagIcon(icon!),
     title: TwoLines(title, about),
     value: value,
     onChanged: onChanged,

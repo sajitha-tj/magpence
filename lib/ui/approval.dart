@@ -1,0 +1,62 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../data/phone_widgets.dart';
+import '../data/store.dart';
+import '../domain/entry.dart';
+import 'budget_status.dart';
+import 'entry_screen.dart';
+import 'scope.dart';
+import 'widgets.dart';
+
+/// Counts a record that waited, and says so with Undo.
+Future<void> approveEntry(BuildContext context, Entry e) async {
+  final store = context.readStore;
+  final messenger = ScaffoldMessenger.of(context);
+  final before = store.budgetStatus(e.when);
+  await store.approve(e.id);
+  say(
+    messenger,
+    'Approved${budgetAlert(store, e.when, before)}',
+    onUndo: () => store.unapprove(e.id),
+    above: roomForSave,
+  );
+}
+
+/// Moves a record that waited to the trash, and says so with Undo.
+Future<void> skipEntry(BuildContext context, Entry e) async {
+  final store = context.readStore;
+  final messenger = ScaffoldMessenger.of(context);
+  await store.moveToTrash(e.id);
+  say(
+    messenger,
+    'Skipped',
+    onUndo: () => store.restore(e.id),
+    above: roomForSave,
+  );
+}
+
+/// Does what a button of a notification said. The app has to be unlocked. The
+/// record may have been dealt with since, and then nothing changes.
+Future<void> decideFromReminder(BuildContext context, WidgetTap tap) async {
+  final store = context.readStore;
+  final (id, date) = tap.record ?? ('', DateTime(0));
+  final e = store.recordOnDate(id, date);
+  if (e != null && e.pending && e.deletedAt == null && !store.isLocked(e)) {
+    return tap.place == 'approve'
+        ? approveEntry(context, e)
+        : skipEntry(context, e);
+  }
+  say(ScaffoldMessenger.of(context), _whyNot(store, e), above: roomForSave);
+}
+
+String _whyNot(AppStore store, Entry? e) {
+  if (e == null) return 'That record isn’t waiting any more';
+  final name = e.note.isNotEmpty
+      ? e.note
+      : store.category(e.categoryId)?.name ?? '';
+  return e.deletedAt != null
+      ? '$name was skipped already'
+      : e.pending
+      ? '${archivedText(store.archivedIn(e))}, so nothing was changed'
+      : '$name was approved already';
+}

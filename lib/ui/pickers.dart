@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/entry.dart';
 import '../domain/money.dart';
+import '../domain/period.dart';
+import '../domain/reminders.dart';
 import 'icons.dart';
 import 'scope.dart';
 import 'theme.dart';
@@ -174,6 +176,70 @@ Future<void> pickTags(
   title: 'Choose tags',
   builder: (_) => _TagSheet(selected: selected, onChanged: onChanged),
 );
+
+/// Lets days of the week be picked, where 1 is Monday. One always stays.
+Future<void> pickDays(
+  BuildContext context,
+  Set<int> selected, {
+  required ValueChanged<Set<int>> onChanged,
+}) {
+  var days = selected;
+  return showPanel<void>(
+    context,
+    title: 'Choose days',
+    builder: (_) => StatefulBuilder(
+      builder: (context, setState) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final (i, name) in dayNames.indexed)
+                  _SheetChoice(
+                    label: name,
+                    selected: days.contains(i + 1),
+                    onTap: () {
+                      final next = days.contains(i + 1)
+                          ? days.difference({i + 1})
+                          : {...days, i + 1};
+                      if (next.isEmpty) return;
+                      setState(() => days = next);
+                      onChanged(next);
+                    },
+                  ),
+              ],
+            ),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Asks how many days before a bill is due its reminder comes.
+Future<int?> pickDaysBefore(BuildContext context, int current) =>
+    showPanel<int>(
+      context,
+      title: 'When to remind you',
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        children: [
+          for (final days in daysBeforeChoices)
+            _SheetChoice(
+              label: describeBefore(days),
+              selected: days == current,
+              onTap: () => Navigator.pop(context, days),
+            ),
+        ],
+      ),
+    );
 
 class _SheetChoice extends StatelessWidget {
   const _SheetChoice({

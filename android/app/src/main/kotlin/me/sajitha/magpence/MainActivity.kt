@@ -3,6 +3,7 @@ package me.sajitha.magpence
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -12,7 +13,15 @@ import org.json.JSONObject
 class MainActivity : FlutterActivity() {
     private val files = FilePicker(this)
     private val lock = PhoneLock(this, files)
+    private val reminders = ReminderCalls(this)
     private var widgets: MethodChannel? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Android can close the app to save memory, and later opens it with the
+        // same intent. That is no new tap.
+        if (savedInstanceState != null) intent = Intent(Intent.ACTION_MAIN)
+        super.onCreate(savedInstanceState)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -32,6 +41,7 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler(files)
         files.finishSaving()
         lock.connect(flutterEngine.dartExecutor.binaryMessenger)
+        reminders.connect(flutterEngine.dartExecutor.binaryMessenger)
         widgets =
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "magpence/widgets").apply {
                 setMethodCallHandler(::onWidgetCall)
@@ -65,8 +75,12 @@ class MainActivity : FlutterActivity() {
         // Opening the app again from the list of recent apps repeats its intent.
         val isOld = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (!action.startsWith(OPEN)) return null
+        val link = action.removePrefix(OPEN)
+        // Other apps can start this screen too. They may open a place in it, but
+        // only the app's own notifications can ask for more.
+        val isAllowed = link.substringBefore(':') in PLACES || Reminders.isOwn(this, intent)
         intent = Intent(Intent.ACTION_MAIN)
-        return if (isOld) null else action.removePrefix(OPEN)
+        return if (isOld || !isAllowed) null else link
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -90,6 +104,20 @@ class MainActivity : FlutterActivity() {
     companion object {
         /** Starts the action of a tap on a widget, and the place to open ends it. */
         const val OPEN = "me.sajitha.magpence.open."
+
+        /** What changes nothing by itself. */
+        private val PLACES =
+            setOf("add", "income", "home", "budget", "analytics", "recurring", "backup")
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (!reminders.onAnswer(requestCode)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }
     }
 
     @Deprecated("FlutterActivity has no newer way to get an answer")

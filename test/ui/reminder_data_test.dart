@@ -1,0 +1,411 @@
+import 'dart:convert';
+
+import 'package:clock/clock.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:magpence/data/store.dart';
+import 'package:magpence/domain/entry.dart';
+import 'package:magpence/domain/recurring.dart';
+import 'package:magpence/domain/reminders.dart';
+import 'package:magpence/ui/reminder_data.dart';
+
+import '../support/app.dart';
+
+typedef _Notice = Map<String, Object?>;
+
+List<_Notice> _all(AppStore store) =>
+    (jsonDecode(reminderData(store)) as List).cast<_Notice>();
+
+List<Map<String, Object?>> _words(_Notice n) =>
+    (n['words']! as List).cast<Map<String, Object?>>();
+
+Iterable<Object?> _ats(AppStore store) => _all(store).map((n) => n['at']);
+Iterable<Object?> _titles(AppStore store) =>
+    _all(store).map((n) => _words(n).first['title']);
+List<Object?> _buttons(_Notice n) => [
+  for (final b in n['buttons']! as List) (b as Map)['link'],
+];
+
+/// The test happens on Monday 28 December 2026, at 13:45.
+void _test(
+  String name,
+  Future<void> Function(AppStore store) body, {
+  List<Reminder> on = const [],
+}) => test(
+  name,
+  () => withClock(Clock.fixed(testNow), () async {
+    final store = await newStore();
+    await store.setCurrency('LKR');
+    for (final r in on) {
+      await store.setReminder(r, true);
+    }
+    await body(store);
+  }),
+);
+
+Future<void> _at(DateTime now, Future<void> Function() body) =>
+    withClock(Clock.fixed(now), body);
+
+void main() {
+  _test('everything is off at first', (store) async {
+    await store.saveEntry(record(10, when: DateTime(2020)));
+    await store.saveRecurring(bill(10, asks: true));
+    expect(_all(store), isEmpty);
+    expect(store.hideInReminders, isFalse);
+  });
+
+  // The person never wants to hear about that one.
+  _test('the yearly check of the balances is never in them', (store) async {
+    await store.saveEntry(record(10, when: DateTime(2026, 12, 30)));
+    await _at(DateTime(2027, 1, 2, 12), () async {
+      expect(store.yearToCheck, 2026);
+      expect(
+        reminderData(store).toLowerCase(),
+        isNot(anyOf(contains('balance'), contains('wrap'), contains('2026'))),
+      );
+    });
+  }, on: Reminder.values);
+
+  group('Record your day', () {
+    _test('comes on each day with nothing in it', on: [Reminder.day], (
+      store,
+    ) async {
+      final all = _all(store);
+      expect(all, hasLength(reminderDaysAhead));
+      final first = all.first;
+      expect(first['at'], '2026-12-28T20:00');
+      expect(first['until'], '2026-12-29T00:00');
+      expect(first['link'], 'home');
+      expect(_words(first).single, {
+        'from': '2026-12-28T00:00',
+        'title': 'Anything to add today?',
+        'text': 'Nothing is recorded for today yet.',
+      });
+      expect(_buttons(first), ['add', 'income']);
+      final yesterday = testNow.subtract(const Duration(days: 1));
+      await store.saveEntry(record(10, when: yesterday));
+      expect(_ats(store).first, '2026-12-28T20:00');
+      final today = record(10);
+      await store.saveEntry(today);
+      expect(_ats(store).first, '2026-12-29T20:00');
+      await store.moveToTrash(today.id);
+      expect(_ats(store).first, '2026-12-28T20:00');
+    });
+
+    _test('at the time and on the days that were picked', on: [Reminder.day], (
+      store,
+    ) async {
+      await store.setReminderTime(Reminder.day, 7 * 60 + 5);
+      await store.setReminderDays({6, 7});
+      expect(_ats(store).take(3), [
+        '2027-01-02T07:05',
+        '2027-01-03T07:05',
+        '2027-01-09T07:05',
+      ]);
+    });
+
+    _test('a record that still waits is not one yet', on: [Reminder.day], (
+      store,
+    ) async {
+      await store.saveRecurring(bill(10, asks: true));
+      expect(_ats(store).first, '2026-12-28T20:00');
+    });
+  });
+
+  group('Upcoming bills', () {
+    Future<String> bank(AppStore store) async {
+      await store.saveAccount(name: 'Bank', icon: 'bank', openingBalance: 0);
+      return store.accounts.last.id;
+    }
+
+    _test('says when it is due, and for how much', on: [Reminder.bills], (
+      store,
+    ) async {
+      await store.saveRecurring(
+        bill(
+          45000,
+          note: 'Rent',
+          account: await bank(store),
+          start: DateTime(2027),
+        ),
+      );
+      final [first, second] = _all(store);
+      expect(first['at'], '2026-12-31T09:00');
+      expect(first['until'], '2027-01-02T00:00');
+      expect(first['link'], 'recurring');
+      expect(_buttons(first), isEmpty);
+      expect(_words(first), [
+        {
+          'from': '2026-12-31T00:00',
+          'title': 'Rent is due tomorrow',
+          'text': 'Rs 45,000 from Bank',
+        },
+        {
+          'from': '2027-01-01T00:00',
+          'title': 'Rent is due today',
+          'text': 'Rs 45,000 from Bank',
+        },
+      ]);
+      expect(second['at'], '2027-01-31T09:00');
+      await store.setRemindBefore(3);
+      expect(_titles(store).first, 'Rent is due in 3 days');
+      expect(_ats(store).first, '2026-12-29T09:00');
+      await store.setRemindBefore(0);
+      expect(_titles(store).first, 'Rent is due today');
+      expect(_ats(store).first, '2027-01-01T09:00');
+    });
+
+    _test('leaves the amount out', on: [Reminder.bills], (store) async {
+      await store.setHideInReminders(true);
+      for (final note in ['Rent', 'Internet']) {
+        await store.saveRecurring(
+          bill(45000, note: note, start: DateTime(2027)),
+        );
+      }
+      await store.saveRecurring(
+        bill(777, note: 'Phone', start: DateTime(2027, 1, 2)),
+      );
+      expect(
+        reminderData(store),
+        isNot(anyOf(contains('45,000'), contains('777'), contains('Rs'))),
+      );
+      expect(_titles(store), contains('Phone is due tomorrow'));
+      expect(_words(_all(store).first).first['text'], 'Internet and Rent');
+    });
+
+    _test('several on one day are in one', on: [Reminder.bills], (store) async {
+      for (final note in ['A', 'B', 'C', 'D']) {
+        await store.saveRecurring(
+          bill(10, note: note, start: DateTime(2027), repeat: Repeat.year),
+        );
+      }
+      final words = _words(_all(store).single).first;
+      expect(words['title'], '4 bills are due tomorrow');
+      expect(words['text'], 'A, B and 2 more');
+      expect('${words['more']}'.split('\n').first, 'A: Rs 10 from Cash');
+      expect('${words['more']}'.split('\n'), hasLength(4));
+    });
+
+    _test(
+      'not for income, one that is off, paused, ended, removed or archived',
+      on: [Reminder.bills],
+      (store) async {
+        final account = await bank(store);
+        final start = DateTime(2027);
+        await store.saveRecurring(
+          bill(1, type: EntryType.income, start: start),
+        );
+        await store.saveRecurring(bill(1, remind: false, start: start));
+        await store.saveRecurring(bill(1, paused: true, start: start));
+        await store.saveRecurring(
+          bill(1, start: DateTime(2026, 1, 5), end: DateTime(2026, 12, 5)),
+        );
+        await store.saveRecurring(bill(1, id: 'gone', start: start));
+        await store.saveRecurring(bill(1, account: account, start: start));
+        expect(_all(store), isNotEmpty);
+        await store.removeRecurring('gone');
+        await store.archiveAccount(account);
+        expect(_all(store), isEmpty);
+      },
+    );
+
+    _test('goes when its record was deleted', on: [Reminder.bills], (
+      store,
+    ) async {
+      await store.saveRecurring(bill(10, id: 'r', note: 'Rent'));
+      // It has added itself, and is due all the same.
+      expect(_ats(store).first, '2026-12-27T09:00');
+      await store.moveToTrash('r-2026-12-28');
+      expect(_ats(store).first, '2027-01-27T09:00');
+      await store.deleteForever('r-2026-12-28');
+      expect(_ats(store).first, '2027-01-27T09:00');
+    });
+
+    _test('uses the currency of the account', on: [Reminder.bills], (
+      store,
+    ) async {
+      final usd = await dollars(store);
+      await store.saveRecurring(
+        bill(12.5, note: 'Cloud', account: usd, start: DateTime(2027)),
+      );
+      expect(
+        _words(_all(store).first).first['text'],
+        r'$12.50 from USD savings',
+      );
+    });
+  });
+
+  group('Waiting for approval', () {
+    _test(
+      'comes on the day, before the record is made',
+      on: [Reminder.waiting],
+      (store) async {
+        await store.saveRecurring(
+          bill(2500, id: 'gym', note: 'Gym', asks: true, start: DateTime(2027)),
+        );
+        final first = _all(store).first;
+        expect(first['at'], '2027-01-01T09:00');
+        expect(first['id'], 'waiting-gym');
+        expect(_words(first).single['title'], 'Gym is waiting for approval');
+        expect(_words(first).single['text'], 'Rs 2,500 from Cash');
+        expect(_buttons(first), [
+          'approve:gym:2027-01-01',
+          'skip:gym:2027-01-01',
+        ]);
+        expect(store.recordOnDate('gym', DateTime(2027)), isNull);
+      },
+    );
+
+    _test('holds until it is approved or skipped', on: [Reminder.waiting], (
+      store,
+    ) async {
+      await store.saveRecurring(
+        bill(10, id: 'gym', asks: true, start: DateTime(2026, 12, 27)),
+      );
+      const id = 'gym-2026-12-27';
+      bool holds() => _ats(store).contains('2026-12-27T09:00');
+      expect(holds(), isTrue);
+      await store.approve(id);
+      expect(holds(), isFalse);
+      await store.unapprove(id);
+      expect(holds(), isTrue);
+      await store.moveToTrash(id);
+      expect(holds(), isFalse);
+      await store.restore(id);
+      // What the person changed in it counts.
+      await store.saveEntry(record(99, id: id, note: 'Pool'));
+      expect(holds(), isFalse);
+    });
+
+    _test('a daily one that piles up is there once', on: [Reminder.waiting], (
+      store,
+    ) async {
+      await store.saveRecurring(
+        bill(
+          10,
+          id: 'bus',
+          asks: true,
+          repeat: Repeat.day,
+          start: DateTime(2026, 12, 1),
+        ),
+      );
+      expect(store.pending, hasLength(28));
+      expect(_ats(store).take(2), ['2026-12-28T09:00', '2026-12-29T09:00']);
+      expect({for (final n in _all(store)) n['id']}, {'waiting-bus'});
+    });
+
+    _test('more than three on a day are in one', on: [Reminder.waiting], (
+      store,
+    ) async {
+      for (final id in ['a', 'b', 'c']) {
+        await store.saveRecurring(bill(10, id: id, note: id, asks: true));
+      }
+      final today = _all(store).where((n) => n['at'] == '2026-12-28T09:00');
+      expect(today, hasLength(3));
+      await store.saveRecurring(bill(10, id: 'd', note: 'd', asks: true));
+      _Notice one() =>
+          _all(store).singleWhere((n) => n['at'] == '2026-12-28T09:00');
+      expect(
+        _words(one()).single['title'],
+        '4 records are waiting for approval',
+      );
+      expect(_buttons(one()), isEmpty);
+      await store.approve('a-2026-12-28');
+      expect(
+        _words(one()).single['title'],
+        '3 records are waiting for approval',
+      );
+    });
+
+    _test('says where income goes', on: [Reminder.waiting], (store) async {
+      await store.saveRecurring(
+        bill(10, note: 'Pay', type: EntryType.income, asks: true),
+      );
+      expect(_words(_all(store).first).single['text'], 'Rs 10 to Cash');
+    });
+
+    _test('not when it has stopped', on: [Reminder.waiting], (store) async {
+      final r = bill(10, asks: true);
+      await store.saveRecurring(r);
+      expect(_all(store), isNotEmpty);
+      await store.saveRecurring(r.copyWith(paused: true));
+      expect(_all(store), isEmpty);
+      await store.removeRecurring(r.id);
+      expect(_all(store), isEmpty);
+    });
+
+    _test(
+      'takes the place of a bill that is due the same day',
+      on: [Reminder.waiting, Reminder.bills],
+      (store) async {
+        await store.saveRecurring(bill(10, asks: true, start: DateTime(2027)));
+        expect(_ats(store), contains('2026-12-31T09:00'));
+        await store.setRemindBefore(0);
+        final ats = _ats(store).toList();
+        expect(ats.toSet(), hasLength(ats.length));
+      },
+    );
+  });
+
+  group('Backup', () {
+    _test('comes past 30 days, and then each week', on: [Reminder.backup], (
+      store,
+    ) async {
+      expect(_all(store), isEmpty);
+      await _at(
+        DateTime(2026, 12, 1, 22),
+        () async => store.backupSaved(await store.makeBackup()),
+      );
+      final all = _all(store);
+      expect(all.map((n) => n['at']).take(3), [
+        '2027-01-01T09:00',
+        '2027-01-08T09:00',
+        '2027-01-15T09:00',
+      ]);
+      expect(_words(all.first).first['title'], 'Time for a backup');
+      expect(_words(all.first)[1]['text'], 'The last one is 32 days old.');
+      expect(all.first['every'], 7);
+      expect(_buttons(all.first), ['backup']);
+      await store.backupSaved(await store.makeBackup());
+      expect(_ats(store).first, '2027-01-28T09:00');
+    });
+
+    _test('counts from the first record without one', on: [Reminder.backup], (
+      store,
+    ) async {
+      await store.saveEntry(record(1, when: DateTime(2026, 11, 20, 8)));
+      await store.saveEntry(record(1));
+      // The one of 21 December is past, and the next is a week later.
+      expect(_ats(store).take(2), ['2026-12-28T09:00', '2027-01-04T09:00']);
+      expect(
+        _words(_all(store).first).single['text'],
+        'You haven’t made one yet.',
+      );
+    });
+  });
+
+  test('settings that someone wrote into a backup fall back', () async {
+    expect(daysFromText('junk'), hasLength(7));
+    expect(daysFromText('93'), {3});
+    expect(describeDays({1, 2, 3, 4, 5, 6, 7}), 'Every day');
+    expect(describeDays({5, 1, 3}), 'Mon, Wed, Fri');
+    expect(describeDays({7, 6}), 'Weekends');
+    expect(describeDays({1, 2, 3, 4, 5}), 'Weekdays');
+  });
+
+  test('the last date so far', () {
+    final r = bill(1, start: DateTime(2026, 1, 31));
+    expect(r.lastBy(DateTime(2026, 1, 30)), isNull);
+    expect(r.lastBy(DateTime(2026, 1, 31)), DateTime(2026, 1, 31));
+    expect(r.lastBy(DateTime(2026, 3, 30)), DateTime(2026, 2, 28));
+    final ended = bill(1, start: DateTime(2026), end: DateTime(2026, 3, 15));
+    expect(ended.lastBy(testNow), DateTime(2026, 3));
+    final weekly = bill(
+      1,
+      start: DateTime(2026),
+      repeat: Repeat.week,
+      every: 3,
+    );
+    expect(weekly.lastBy(DateTime(2026, 2, 11)), DateTime(2026, 1, 22));
+    expect(weekly.lastBy(DateTime(2026, 2, 12)), DateTime(2026, 2, 12));
+  });
+}

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/phone_lock.dart';
 import '../data/phone_widgets.dart';
 import '../data/store.dart';
+import '../domain/entry.dart';
 import 'entry_screen.dart';
 import 'icons.dart';
 import 'scope.dart';
@@ -35,6 +36,10 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Whether it is known if a widget was tapped to start the app.
   bool _isStarted = false;
+
+  /// A tap on the lock screen of the phone opens the app, and Android stops and
+  /// starts it once more while that goes away. Nobody has left it then.
+  static const _blink = Duration(seconds: 2);
 
   /// What to open once the app is unlocked.
   WidgetTap? _tap;
@@ -105,7 +110,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
     // The lock screen appears again, unless this is from its own prompt.
     if (_isLocked && (errand == null || away >= errand.allowed)) {
       _shouldAsk = true;
-      _tap = null;
+      if (away > _blink) _tap = null;
     }
     if (isLate) {
       if (!_isLocked) _isLocked = _shouldAsk = true;
@@ -176,6 +181,8 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
       case LockAnswer.none:
         await _turnOffWithoutPhoneLock();
       case LockAnswer.cancelled:
+        // Unlocking later is for something else, so nothing changes then.
+        if (_tap?.decides ?? false) _tap = null;
     }
   }
 
@@ -215,10 +222,10 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
     return tap;
   }
 
-  /// Whether the tap on a widget is dealt with here, and not by the app.
+  /// Whether the tap on a widget or a notification is dealt with here, and not
+  /// by the app.
   bool takes(WidgetTap tap) {
     if (!_coversApp) return false;
-    final adds = tap.place == 'add';
     if (_showsApart) {
       if (isEmptyEntryOpen) {
         _apart = null;
@@ -226,8 +233,8 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
           notifyListeners();
           return false;
         }
-      } else if (adds) {
-        continueEntry(category: categoryOfTap(_store, tap));
+      } else if (tap.adds) {
+        continueEntry(category: categoryOfTap(_store, tap), type: tap.type);
         return true;
       } else if (!_isLocked) {
         // What was typed stays, as it does in the app.
@@ -236,11 +243,11 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
         _apartIsLocked = true;
       }
     }
-    if (adds &&
+    if (tap.adds &&
         _apart == null &&
         _store.addWithoutUnlocking &&
         closeEmptyEntry()) {
-      _apart = _Apart(categoryOfTap(_store, tap));
+      _apart = _Apart(categoryOfTap(_store, tap), tap.type);
       _shouldAsk = false;
     } else {
       _tap = tap;
@@ -422,9 +429,10 @@ class LockScreen extends StatelessWidget {
 
 /// A record that is added apart from the app.
 class _Apart {
-  _Apart(this.category);
+  _Apart(this.category, this.type);
 
   final String? category;
+  final EntryType type;
   final navigator = GlobalKey<NavigatorState>();
   bool isSaved = false;
 }
@@ -464,7 +472,10 @@ class _ApartScreenState extends State<_ApartScreen> {
               ),
               MaterialPageRoute<void>(
                 fullscreenDialog: true,
-                builder: (_) => EntryScreen(category: widget.apart.category),
+                builder: (_) => EntryScreen(
+                  category: widget.apart.category,
+                  type: widget.apart.type,
+                ),
               ),
             ],
           ),

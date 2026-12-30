@@ -21,12 +21,14 @@ import 'widgets.dart';
 /// Opens the screen that adds a record, or edits [entry] when it is given.
 ///
 /// [account] is a separate account that a new record is for, and [category] the
-/// category that is picked at first.
+/// category that is picked at first. A new one is an expense, unless [type] says
+/// otherwise.
 Future<void> openEntryScreen(
   BuildContext context, {
   Entry? entry,
   String? account,
   String? category,
+  EntryType type = EntryType.expense,
 }) {
   final edited = entry?.original ?? entry;
   final store = context.readStore;
@@ -43,8 +45,12 @@ Future<void> openEntryScreen(
     context,
     MaterialPageRoute(
       fullscreenDialog: true,
-      builder: (_) =>
-          EntryScreen(entry: edited, account: account, category: category),
+      builder: (_) => EntryScreen(
+        entry: edited,
+        account: account,
+        category: category,
+        type: type,
+      ),
     ),
   );
 }
@@ -86,7 +92,7 @@ bool isEmptyEntry(Route<dynamic> route) {
 /// Goes on with the new record that is on the screen, so that a tap on a widget
 /// never throws away what was typed. False when there is none. An empty one
 /// goes away, as its time can be from hours ago.
-bool continueEntry({String? category}) {
+bool continueEntry({String? category, EntryType? type}) {
   final open = _front;
   if (open == null) return false;
   final route = ModalRoute.of(open.context);
@@ -96,6 +102,7 @@ bool continueEntry({String? category}) {
     return false;
   }
   if (category != null) open._useCategory(category);
+  if (type == EntryType.income) open._pickType(EntryType.income);
   return true;
 }
 
@@ -105,6 +112,14 @@ bool get isEmptyEntryOpen {
   return open != null &&
       !open._isTyped &&
       (ModalRoute.of(open.context)?.isCurrent ?? false);
+}
+
+/// How far up a message has to be to leave the Save button of a new record free.
+/// Nothing when there is none.
+double get roomForSave {
+  final open = _front;
+  final isCurrent = open != null && ModalRoute.isCurrentOf(open.context)!;
+  return isCurrent ? open._aboveSave : 0;
 }
 
 /// Closes a new record in which nothing was typed. False when there is one that
@@ -125,10 +140,19 @@ String? categoryOfTap(AppStore store, WidgetTap tap) => store
     ?.id;
 
 class EntryScreen extends StatefulWidget {
-  const EntryScreen({super.key, this.entry, this.account, this.category});
+  const EntryScreen({
+    super.key,
+    this.entry,
+    this.account,
+    this.category,
+    this.type = EntryType.expense,
+  });
 
   final Entry? entry;
   final String? account, category;
+
+  /// What a new record is at first.
+  final EntryType type;
 
   @override
   State<EntryScreen> createState() => _EntryScreenState();
@@ -176,7 +200,7 @@ class _EntryScreenState extends State<EntryScreen>
     }
     if (e == null) {
       _front = this;
-      _type = EntryType.expense;
+      _type = widget.type;
       if (widget.category case final id?) _categories[_type] = id;
       _sum = const Calculator();
       _account = widget.account ?? _store.defaultAccount.id;

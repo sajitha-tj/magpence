@@ -144,6 +144,9 @@ class RecurringItems extends Table {
   TextColumn get addedUntil => text().nullable()();
   DateTimeColumn get updatedAt => dateTime()();
 
+  /// Whether a bill is in the reminders of bills. Added in version 6.
+  BoolColumn get remind => boolean().withDefault(const Constant(true))();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -282,7 +285,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'magpence'));
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -312,6 +315,10 @@ class AppDatabase extends _$AppDatabase {
       if (from == 4) {
         await m.addColumn(exchangeRates, exchangeRates.unit);
         await m.addColumn(exchangeRates, exchangeRates.ownOnly);
+      }
+      // Version 1 has just been given the whole table.
+      if (from >= 2 && from < 6) {
+        await m.addColumn(recurringItems, recurringItems.remind);
       }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),

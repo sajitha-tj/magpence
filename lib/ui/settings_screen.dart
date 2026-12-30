@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/store.dart';
 import '../domain/budget.dart';
 import '../domain/money.dart';
+import '../domain/reminders.dart';
 import 'about_screen.dart';
 import 'accounts_screen.dart';
 import 'app_lock_screen.dart';
@@ -17,6 +18,7 @@ import 'export_screen.dart';
 import 'file_widgets.dart';
 import 'icons.dart';
 import 'recurring_screen.dart';
+import 'reminders_screen.dart';
 import 'scope.dart';
 import 'tags_screen.dart';
 import 'trash_screen.dart';
@@ -35,6 +37,7 @@ class SettingsScreen extends StatelessWidget {
     );
     final categories = store.categories.where((c) => !c.archived).length;
     final budget = store.budget(budgetId(clock.now()));
+    final reminders = Reminder.values.where(store.remindsOf).length;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 48),
       children: [
@@ -104,13 +107,20 @@ class SettingsScreen extends StatelessWidget {
               subtitle: 'Choose the cards and their order',
               onTap: () => open(const ArrangeHomeScreen()),
             ),
-            if (Theme.of(context).platform == TargetPlatform.android)
+            if (Theme.of(context).platform == TargetPlatform.android) ...[
+              LinkRow(
+                leading: const MagIcon('bell'),
+                title: 'Reminders',
+                subtitle: reminders == 0 ? 'Off' : '$reminders on',
+                onTap: () => open(const RemindersScreen()),
+              ),
               LinkRow(
                 leading: const MagIcon('widgets'),
                 title: 'Widgets',
                 subtitle: 'For the home screen of your phone',
                 onTap: () => open(const WidgetsScreen()),
               ),
+            ],
           ],
           [
             if (Theme.of(context).platform == TargetPlatform.android)

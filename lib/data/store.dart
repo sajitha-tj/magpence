@@ -15,6 +15,7 @@ import '../domain/rate_text.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
 import '../domain/recurring.dart';
+import '../domain/reminders.dart';
 import '../domain/sheet.dart';
 import 'backup.dart';
 import 'database.dart';
@@ -231,6 +232,7 @@ class AppStore extends ChangeNotifier {
               end: r.endDate == null ? null : DateTime.parse(r.endDate!),
               asks: r.asks,
               paused: r.paused,
+              remind: r.remind,
               addedUntil: r.addedUntil == null
                   ? null
                   : DateTime.parse(r.addedUntil!),
@@ -903,8 +905,7 @@ class AppStore extends ChangeNotifier {
     // Its account can have been archived a moment ago.
     if (await _isArchived(r.accountId)) return;
     for (final date in r.dates(after: r.addedUntil, until: today)) {
-      // The same on every phone and every time, so a date is never added twice.
-      final id = '${r.id}-${_localDate(date)}';
+      final id = _idOnDate(r.id, date);
       final added = await (_db.select(
         _db.entries,
       )..where((e) => e.id.equals(id))).getSingleOrNull();
@@ -934,6 +935,16 @@ class AppStore extends ChangeNotifier {
     );
   }
 
+  /// The ID of the record that a recurring one adds on [date]. It is the same
+  /// on every phone and every time, so a date is never added twice.
+  String _idOnDate(String recurringId, DateTime date) =>
+      '$recurringId-${_localDate(date)}';
+
+  /// The record that a recurring one added on [date], also when it waits or is
+  /// in the trash. Null when it was never added, or is gone for good.
+  Entry? recordOnDate(String recurringId, DateTime date) =>
+      _byId[_idOnDate(recurringId, date)];
+
   Future<void> _putRecurring(Recurring r) async {
     await _db
         .into(_db.recurringItems)
@@ -951,6 +962,7 @@ class AppStore extends ChangeNotifier {
             endDate: Value(r.end == null ? null : _localDate(r.end!)),
             asks: Value(r.asks),
             paused: Value(r.paused),
+            remind: Value(r.remind),
             addedUntil: Value(
               r.addedUntil == null ? null : _localDate(r.addedUntil!),
             ),
@@ -1045,7 +1057,8 @@ class AppStore extends ChangeNotifier {
   /// Replaces everything with [backup], and keeps a copy of what was there.
   /// Changes nothing when that fails, and throws a [FileProblem]. A backup
   /// from a file counts as the last one, and a copy kept here doesn't. Amounts
-  /// that the widgets hide stay hidden, also when the backup shows them.
+  /// that the widgets or reminders hide stay hidden, also when the backup shows
+  /// them.
   Future<void> restoreBackup(Backup backup, {required bool fromFile}) async {
     final last = fromFile
         ? backup.savedAt.toIso8601String()
@@ -1054,6 +1067,7 @@ class AppStore extends ChangeNotifier {
       for (final key in [liveRatesKey, agreedSitesKey, ...lockKeys])
         key: ?_settings[key],
       if (hideOnWidgets) _hideKey: 'on',
+      if (hideInReminders) _hideInRemindersKey: 'on',
     };
     try {
       await _db.transaction(() async {
@@ -1538,11 +1552,14 @@ class AppStore extends ChangeNotifier {
   bool get addWithoutUnlocking => _settings[addWithoutUnlockingKey] != 'off';
 
   /// Turns the lock on or off. Turning it on hides the amounts on the widgets
-  /// too, which can be changed back.
+  /// and in reminders too, which can be changed back.
   Future<void> setAppLock(bool on) async {
     await _db.transaction(() async {
       await _put(appLockKey, on ? 'on' : 'off');
-      if (on) await _put(_hideKey, 'on');
+      if (on) {
+        await _put(_hideKey, 'on');
+        await _put(_hideInRemindersKey, 'on');
+      }
     });
     await _refresh();
   }
@@ -1581,6 +1598,42 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> setHideOnWidgets(bool on) => _set(_hideKey, on ? 'on' : 'off');
+
+  // Reminders
+
+  bool remindsOf(Reminder r) => _settings[_reminderKey(r)] == 'on';
+
+  /// When a reminder comes, in minutes after midnight.
+  int reminderTime(Reminder r) {
+    final time = int.tryParse(_settings['${_reminderKey(r)}.time'] ?? '');
+    return time != null && time >= 0 && time < 24 * 60 ? time : r.usualTime;
+  }
+
+  /// The days of the week for [Reminder.day], where 1 is Monday.
+  Set<int> get reminderDays => daysFromText(_settings['reminder.day.days']);
+
+  /// How many days before a bill is due its reminder comes.
+  int get remindBefore {
+    final days = int.tryParse(_settings['reminder.bills.before'] ?? '');
+    return daysBeforeChoices.contains(days) ? days! : 1;
+  }
+
+  /// Whether the amounts are left out of notifications.
+  bool get hideInReminders => _settings[_hideInRemindersKey] == 'on';
+  static const _hideInRemindersKey = 'reminder.hide';
+
+  static String _reminderKey(Reminder r) => 'reminder.${r.name}';
+
+  Future<void> setReminder(Reminder r, bool on) =>
+      _set(_reminderKey(r), on ? 'on' : 'off');
+  Future<void> setReminderTime(Reminder r, int minutes) =>
+      _set('${_reminderKey(r)}.time', '$minutes');
+  Future<void> setReminderDays(Set<int> days) =>
+      _set('reminder.day.days', (days.toList()..sort()).join());
+  Future<void> setRemindBefore(int days) =>
+      _set('reminder.bills.before', '$days');
+  Future<void> setHideInReminders(bool on) =>
+      _set(_hideInRemindersKey, on ? 'on' : 'off');
 
   Future<void> setBudgetFigure(String value) => _set('budgetFigure', value);
   Future<void> setBudgetBars(String value) => _set('budgetBars', value);

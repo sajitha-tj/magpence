@@ -56,13 +56,47 @@ void main() {
     );
   });
 
-  test('the published app asks only for the internet and the phone’s lock', () {
+  test('the published app asks only for what it says', () {
     final asked = RegExp(r'<uses-permission[^>]*android:name="([^"]+)"')
         .allMatches(_read('$_main/AndroidManifest.xml'));
     expect(asked.map((m) => m[1]), [
       'android.permission.INTERNET',
       'android.permission.USE_BIOMETRIC',
+      'android.permission.POST_NOTIFICATIONS',
+      'android.permission.RECEIVE_BOOT_COMPLETED',
     ]);
+  });
+
+  test('other apps can start only the main screen', () {
+    final manifest = _read('$_main/AndroidManifest.xml');
+    final parts = RegExp(
+      r'<(activity|receiver|service|provider)\b[^>]*?'
+      r'android:name="([^"]+)"[^>]*?android:exported="(\w+)"',
+    ).allMatches(manifest).toList();
+    expect(
+      parts,
+      hasLength(
+        RegExp(r'<(activity|receiver|service|provider)\b')
+            .allMatches(manifest)
+            .length,
+      ),
+    );
+    expect(
+      [
+        for (final m in parts)
+          if (m[3] == 'true') m[2],
+      ],
+      ['.MainActivity'],
+    );
+  });
+
+  test('what reminders say stays on this phone', () {
+    final code = _read(
+      '$_main/kotlin/${_id.replaceAll('.', '/')}/Reminders.kt',
+    );
+    expect(code, isNot(contains('filesDir,')));
+    expect('noBackupFilesDir'.allMatches(code), hasLength(2));
+    expect(code, isNot(contains('FLAG_MUTABLE')));
   });
 
   // It is used in one file, which AppStore calls after the person agreed.

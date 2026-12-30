@@ -10,6 +10,7 @@ import 'package:magpence/data/store.dart';
 import 'package:magpence/domain/budget.dart';
 import 'package:magpence/domain/entry.dart';
 import 'package:magpence/domain/recurring.dart';
+import 'package:magpence/domain/reminders.dart';
 
 import '../support/app.dart';
 
@@ -20,7 +21,7 @@ import '../support/app.dart';
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   final versions = [
-    for (final n in [1, 2, 3, 4, 5])
+    for (final n in [1, 2, 3, 4, 5, 6])
       File('test/fixtures/database_v$n.sql').readAsStringSync(),
   ];
 
@@ -145,6 +146,53 @@ void main() {
     expect(store.rateOf('JPY')!.value, 2.1);
     expect(store.liveRate('JPY')!.value, 2.02);
   });
+
+  test('a database from version 6 opens with everything in it', () async {
+    final store = await open(versions[5]);
+    expect(store.records, hasLength(5));
+    final [gym, rent] = store.recurring;
+    expect((gym.remind, rent.remind), (true, false));
+    expect(store.remindsOf(Reminder.bills), isTrue);
+    expect(store.reminderTime(Reminder.bills), 7 * 60 + 30);
+  });
+
+  // The published version has version 5.
+  for (final (i, sql) in versions.take(5).indexed) {
+    test('version ${i + 1} loses nothing on the way to reminders', () async {
+      final before = <String, List<Map<String, Object?>>>{};
+      final db = AppDatabase(
+        NativeDatabase.memory(
+          setup: (raw) {
+            raw.execute(sql);
+            for (final table in raw.select(
+              "SELECT name FROM sqlite_master WHERE type = 'table'",
+            )) {
+              final name = table['name'] as String;
+              before[name] = [
+                for (final row in raw.select('SELECT * FROM "$name"')) {...row},
+              ];
+            }
+          },
+        ),
+      );
+      addTearDown(db.close);
+      await db.customSelect('SELECT 1').get();
+      expect(before['entries'], isNotEmpty);
+      for (final MapEntry(key: name, value: old) in before.entries) {
+        final now = await db.customSelect('SELECT * FROM "$name"').get();
+        expect(now, hasLength(old.length), reason: name);
+        for (final (n, row) in old.indexed) {
+          for (final MapEntry(key: column, :value) in row.entries) {
+            expect(now[n].data[column], value, reason: '$name.$column');
+          }
+        }
+      }
+      final store = AppStore(db);
+      await withClock(Clock.fixed(testNow), store.load);
+      expect(store.recurring.every((r) => r.remind), isTrue);
+      expect(Reminder.values.any(store.remindsOf), isFalse);
+    });
+  }
 
   group('Housing becomes Rent', () {
     // What a phone with version 2 has, with this category in use.

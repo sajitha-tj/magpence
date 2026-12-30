@@ -75,12 +75,14 @@ class FakeLock {
       );
 
   /// Leaves the app and comes back after [away], by [tapping] a widget or
-  /// not. [shown] is called for the first frame after that.
+  /// not. [shown] is called for the first frame after that. With [blinks] the
+  /// phone stops and starts the app once more on the way.
   Future<void> leave(
     WidgetTester tester,
     Duration away, {
     String? errand,
     String? tapping,
+    bool blinks = false,
     void Function()? whileAway,
     void Function()? shown,
   }) async {
@@ -97,6 +99,7 @@ class FakeLock {
       _send(_channel, 'back', {'away': away.inMilliseconds, 'errand': errand}),
     );
     if (tapping != null) unawaited(_send(_widgets, 'open', tapping));
+    if (blinks) unawaited(_send(_channel, 'back', {'away': 23}));
     for (final state in [
       AppLifecycleState.hidden,
       AppLifecycleState.inactive,

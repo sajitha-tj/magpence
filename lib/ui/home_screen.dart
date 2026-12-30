@@ -13,10 +13,10 @@ import '../domain/period.dart';
 import 'accounts_screen.dart';
 import 'analytics_screen.dart' show OpenTransactions;
 import 'arrange_home_screen.dart';
+import 'approval.dart';
 import 'balance_check_screen.dart';
 import 'budget_card.dart';
 import 'budget_screen.dart';
-import 'budget_status.dart';
 import 'entry_screen.dart';
 import 'entry_view.dart';
 import 'icons.dart';
@@ -127,23 +127,6 @@ class HomeScreen extends StatelessWidget {
     final store = context.store;
     final year = store.yearToCheck;
     if (store.pending.isEmpty && year == null) return const [];
-    Future<void> approve(Entry e) async {
-      final messenger = ScaffoldMessenger.of(context);
-      final before = store.budgetStatus(e.when);
-      await store.approve(e.id);
-      say(
-        messenger,
-        'Approved${budgetAlert(store, e.when, before)}',
-        onUndo: () => store.unapprove(e.id),
-      );
-    }
-
-    Future<void> skip(Entry e) async {
-      final messenger = ScaffoldMessenger.of(context);
-      await store.moveToTrash(e.id);
-      say(messenger, 'Skipped', onUndo: () => store.restore(e.id));
-    }
-
     final now = clock.now();
     return [
       Panel(
@@ -162,10 +145,10 @@ class HomeScreen extends StatelessWidget {
                   IconTap(
                     'check',
                     'Approve',
-                    () => approve(e),
+                    () => approveEntry(context, e),
                     color: context.colors.income,
                   ),
-                  IconTap('close', 'Skip', () => skip(e)),
+                  IconTap('close', 'Skip', () => skipEntry(context, e)),
                 ],
               ),
             ),

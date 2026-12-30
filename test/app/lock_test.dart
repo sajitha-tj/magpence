@@ -58,6 +58,7 @@ extension on AppDriver {
     Duration away, {
     String? errand,
     String? tapping,
+    bool blinks = false,
     void Function()? whileAway,
     void Function()? shown,
   }) => _phone.leave(
@@ -65,6 +66,7 @@ extension on AppDriver {
     away,
     errand: errand,
     tapping: tapping,
+    blinks: blinks,
     whileAway: whileAway,
     shown: shown,
   );
@@ -573,6 +575,22 @@ void main() {
     );
 
     lockTest(
+      'turning it on hides the amounts in reminders, until changed back',
+      answer: 'passed',
+      (app) async {
+        final store = app.store;
+        expect(store.hideInReminders, isTrue);
+        await store.setHideInReminders(false);
+        await store.setLockAfter(5);
+        expect(store.hideInReminders, isFalse);
+        await store.setAppLock(false);
+        expect(store.hideInReminders, isFalse);
+        await store.setAppLock(true);
+        expect(store.hideInReminders, isTrue);
+      },
+    );
+
+    lockTest(
       'are there only on Android',
       answer: 'passed',
       (app) async {
@@ -584,6 +602,127 @@ void main() {
       before: (_) async =>
           debugDefaultTargetPlatformOverride = TargetPlatform.iOS,
     );
+  });
+
+  group('A reminder', () {
+    Future<void> gym(AppStore store) =>
+        store.saveRecurring(bill(2500, id: 'gym', note: 'Gym', asks: true));
+    const id = 'gym-2026-12-28';
+    const approve = 'approve:gym:2026-12-28';
+    const skip = 'skip:gym:2026-12-28';
+    bool waits(AppDriver app) =>
+        app.store.pending.any((e) => e.id == id) &&
+        app.store.trash.isEmpty &&
+        !app.store.records.any((e) => e.id == id);
+
+    lockTest(
+      'approves only once unlocked, with Undo',
+      opened: approve,
+      answer: null,
+      before: gym,
+      (app) async {
+        app.seesOnlyTheLock();
+        expect(waits(app), isTrue);
+        _phone.finish('passed');
+        await app.settle();
+        expect(waits(app), isFalse);
+        expect(app.store.records.any((e) => e.id == id), isTrue);
+        app.sees('Approved');
+        await app.tap('Undo');
+        expect(waits(app), isTrue);
+      },
+    );
+
+    lockTest(
+      'changes nothing when the unlock is cancelled, nor after it',
+      opened: approve,
+      before: gym,
+      (app) async {
+        expect(_phone.asked, hasLength(1));
+        app.seesOnlyTheLock();
+        expect(waits(app), isTrue);
+        await app.unlock();
+        expect(waits(app), isTrue);
+        app.doesNotSee('Approved');
+      },
+    );
+
+    lockTest(
+      'skips when the app locked in the meantime',
+      answer: 'passed',
+      before: gym,
+      (app) async {
+        _phone.answer = 'cancelled';
+        await app.leave(_later, tapping: skip);
+        app.seesOnlyTheLock();
+        expect(waits(app), isTrue);
+        _phone.answer = 'passed';
+        await app.leave(_later, tapping: skip);
+        app
+          ..doesNotSee(_locked)
+          ..sees('Skipped');
+        expect(app.store.trash.single.id, id);
+      },
+    );
+
+    // Android stops and starts the app again as its own lock screen goes away.
+    lockTest(
+      'is not forgotten when the phone was locked too',
+      answer: 'passed',
+      before: gym,
+      (app) async {
+        await app.leave(_later, tapping: skip, blinks: true);
+        app.sees('Skipped');
+        expect(app.store.trash.single.id, id);
+      },
+    );
+
+    lockTest(
+      'acts at once while the app is not due to lock',
+      answer: 'passed',
+      before: gym,
+      (app) async {
+        await app.leave(_soon, tapping: approve);
+        expect(_phone.asked, hasLength(1));
+        app.sees('Approved');
+      },
+    );
+
+    lockTest('adds income without unlocking', opened: 'income', (app) async {
+      expect(_phone.asked, isEmpty);
+      app
+        ..doesNotSee(_locked)
+        ..sees('Salary');
+      await app.keys('80');
+      await app.tap('Save');
+      expect(app.saved.type, EntryType.income);
+      expect(app.saved.amount, 80000);
+      expect(_phone.left, ['Saved']);
+      app.seesOnlyTheLock();
+    });
+
+    lockTest(
+      'asks first to add income when that is set',
+      opened: 'income',
+      before: (s) => s.setAddWithoutUnlocking(false),
+      (app) async {
+        app.seesOnlyTheLock();
+        await app.unlock();
+        app.sees('Salary');
+      },
+    );
+
+    for (final (link, title) in [
+      ('backup', 'Save a backup'),
+      ('recurring', 'Add a recurring transaction'),
+      ('home', 'Arrange Home'),
+    ]) {
+      lockTest('opens $link only once unlocked', opened: link, (app) async {
+        app.seesOnlyTheLock();
+        await app.unlock();
+        await app.scrollTo(find.text(title));
+      });
+    }
   });
 
   for (final theme in palettes.keys) {

@@ -21,6 +21,7 @@ class Recurring {
     this.end,
     this.asks = false,
     this.paused = false,
+    this.remind = true,
     this.addedUntil,
   });
 
@@ -48,6 +49,9 @@ class Recurring {
   final bool asks;
   final bool paused;
 
+  /// Whether the reminders of bills are about this one too.
+  final bool remind;
+
   /// Every date up to and including this one has had its record.
   final DateTime? addedUntil;
 
@@ -64,6 +68,17 @@ class Recurring {
   /// The next date later than [after], or null when it has ended.
   DateTime? nextAfter(DateTime after) =>
       dates(after: after, until: DateTime(9999)).firstOrNull;
+
+  /// The last date up to and including [day], or null when there is none yet.
+  DateTime? lastBy(DateTime day) {
+    final until = end != null && end!.isBefore(day) ? end! : day;
+    DateTime? last;
+    for (var n = _firstNear(until); ; n++) {
+      final date = _date(n);
+      if (date.isAfter(until)) return last;
+      last = date;
+    }
+  }
 
   /// The date after [n] repeats. The 31st becomes the last day of a shorter
   /// month, and goes back to the 31st in the next long one.
@@ -123,6 +138,7 @@ class Recurring {
     end: end,
     asks: asks,
     paused: paused ?? this.paused,
+    remind: remind,
     addedUntil: addedUntil ?? this.addedUntil,
   );
 }

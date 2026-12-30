@@ -7,12 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/data/backup.dart';
 import 'package:magpence/data/database.dart';
 import 'package:magpence/data/store.dart';
+import 'package:magpence/domain/reminders.dart';
 
 import '../support/app.dart';
 
 void main() {
   Future<(AppStore, AppDatabase)> full() async {
-    final sql = File('test/fixtures/database_v5.sql').readAsStringSync();
+    final sql = File('test/fixtures/database_v6.sql').readAsStringSync();
     final db = AppDatabase(
       NativeDatabase.memory(setup: (raw) => raw.execute(sql)),
     );
@@ -171,6 +172,69 @@ void main() {
     expect(await tables(db), before);
     expect(store.keptCopies, hasLength(1));
     expect(store.entries, hasLength(5));
+  });
+
+  at('reminders and the switch of each bill come along', () async {
+    final (from, _) = await full();
+    await from.setReminder(Reminder.day, true);
+    await from.setReminderDays({1, 5});
+    await from.setRemindBefore(3);
+    await from.setHideInReminders(true);
+    final to = await newStore();
+    await to.restoreBackup(
+      to.readBackup((await from.makeBackup()).toText()),
+      fromFile: true,
+    );
+    expect(Reminder.values.where(to.remindsOf), [Reminder.day, Reminder.bills]);
+    expect(to.reminderTime(Reminder.bills), 7 * 60 + 30);
+    expect(to.reminderDays, {1, 5});
+    expect(to.remindBefore, 3);
+    expect(to.hideInReminders, isTrue);
+    expect([for (final r in to.recurring) r.remind], [true, false]);
+  });
+
+  at('a backup from the published version still opens', () async {
+    final (store, _) = await full();
+    final file =
+        jsonDecode((await store.makeBackup()).toText()) as Map<String, dynamic>;
+    file['schema'] = 5;
+    final all = file['tables'] as Map;
+    for (final r in all['recurring_items'] as List) {
+      (r as Map).remove('remind');
+    }
+    (all['settings'] as List).removeWhere(
+      (s) => ((s as Map)['key'] as String).startsWith('reminder.'),
+    );
+    await store.setHideInReminders(true);
+    await store.restoreBackup(
+      store.readBackup(jsonEncode(file)),
+      fromFile: true,
+    );
+    expect(store.records, hasLength(5));
+    expect(store.recurring, hasLength(2));
+    expect(store.recurring.every((r) => r.remind), isTrue);
+    expect(Reminder.values.any(store.remindsOf), isFalse);
+    // What this phone hides stays hidden.
+    expect(store.hideInReminders, isTrue);
+  });
+
+  at('settings of reminders that make no sense are left aside', () async {
+    final (store, db) = await full();
+    for (final (key, value) in [
+      ('reminder.bills.time', '9999'),
+      ('reminder.bills.before', '-4'),
+      ('reminder.day.days', 'x'),
+    ]) {
+      await db
+          .into(db.settings)
+          .insertOnConflictUpdate(
+            SettingsCompanion.insert(key: key, value: value),
+          );
+    }
+    await store.load();
+    expect(store.reminderTime(Reminder.bills), 9 * 60);
+    expect(store.remindBefore, 1);
+    expect(store.reminderDays, hasLength(7));
   });
 
   at('a backup from before a column was added still opens', () async {

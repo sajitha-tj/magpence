@@ -19,5 +19,6 @@
     <string name="widget_no_budget">No budget this month. Tap to set one.</string>
     <string name="widget_open_app">Open Magpence to see your amounts.</string>
     <string name="widget_add">Add a transaction</string>
+    <string name="reminders">Reminders</string>
     <string name="widget_more">More</string>
 </resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bird of the launcher icon without the space around it. Android draws it
+     in one colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="600"
+    android:viewportHeight="600">
+    <group android:translateX="94" android:translateY="-66">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M-70 640C-60 600 -30 510 0 350C30 190 116 92 236 92C312 92 366 138 384 198C424 206 462 226 482 252C446 268 412 276 378 280C366 344 372 420 404 512L448 640ZM89 624L96 512C104 400 168 326 270 318C262 400 214 470 180 512ZM268 194A24 24 0 1 0 316 194A24 24 0 1 0 268 194Z" />
+    </group>
+</vector>

@@ -6,7 +6,9 @@ import '../domain/entry.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
 import '../domain/recurring.dart';
+import '../domain/reminders.dart';
 import 'pickers.dart';
+import 'reminders_screen.dart';
 import 'scope.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -183,6 +185,7 @@ class _RecurringFormState extends State<_RecurringForm>
   late DateTime? _end = _old?.end;
   late bool _asks = _old?.asks ?? false;
   late bool _paused = _old?.paused ?? false;
+  late bool _remind = _old?.remind ?? true;
   String? _error;
 
   @override
@@ -215,6 +218,7 @@ class _RecurringFormState extends State<_RecurringForm>
     end: _end,
     asks: _asks,
     paused: _paused,
+    remind: _remind,
     addedUntil: _old?.addedUntil,
   );
 
@@ -503,6 +507,24 @@ class _RecurringFormState extends State<_RecurringForm>
                         value: _asks,
                         onChanged: (on) => setState(() => _asks = on),
                       ),
+                      if (_type == EntryType.expense &&
+                          Theme.of(context).platform == TargetPlatform.android)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text(
+                            'Remind me',
+                            style: TextStyle(fontSize: 15),
+                          ),
+                          subtitle: Text(
+                            store.remindsOf(Reminder.bills)
+                                ? '${describeBefore(store.remindBefore)}, at '
+                                      '${timeText(context, store.reminderTime(Reminder.bills))}'
+                                : 'Upcoming bills is off in Reminders',
+                            style: context.muted,
+                          ),
+                          value: _remind,
+                          onChanged: (on) => setState(() => _remind = on),
+                        ),
                       if (_old != null)
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,

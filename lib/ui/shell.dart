@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,10 +8,13 @@ import '../domain/entry_filter.dart';
 import '../domain/period.dart';
 import 'analytics_screen.dart';
 import 'app_lock.dart';
+import 'approval.dart';
+import 'backup_screen.dart';
 import 'budget_screen.dart';
 import 'entry_screen.dart';
 import 'home_screen.dart';
 import 'icons.dart';
+import 'recurring_screen.dart';
 import 'scope.dart';
 import 'settings_screen.dart';
 import 'theme.dart';
@@ -57,15 +62,17 @@ class _ShellState extends State<Shell> {
     if (_lock.takeTap() case final tap?) _tapped(tap);
   }
 
-  /// Goes to what a widget on the home screen was tapped for.
+  /// Goes to what a widget or a notification was tapped for.
   void _openFromWidget(WidgetTap tap) {
     final place = tap.place;
     final navigator = Navigator.of(context);
-    if (place == 'add') {
+    if (tap.adds) {
       final category = categoryOfTap(context.readStore, tap);
-      if (continueEntry(category: category)) return;
-      openEntryScreen(context, category: category);
-    } else if (place == 'budget' || place == 'analytics') {
+      if (continueEntry(category: category, type: tap.type)) return;
+      openEntryScreen(context, category: category, type: tap.type);
+    } else if (tap.decides) {
+      unawaited(_decide(tap));
+    } else if (_places.contains(place)) {
       // A record that is being typed stays where it is, and so does a screen
       // that would ask before it is left, like a budget with changes.
       var isBusy = false;
@@ -79,11 +86,28 @@ class _ShellState extends State<Shell> {
         return route.isFirst || isBusy;
       });
       if (isBusy) return;
+      if (place == 'home') return setState(() => _tab = 0);
       if (place == 'analytics') return setState(() => _tab = 2);
       navigator.push(
-        MaterialPageRoute<void>(builder: (_) => const BudgetScreen()),
+        MaterialPageRoute<void>(
+          builder: (_) => switch (place) {
+            'recurring' => const RecurringScreen(),
+            'backup' => const BackupScreen(),
+            _ => const BudgetScreen(),
+          },
+        ),
       );
     }
+  }
+
+  static const _places = {'home', 'analytics', 'budget', 'recurring', 'backup'};
+
+  /// Approves or skips a record from its notification, wherever the app is.
+  Future<void> _decide(WidgetTap tap) async {
+    // The record is made when the app is opened, which can be just now.
+    await context.readStore.catchUp();
+    if (!mounted || _lock.isLocked) return;
+    await decideFromReminder(context, tap);
   }
 
   @override

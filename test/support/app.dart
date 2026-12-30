@@ -99,6 +99,7 @@ Recurring bill(
   DateTime? end,
   bool asks = false,
   bool paused = false,
+  bool remind = true,
 }) => Recurring(
   id: id ?? newId(),
   type: type,
@@ -113,6 +114,7 @@ Recurring bill(
   end: end,
   asks: asks,
   paused: paused,
+  remind: remind,
 );
 
 /// A budget in rupees for December 2026, or a template when it has a [name].

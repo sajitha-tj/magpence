@@ -18,5 +18,6 @@ Future<void> main() async {
   final store = AppStore(AppDatabase());
   await store.load();
   WidgetUpdates(store);
+  ReminderUpdates(store);
   runApp(MagpenceApp(store: store));
 }

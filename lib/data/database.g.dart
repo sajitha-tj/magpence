@@ -3177,6 +3177,19 @@ class $RecurringItemsTable extends RecurringItems
     type: DriftSqlType.dateTime,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _remindMeta = const VerificationMeta('remind');
+  @override
+  late final GeneratedColumn<bool> remind = GeneratedColumn<bool>(
+    'remind',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("remind" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3193,6 +3206,7 @@ class $RecurringItemsTable extends RecurringItems
     paused,
     addedUntil,
     updatedAt,
+    remind,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3287,6 +3301,12 @@ class $RecurringItemsTable extends RecurringItems
     } else if (isInserting) {
       context.missing(_updatedAtMeta);
     }
+    if (data.containsKey('remind')) {
+      context.handle(
+        _remindMeta,
+        remind.isAcceptableOrUnknown(data['remind']!, _remindMeta),
+      );
+    }
     return context;
   }
 
@@ -3356,6 +3376,10 @@ class $RecurringItemsTable extends RecurringItems
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
       )!,
+      remind: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}remind'],
+      )!,
     );
   }
 
@@ -3385,6 +3409,9 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
   final bool paused;
   final String? addedUntil;
   final DateTime updatedAt;
+
+  /// Whether a bill is in the reminders of bills. Added in version 6.
+  final bool remind;
   const RecurringRow({
     required this.id,
     required this.type,
@@ -3400,6 +3427,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
     required this.paused,
     this.addedUntil,
     required this.updatedAt,
+    required this.remind,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3430,6 +3458,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
       map['added_until'] = Variable<String>(addedUntil);
     }
     map['updated_at'] = Variable<DateTime>(updatedAt);
+    map['remind'] = Variable<bool>(remind);
     return map;
   }
 
@@ -3453,6 +3482,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
           ? const Value.absent()
           : Value(addedUntil),
       updatedAt: Value(updatedAt),
+      remind: Value(remind),
     );
   }
 
@@ -3480,6 +3510,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
       paused: serializer.fromJson<bool>(json['paused']),
       addedUntil: serializer.fromJson<String?>(json['addedUntil']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      remind: serializer.fromJson<bool>(json['remind']),
     );
   }
   @override
@@ -3504,6 +3535,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
       'paused': serializer.toJson<bool>(paused),
       'addedUntil': serializer.toJson<String?>(addedUntil),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'remind': serializer.toJson<bool>(remind),
     };
   }
 
@@ -3522,6 +3554,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
     bool? paused,
     Value<String?> addedUntil = const Value.absent(),
     DateTime? updatedAt,
+    bool? remind,
   }) => RecurringRow(
     id: id ?? this.id,
     type: type ?? this.type,
@@ -3537,6 +3570,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
     paused: paused ?? this.paused,
     addedUntil: addedUntil.present ? addedUntil.value : this.addedUntil,
     updatedAt: updatedAt ?? this.updatedAt,
+    remind: remind ?? this.remind,
   );
   RecurringRow copyWithCompanion(RecurringItemsCompanion data) {
     return RecurringRow(
@@ -3558,6 +3592,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
           ? data.addedUntil.value
           : this.addedUntil,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      remind: data.remind.present ? data.remind.value : this.remind,
     );
   }
 
@@ -3577,7 +3612,8 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
           ..write('asks: $asks, ')
           ..write('paused: $paused, ')
           ..write('addedUntil: $addedUntil, ')
-          ..write('updatedAt: $updatedAt')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('remind: $remind')
           ..write(')'))
         .toString();
   }
@@ -3598,6 +3634,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
     paused,
     addedUntil,
     updatedAt,
+    remind,
   );
   @override
   bool operator ==(Object other) =>
@@ -3616,7 +3653,8 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
           other.asks == this.asks &&
           other.paused == this.paused &&
           other.addedUntil == this.addedUntil &&
-          other.updatedAt == this.updatedAt);
+          other.updatedAt == this.updatedAt &&
+          other.remind == this.remind);
 }
 
 class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
@@ -3634,6 +3672,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
   final Value<bool> paused;
   final Value<String?> addedUntil;
   final Value<DateTime> updatedAt;
+  final Value<bool> remind;
   final Value<int> rowid;
   const RecurringItemsCompanion({
     this.id = const Value.absent(),
@@ -3650,6 +3689,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
     this.paused = const Value.absent(),
     this.addedUntil = const Value.absent(),
     this.updatedAt = const Value.absent(),
+    this.remind = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RecurringItemsCompanion.insert({
@@ -3667,6 +3707,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
     this.paused = const Value.absent(),
     this.addedUntil = const Value.absent(),
     required DateTime updatedAt,
+    this.remind = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        type = Value(type),
@@ -3691,6 +3732,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
     Expression<bool>? paused,
     Expression<String>? addedUntil,
     Expression<DateTime>? updatedAt,
+    Expression<bool>? remind,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3708,6 +3750,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
       if (paused != null) 'paused': paused,
       if (addedUntil != null) 'added_until': addedUntil,
       if (updatedAt != null) 'updated_at': updatedAt,
+      if (remind != null) 'remind': remind,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3727,6 +3770,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
     Value<bool>? paused,
     Value<String?>? addedUntil,
     Value<DateTime>? updatedAt,
+    Value<bool>? remind,
     Value<int>? rowid,
   }) {
     return RecurringItemsCompanion(
@@ -3744,6 +3788,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
       paused: paused ?? this.paused,
       addedUntil: addedUntil ?? this.addedUntil,
       updatedAt: updatedAt ?? this.updatedAt,
+      remind: remind ?? this.remind,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3797,6 +3842,9 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
+    if (remind.present) {
+      map['remind'] = Variable<bool>(remind.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3820,6 +3868,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
           ..write('paused: $paused, ')
           ..write('addedUntil: $addedUntil, ')
           ..write('updatedAt: $updatedAt, ')
+          ..write('remind: $remind, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
