@@ -269,6 +269,11 @@ ThemeData buildTheme(Palette p, Brightness brightness) {
         outline: p.mute,
         outlineVariant: p.line,
         error: p.expense,
+        // The pickers of a date and a time, which are Material's own.
+        surfaceContainerHigh: p.card,
+        surfaceContainerHighest: p.bg,
+        tertiaryContainer: p.tint,
+        onTertiaryContainer: p.link,
       );
   OutlineInputBorder border(Color color, [double width = 1]) =>
       OutlineInputBorder(
@@ -348,7 +353,11 @@ ThemeData buildTheme(Palette p, Brightness brightness) {
       contentTextStyle: TextStyle(color: p.bg, fontSize: 15),
       actionTextColor: p.bg,
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      // Its edge shows on a card of the same colour too.
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: Color.lerp(p.ink, p.bg, 0.35)!),
+      ),
     ),
     dividerTheme: DividerThemeData(color: p.line, space: 1, thickness: 1),
   );

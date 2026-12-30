@@ -40,7 +40,7 @@ void main() {
       expect(find.byTooltip('Next page'), findsNothing);
       await app.tap(start);
       app.sees(question);
-      app.sees("LKR, from your phone's region");
+      app.sees('LKR, from your phone’s region');
       expect(app.store.isSetUp, isFalse);
       await app.tap('Confirm Sri Lankan rupee');
       expect(app.store.currency.code, 'LKR');
@@ -857,6 +857,7 @@ void main() {
   appTest('Settings counts what is in the trash', (app) async {
     await app.save([record(1, id: 'a'), record(2, id: 'b')]);
     await app.tab('Settings');
+    await app.scrollTo(find.text('Trash'));
     app.sees('Deleted records stay here for 30 days');
     await app.store.moveToTrash('a');
     await app.settle();

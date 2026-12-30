@@ -646,6 +646,6 @@ void main() {
     await app.tap('Categories');
     await app.tap('Food');
     await app.tap('Remove category');
-    app.sees('0 records and 1 recurring use it. What should happen to them?');
+    app.sees('1 recurring uses it. What should happen to that one?');
   });
 }

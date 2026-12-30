@@ -72,7 +72,12 @@ class BudgetCard extends StatelessWidget {
             if (onOpen != null)
               TextButton(
                 onPressed: onOpen,
-                style: TextButton.styleFrom(foregroundColor: c.heroInk),
+                // Ends in line with the amounts below it.
+                style: TextButton.styleFrom(
+                  foregroundColor: c.heroInk,
+                  padding: const EdgeInsets.only(left: 12),
+                  alignment: Alignment.centerRight,
+                ),
                 child: const Text('Edit'),
               ),
           ],

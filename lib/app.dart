@@ -50,8 +50,8 @@ class _MagpenceAppState extends State<MagpenceApp> {
             _ => ThemeMode.system,
           },
           builder: (context, child) {
-            // Clear bars at the top and bottom, with icons that show up on
-            // the colour behind them.
+            // Clear bars at the top and bottom, which show the page behind
+            // them, with icons that stand out on it.
             final dark = Theme.of(context).brightness == Brightness.dark;
             final icons = dark ? Brightness.light : Brightness.dark;
             return AnnotatedRegion(
@@ -59,7 +59,8 @@ class _MagpenceAppState extends State<MagpenceApp> {
                 statusBarColor: Colors.transparent,
                 statusBarIconBrightness: icons,
                 statusBarBrightness: Theme.of(context).brightness,
-                systemNavigationBarColor: context.colors.card,
+                systemNavigationBarColor: Colors.transparent,
+                systemNavigationBarContrastEnforced: false,
                 systemNavigationBarIconBrightness: icons,
               ),
               child: LockGate(lock: _lock, child: child!),

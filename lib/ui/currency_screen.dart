@@ -752,7 +752,7 @@ class _CurrencyListState extends State<CurrencyList> {
             itemBuilder: (_, i) => _CurrencyRow(
               found[i],
               note: widget.fromRegion && found[i].code == _first.code
-                  ? "${found[i].code}, from your phone's region"
+                  ? '${found[i].code}, from your phone’s region'
                   : found[i].code,
               selected: found[i].code == widget.selected.code,
               onTap: () => widget.onPick(found[i]),

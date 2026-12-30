@@ -297,8 +297,7 @@ class _SideBySide extends StatelessWidget {
   final Widget first, second;
 
   @override
-  Widget build(BuildContext context) =>
-      MediaQuery.textScalerOf(context).scale(10) > 13
+  Widget build(BuildContext context) => context.isLargeText
       ? Column(spacing: 12, children: [first, second])
       : Row(
           crossAxisAlignment: CrossAxisAlignment.start,

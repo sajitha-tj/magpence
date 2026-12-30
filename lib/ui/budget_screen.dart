@@ -419,6 +419,8 @@ class _StatusLine extends StatelessWidget {
     return Text(
       s.daysLeft == 0
           ? left
+          : s.daysLeft == 1
+          ? '$left, ${formatMoney(s.perDay, currency)} for today'
           : '$left, ${formatMoney(s.perDay, currency)} a day until '
                 '${s.days} $month',
     );
@@ -485,29 +487,32 @@ class _CategoryRow extends StatelessWidget {
                 children: [
                   CategoryBadge(id),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        ),
-                        Text(
-                          limit == null
-                              ? '${formatMoney(spent, currency)} spent'
-                              : '${formatMoney(spent, currency)} of '
-                                    '${formatMoney(limit!, currency)}',
-                          style: over
-                              ? context.muted.copyWith(
-                                  color: context.colors.expense,
-                                  fontWeight: FontWeight.w600,
-                                )
-                              : context.muted,
-                        ),
-                      ],
+                          Text(
+                            limit == null
+                                ? '${formatMoney(spent, currency)} spent'
+                                : '${formatMoney(spent, currency)} of '
+                                      '${formatMoney(limit!, currency)}',
+                            style: over
+                                ? context.muted.copyWith(
+                                    color: context.colors.expense,
+                                    fontWeight: FontWeight.w600,
+                                  )
+                                : context.muted,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],

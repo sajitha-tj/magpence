@@ -133,7 +133,7 @@ void main() {
       await app.settle();
       await app.tap('Continue');
       app.sees('Add 1 record?');
-      await app.tap('Add records');
+      await app.tap('Add record');
       app.sees('1 record added');
     });
   }
@@ -151,7 +151,7 @@ void main() {
     app.doesNotSee('Bank');
     await app.tap('Continue');
     app.sees('Add 1 record?');
-    await app.tap('Add records');
+    await app.tap('Add record');
     expect(app.store.balanceOf(bank), 200000);
     expect(app.store.balanceOf(cash), 1001000);
   });

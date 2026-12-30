@@ -76,6 +76,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                   for (final (i, c) in active.indexed)
                     ListTile(
                       key: ValueKey(c.id),
+                      // The dots have room of their own around them.
+                      contentPadding: const EdgeInsets.only(left: 16, right: 4),
                       leading: CategoryBadge(c.id),
                       title: Text(c.name),
                       onTap: () => _edit(c),
@@ -223,8 +225,14 @@ class _CategoryFormState extends State<_CategoryForm>
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
             child: Text(
               repeats > 0
-                  ? '$uses records and $repeats recurring use it. What should '
-                        'happen to them?'
+                  ? '${uses == 0
+                            ? ''
+                            : uses == 1
+                            ? '1 record and '
+                            : '$uses records and '}'
+                        '$repeats recurring '
+                        '${uses + repeats == 1 ? 'uses' : 'use'} it. '
+                        'What should happen to ${uses + repeats == 1 ? 'that one' : 'them'}?'
                   : uses == 1
                   ? '1 record uses it. What should happen to that record?'
                   : '$uses records use it. What should happen to them?',

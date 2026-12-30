@@ -67,9 +67,11 @@ class _AccountsScreenState extends State<AccountsScreen> {
       title: a.name,
       subtitle: a.separate ? 'Kept separate' : null,
       details: _interestLine(context, store, a),
-      trailing: Column(
+      amount: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.end,
+        crossAxisAlignment: context.isLargeText
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.end,
         children: [
           BalanceText(
             store.balanceOf(a.id),
@@ -612,6 +614,9 @@ class _AccountFormState extends State<_AccountForm>
                   )
                 : TextButton(
                     onPressed: () => once(_remove),
+                    style: TextButton.styleFrom(
+                      foregroundColor: context.colors.expense,
+                    ),
                     child: const Text('Remove account'),
                   ),
         ],

@@ -333,7 +333,7 @@ class _Summary extends StatelessWidget {
             // A second press must not close the screen behind this.
             if (ModalRoute.of(context)!.isCurrent) Navigator.pop(context, true);
           },
-          child: const Text('Add records'),
+          child: Text(found.length == 1 ? 'Add record' : 'Add records'),
         ),
       ],
     );

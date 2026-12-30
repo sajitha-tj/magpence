@@ -535,6 +535,7 @@ class _SavedCard extends StatelessWidget {
           ],
         ),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 12,
           children: [
             side(

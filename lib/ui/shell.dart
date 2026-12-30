@@ -206,10 +206,14 @@ class _ShellState extends State<Shell> {
             spacing: 3,
             children: [
               MagIcon(icon, color: color),
+              // The longest one has no room to grow, so the others stop early,
+              // which keeps the four close to one size.
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
                   label,
+                  textScaler: MediaQuery.textScalerOf(context)
+                      .clamp(maxScaleFactor: 1.15),
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: on ? FontWeight.w700 : FontWeight.w500,

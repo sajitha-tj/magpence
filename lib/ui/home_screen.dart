@@ -186,7 +186,7 @@ class HomeScreen extends StatelessWidget {
               leading: CategoryBadge(r.categoryId),
               title: store.nameOf(r),
               subtitle: shortDate(date, now),
-              trailing: Text(
+              amount: Text(
                 signedAmount(context, r.type, r.amount),
                 style: context.amount.copyWith(
                   color: colorOfType(context, r.type),
@@ -328,7 +328,12 @@ class _SpendingCard extends StatelessWidget {
             ),
             TextButton(
               onPressed: onBudget,
-              style: TextButton.styleFrom(foregroundColor: c.heroInk),
+              // In line with what is around it, also when large text puts it
+              // on a line of its own.
+              style: TextButton.styleFrom(
+                foregroundColor: c.heroInk,
+                padding: EdgeInsets.zero,
+              ),
               child: const Text('Set a budget'),
             ),
           ],
@@ -440,6 +445,8 @@ class _MonthCard extends StatelessWidget {
           ),
         ),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
           children: [
             side('Income', totals.income, c.income),
             side('Expenses', totals.expense, c.expense),

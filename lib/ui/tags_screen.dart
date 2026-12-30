@@ -222,22 +222,9 @@ class _TagLine extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '#${tag.name}',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  Text(
-                    uses == 1 ? '1 record' : '$uses records',
-                    style: context.muted,
-                  ),
-                ],
+              child: TwoLines(
+                '#${tag.name}',
+                uses == 1 ? '1 record' : '$uses records',
               ),
             ),
             const SizedBox(width: 12),

@@ -27,6 +27,10 @@ extension TextStyles on BuildContext {
     color: colors.ink,
     fontFeatures: _tabular,
   );
+
+  /// Whether the phone's text is so large that two things side by side no
+  /// longer fit on a small phone.
+  bool get isLargeText => MediaQuery.textScalerOf(this).scale(10) > 12;
 }
 
 /// Runs one tap's work at a time, so that a double tap on Save or Remove does
@@ -423,9 +427,10 @@ class LinkRow extends StatelessWidget {
     this.subtitle,
     this.details,
     this.trailing,
+    this.amount,
     this.ownPlace = true,
     required this.onTap,
-  });
+  }) : assert(trailing == null || amount == null);
 
   final Widget leading;
   final String title;
@@ -434,6 +439,10 @@ class LinkRow extends StatelessWidget {
   /// Shown in place of the subtitle, when that has more than one colour.
   final InlineSpan? details;
   final Widget? trailing;
+
+  /// What stands at the end of the line. In large text it goes below the name,
+  /// which would else be left with room for a few letters.
+  final Widget? amount;
 
   /// Whether it makes its own place for a screen reader, which would else take
   /// the whole panel. Not needed where the list around it already does.
@@ -453,27 +462,34 @@ class LinkRow extends StatelessWidget {
           children: [
             leading,
             Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
-                  if (details != null)
-                    Text.rich(details!, style: context.muted)
-                  else if (subtitle != null)
-                    Text(subtitle!, style: context.muted),
-                ],
+                    if (details != null)
+                      Text.rich(details!, style: context.muted)
+                    else if (subtitle != null)
+                      Text(subtitle!, style: context.muted),
+                    if (amount != null && context.isLargeText)
+                      FittedBox(fit: BoxFit.scaleDown, child: amount),
+                  ],
+                ),
               ),
             ),
             if (trailing != null)
               FitAmount(trailing!)
-            else
+            else if (amount != null) ...[
+              if (!context.isLargeText) FitAmount(amount!),
+            ] else
               MagIcon('right', color: context.colors.mute),
           ],
         ),
