@@ -19,6 +19,13 @@ String shortDate(DateTime d, DateTime now) {
   return d.year == now.year ? base : '$base ${d.year}';
 }
 
+/// Like [shortDate], but in January it doesn't add the year to a day of last
+/// month, as nobody would take that for another one.
+String recentDate(DateTime d, DateTime now) =>
+    shortDate(d, isRecent(d, now) ? d : now);
+
+bool isRecent(DateTime d, DateTime now) => now.difference(d).inDays.abs() < 100;
+
 bool sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 

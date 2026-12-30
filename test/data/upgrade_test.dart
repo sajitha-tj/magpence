@@ -21,7 +21,7 @@ import '../support/app.dart';
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   final versions = [
-    for (final n in [1, 2, 3, 4, 5, 6])
+    for (final n in [1, 2, 3, 4, 5, 6, 7])
       File('test/fixtures/database_v$n.sql').readAsStringSync(),
   ];
 
@@ -156,9 +156,22 @@ void main() {
     expect(store.reminderTime(Reminder.bills), 7 * 60 + 30);
   });
 
+  test('a database from version 7 opens with everything in it', () async {
+    final store = await open(versions[6]);
+    final i = store.interestOf('usd')!;
+    expect((i.rate, i.tax, i.months, i.day), (2500, 5000, 3, 15));
+    expect((i.month, i.lowest), (2, true));
+    expect(
+      (i.since, i.doneUntil),
+      (DateTime(2026, 10, 20), DateTime(2026, 11, 15)),
+    );
+    expect(store.interestOf(cash), isNull);
+    expect(store.pending, hasLength(2));
+  });
+
   // The published version has version 5.
-  for (final (i, sql) in versions.take(5).indexed) {
-    test('version ${i + 1} loses nothing on the way to reminders', () async {
+  for (final (i, sql) in versions.take(6).indexed) {
+    test('version ${i + 1} loses nothing on the way to interest', () async {
       final before = <String, List<Map<String, Object?>>>{};
       final db = AppDatabase(
         NativeDatabase.memory(
@@ -189,8 +202,10 @@ void main() {
       }
       final store = AppStore(db);
       await withClock(Clock.fixed(testNow), store.load);
-      expect(store.recurring.every((r) => r.remind), isTrue);
-      expect(Reminder.values.any(store.remindsOf), isFalse);
+      expect(store.recurring.every((r) => r.remind), i < 5);
+      expect(Reminder.values.any(store.remindsOf), i == 5);
+      expect(store.accounts.every((a) => !a.earnsInterest), isTrue);
+      expect(store.waiting.any((e) => e.isInterest), isFalse);
     });
   }
 

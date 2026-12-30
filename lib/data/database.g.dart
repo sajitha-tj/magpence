@@ -111,6 +111,116 @@ class $AccountsTable extends Accounts
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _earnsInterestMeta = const VerificationMeta(
+    'earnsInterest',
+  );
+  @override
+  late final GeneratedColumn<bool> earnsInterest = GeneratedColumn<bool>(
+    'earns_interest',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("earns_interest" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _interestRateMeta = const VerificationMeta(
+    'interestRate',
+  );
+  @override
+  late final GeneratedColumn<int> interestRate = GeneratedColumn<int>(
+    'interest_rate',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _interestTaxMeta = const VerificationMeta(
+    'interestTax',
+  );
+  @override
+  late final GeneratedColumn<int> interestTax = GeneratedColumn<int>(
+    'interest_tax',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _interestMonthsMeta = const VerificationMeta(
+    'interestMonths',
+  );
+  @override
+  late final GeneratedColumn<int> interestMonths = GeneratedColumn<int>(
+    'interest_months',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _interestDayMeta = const VerificationMeta(
+    'interestDay',
+  );
+  @override
+  late final GeneratedColumn<int> interestDay = GeneratedColumn<int>(
+    'interest_day',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _interestMonthMeta = const VerificationMeta(
+    'interestMonth',
+  );
+  @override
+  late final GeneratedColumn<int> interestMonth = GeneratedColumn<int>(
+    'interest_month',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(12),
+  );
+  static const VerificationMeta _interestLowestMeta = const VerificationMeta(
+    'interestLowest',
+  );
+  @override
+  late final GeneratedColumn<bool> interestLowest = GeneratedColumn<bool>(
+    'interest_lowest',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("interest_lowest" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _interestSinceMeta = const VerificationMeta(
+    'interestSince',
+  );
+  @override
+  late final GeneratedColumn<String> interestSince = GeneratedColumn<String>(
+    'interest_since',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _interestUntilMeta = const VerificationMeta(
+    'interestUntil',
+  );
+  @override
+  late final GeneratedColumn<String> interestUntil = GeneratedColumn<String>(
+    'interest_until',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -122,6 +232,15 @@ class $AccountsTable extends Accounts
     updatedAt,
     currency,
     separate,
+    earnsInterest,
+    interestRate,
+    interestTax,
+    interestMonths,
+    interestDay,
+    interestMonth,
+    interestLowest,
+    interestSince,
+    interestUntil,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -199,6 +318,87 @@ class $AccountsTable extends Accounts
         separate.isAcceptableOrUnknown(data['separate']!, _separateMeta),
       );
     }
+    if (data.containsKey('earns_interest')) {
+      context.handle(
+        _earnsInterestMeta,
+        earnsInterest.isAcceptableOrUnknown(
+          data['earns_interest']!,
+          _earnsInterestMeta,
+        ),
+      );
+    }
+    if (data.containsKey('interest_rate')) {
+      context.handle(
+        _interestRateMeta,
+        interestRate.isAcceptableOrUnknown(
+          data['interest_rate']!,
+          _interestRateMeta,
+        ),
+      );
+    }
+    if (data.containsKey('interest_tax')) {
+      context.handle(
+        _interestTaxMeta,
+        interestTax.isAcceptableOrUnknown(
+          data['interest_tax']!,
+          _interestTaxMeta,
+        ),
+      );
+    }
+    if (data.containsKey('interest_months')) {
+      context.handle(
+        _interestMonthsMeta,
+        interestMonths.isAcceptableOrUnknown(
+          data['interest_months']!,
+          _interestMonthsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('interest_day')) {
+      context.handle(
+        _interestDayMeta,
+        interestDay.isAcceptableOrUnknown(
+          data['interest_day']!,
+          _interestDayMeta,
+        ),
+      );
+    }
+    if (data.containsKey('interest_month')) {
+      context.handle(
+        _interestMonthMeta,
+        interestMonth.isAcceptableOrUnknown(
+          data['interest_month']!,
+          _interestMonthMeta,
+        ),
+      );
+    }
+    if (data.containsKey('interest_lowest')) {
+      context.handle(
+        _interestLowestMeta,
+        interestLowest.isAcceptableOrUnknown(
+          data['interest_lowest']!,
+          _interestLowestMeta,
+        ),
+      );
+    }
+    if (data.containsKey('interest_since')) {
+      context.handle(
+        _interestSinceMeta,
+        interestSince.isAcceptableOrUnknown(
+          data['interest_since']!,
+          _interestSinceMeta,
+        ),
+      );
+    }
+    if (data.containsKey('interest_until')) {
+      context.handle(
+        _interestUntilMeta,
+        interestUntil.isAcceptableOrUnknown(
+          data['interest_until']!,
+          _interestUntilMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -244,6 +444,42 @@ class $AccountsTable extends Accounts
         DriftSqlType.bool,
         data['${effectivePrefix}separate'],
       )!,
+      earnsInterest: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}earns_interest'],
+      )!,
+      interestRate: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}interest_rate'],
+      ),
+      interestTax: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}interest_tax'],
+      )!,
+      interestMonths: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}interest_months'],
+      )!,
+      interestDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}interest_day'],
+      ),
+      interestMonth: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}interest_month'],
+      )!,
+      interestLowest: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}interest_lowest'],
+      )!,
+      interestSince: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}interest_since'],
+      ),
+      interestUntil: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}interest_until'],
+      ),
     );
   }
 
@@ -269,6 +505,20 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
   /// Kept out of totals, budgets and Analytics. One in another currency always
   /// is. Added in version 4.
   final bool separate;
+
+  /// Whether it earns interest. What follows stays when this is turned off. All
+  /// of it is explained at [Interest], and was added in version 7.
+  final bool earnsInterest;
+  final int? interestRate;
+  final int interestTax;
+  final int interestMonths;
+  final int? interestDay;
+  final int interestMonth;
+  final bool interestLowest;
+
+  /// Days, as `2026-12-28`.
+  final String? interestSince;
+  final String? interestUntil;
   const AccountRow({
     required this.id,
     required this.name,
@@ -279,6 +529,15 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     required this.updatedAt,
     this.currency,
     required this.separate,
+    required this.earnsInterest,
+    this.interestRate,
+    required this.interestTax,
+    required this.interestMonths,
+    this.interestDay,
+    required this.interestMonth,
+    required this.interestLowest,
+    this.interestSince,
+    this.interestUntil,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -294,6 +553,23 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       map['currency'] = Variable<String>(currency);
     }
     map['separate'] = Variable<bool>(separate);
+    map['earns_interest'] = Variable<bool>(earnsInterest);
+    if (!nullToAbsent || interestRate != null) {
+      map['interest_rate'] = Variable<int>(interestRate);
+    }
+    map['interest_tax'] = Variable<int>(interestTax);
+    map['interest_months'] = Variable<int>(interestMonths);
+    if (!nullToAbsent || interestDay != null) {
+      map['interest_day'] = Variable<int>(interestDay);
+    }
+    map['interest_month'] = Variable<int>(interestMonth);
+    map['interest_lowest'] = Variable<bool>(interestLowest);
+    if (!nullToAbsent || interestSince != null) {
+      map['interest_since'] = Variable<String>(interestSince);
+    }
+    if (!nullToAbsent || interestUntil != null) {
+      map['interest_until'] = Variable<String>(interestUntil);
+    }
     return map;
   }
 
@@ -310,6 +586,23 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
           ? const Value.absent()
           : Value(currency),
       separate: Value(separate),
+      earnsInterest: Value(earnsInterest),
+      interestRate: interestRate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(interestRate),
+      interestTax: Value(interestTax),
+      interestMonths: Value(interestMonths),
+      interestDay: interestDay == null && nullToAbsent
+          ? const Value.absent()
+          : Value(interestDay),
+      interestMonth: Value(interestMonth),
+      interestLowest: Value(interestLowest),
+      interestSince: interestSince == null && nullToAbsent
+          ? const Value.absent()
+          : Value(interestSince),
+      interestUntil: interestUntil == null && nullToAbsent
+          ? const Value.absent()
+          : Value(interestUntil),
     );
   }
 
@@ -328,6 +621,15 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       currency: serializer.fromJson<String?>(json['currency']),
       separate: serializer.fromJson<bool>(json['separate']),
+      earnsInterest: serializer.fromJson<bool>(json['earnsInterest']),
+      interestRate: serializer.fromJson<int?>(json['interestRate']),
+      interestTax: serializer.fromJson<int>(json['interestTax']),
+      interestMonths: serializer.fromJson<int>(json['interestMonths']),
+      interestDay: serializer.fromJson<int?>(json['interestDay']),
+      interestMonth: serializer.fromJson<int>(json['interestMonth']),
+      interestLowest: serializer.fromJson<bool>(json['interestLowest']),
+      interestSince: serializer.fromJson<String?>(json['interestSince']),
+      interestUntil: serializer.fromJson<String?>(json['interestUntil']),
     );
   }
   @override
@@ -343,6 +645,15 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'currency': serializer.toJson<String?>(currency),
       'separate': serializer.toJson<bool>(separate),
+      'earnsInterest': serializer.toJson<bool>(earnsInterest),
+      'interestRate': serializer.toJson<int?>(interestRate),
+      'interestTax': serializer.toJson<int>(interestTax),
+      'interestMonths': serializer.toJson<int>(interestMonths),
+      'interestDay': serializer.toJson<int?>(interestDay),
+      'interestMonth': serializer.toJson<int>(interestMonth),
+      'interestLowest': serializer.toJson<bool>(interestLowest),
+      'interestSince': serializer.toJson<String?>(interestSince),
+      'interestUntil': serializer.toJson<String?>(interestUntil),
     };
   }
 
@@ -356,6 +667,15 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     DateTime? updatedAt,
     Value<String?> currency = const Value.absent(),
     bool? separate,
+    bool? earnsInterest,
+    Value<int?> interestRate = const Value.absent(),
+    int? interestTax,
+    int? interestMonths,
+    Value<int?> interestDay = const Value.absent(),
+    int? interestMonth,
+    bool? interestLowest,
+    Value<String?> interestSince = const Value.absent(),
+    Value<String?> interestUntil = const Value.absent(),
   }) => AccountRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -366,6 +686,19 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     updatedAt: updatedAt ?? this.updatedAt,
     currency: currency.present ? currency.value : this.currency,
     separate: separate ?? this.separate,
+    earnsInterest: earnsInterest ?? this.earnsInterest,
+    interestRate: interestRate.present ? interestRate.value : this.interestRate,
+    interestTax: interestTax ?? this.interestTax,
+    interestMonths: interestMonths ?? this.interestMonths,
+    interestDay: interestDay.present ? interestDay.value : this.interestDay,
+    interestMonth: interestMonth ?? this.interestMonth,
+    interestLowest: interestLowest ?? this.interestLowest,
+    interestSince: interestSince.present
+        ? interestSince.value
+        : this.interestSince,
+    interestUntil: interestUntil.present
+        ? interestUntil.value
+        : this.interestUntil,
   );
   AccountRow copyWithCompanion(AccountsCompanion data) {
     return AccountRow(
@@ -380,6 +713,33 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       currency: data.currency.present ? data.currency.value : this.currency,
       separate: data.separate.present ? data.separate.value : this.separate,
+      earnsInterest: data.earnsInterest.present
+          ? data.earnsInterest.value
+          : this.earnsInterest,
+      interestRate: data.interestRate.present
+          ? data.interestRate.value
+          : this.interestRate,
+      interestTax: data.interestTax.present
+          ? data.interestTax.value
+          : this.interestTax,
+      interestMonths: data.interestMonths.present
+          ? data.interestMonths.value
+          : this.interestMonths,
+      interestDay: data.interestDay.present
+          ? data.interestDay.value
+          : this.interestDay,
+      interestMonth: data.interestMonth.present
+          ? data.interestMonth.value
+          : this.interestMonth,
+      interestLowest: data.interestLowest.present
+          ? data.interestLowest.value
+          : this.interestLowest,
+      interestSince: data.interestSince.present
+          ? data.interestSince.value
+          : this.interestSince,
+      interestUntil: data.interestUntil.present
+          ? data.interestUntil.value
+          : this.interestUntil,
     );
   }
 
@@ -394,7 +754,16 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
           ..write('archived: $archived, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('currency: $currency, ')
-          ..write('separate: $separate')
+          ..write('separate: $separate, ')
+          ..write('earnsInterest: $earnsInterest, ')
+          ..write('interestRate: $interestRate, ')
+          ..write('interestTax: $interestTax, ')
+          ..write('interestMonths: $interestMonths, ')
+          ..write('interestDay: $interestDay, ')
+          ..write('interestMonth: $interestMonth, ')
+          ..write('interestLowest: $interestLowest, ')
+          ..write('interestSince: $interestSince, ')
+          ..write('interestUntil: $interestUntil')
           ..write(')'))
         .toString();
   }
@@ -410,6 +779,15 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     updatedAt,
     currency,
     separate,
+    earnsInterest,
+    interestRate,
+    interestTax,
+    interestMonths,
+    interestDay,
+    interestMonth,
+    interestLowest,
+    interestSince,
+    interestUntil,
   );
   @override
   bool operator ==(Object other) =>
@@ -423,7 +801,16 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
           other.archived == this.archived &&
           other.updatedAt == this.updatedAt &&
           other.currency == this.currency &&
-          other.separate == this.separate);
+          other.separate == this.separate &&
+          other.earnsInterest == this.earnsInterest &&
+          other.interestRate == this.interestRate &&
+          other.interestTax == this.interestTax &&
+          other.interestMonths == this.interestMonths &&
+          other.interestDay == this.interestDay &&
+          other.interestMonth == this.interestMonth &&
+          other.interestLowest == this.interestLowest &&
+          other.interestSince == this.interestSince &&
+          other.interestUntil == this.interestUntil);
 }
 
 class AccountsCompanion extends UpdateCompanion<AccountRow> {
@@ -436,6 +823,15 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
   final Value<DateTime> updatedAt;
   final Value<String?> currency;
   final Value<bool> separate;
+  final Value<bool> earnsInterest;
+  final Value<int?> interestRate;
+  final Value<int> interestTax;
+  final Value<int> interestMonths;
+  final Value<int?> interestDay;
+  final Value<int> interestMonth;
+  final Value<bool> interestLowest;
+  final Value<String?> interestSince;
+  final Value<String?> interestUntil;
   final Value<int> rowid;
   const AccountsCompanion({
     this.id = const Value.absent(),
@@ -447,6 +843,15 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     this.updatedAt = const Value.absent(),
     this.currency = const Value.absent(),
     this.separate = const Value.absent(),
+    this.earnsInterest = const Value.absent(),
+    this.interestRate = const Value.absent(),
+    this.interestTax = const Value.absent(),
+    this.interestMonths = const Value.absent(),
+    this.interestDay = const Value.absent(),
+    this.interestMonth = const Value.absent(),
+    this.interestLowest = const Value.absent(),
+    this.interestSince = const Value.absent(),
+    this.interestUntil = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   AccountsCompanion.insert({
@@ -459,6 +864,15 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     required DateTime updatedAt,
     this.currency = const Value.absent(),
     this.separate = const Value.absent(),
+    this.earnsInterest = const Value.absent(),
+    this.interestRate = const Value.absent(),
+    this.interestTax = const Value.absent(),
+    this.interestMonths = const Value.absent(),
+    this.interestDay = const Value.absent(),
+    this.interestMonth = const Value.absent(),
+    this.interestLowest = const Value.absent(),
+    this.interestSince = const Value.absent(),
+    this.interestUntil = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -475,6 +889,15 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     Expression<DateTime>? updatedAt,
     Expression<String>? currency,
     Expression<bool>? separate,
+    Expression<bool>? earnsInterest,
+    Expression<int>? interestRate,
+    Expression<int>? interestTax,
+    Expression<int>? interestMonths,
+    Expression<int>? interestDay,
+    Expression<int>? interestMonth,
+    Expression<bool>? interestLowest,
+    Expression<String>? interestSince,
+    Expression<String>? interestUntil,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -487,6 +910,15 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
       if (updatedAt != null) 'updated_at': updatedAt,
       if (currency != null) 'currency': currency,
       if (separate != null) 'separate': separate,
+      if (earnsInterest != null) 'earns_interest': earnsInterest,
+      if (interestRate != null) 'interest_rate': interestRate,
+      if (interestTax != null) 'interest_tax': interestTax,
+      if (interestMonths != null) 'interest_months': interestMonths,
+      if (interestDay != null) 'interest_day': interestDay,
+      if (interestMonth != null) 'interest_month': interestMonth,
+      if (interestLowest != null) 'interest_lowest': interestLowest,
+      if (interestSince != null) 'interest_since': interestSince,
+      if (interestUntil != null) 'interest_until': interestUntil,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -501,6 +933,15 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     Value<DateTime>? updatedAt,
     Value<String?>? currency,
     Value<bool>? separate,
+    Value<bool>? earnsInterest,
+    Value<int?>? interestRate,
+    Value<int>? interestTax,
+    Value<int>? interestMonths,
+    Value<int?>? interestDay,
+    Value<int>? interestMonth,
+    Value<bool>? interestLowest,
+    Value<String?>? interestSince,
+    Value<String?>? interestUntil,
     Value<int>? rowid,
   }) {
     return AccountsCompanion(
@@ -513,6 +954,15 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
       updatedAt: updatedAt ?? this.updatedAt,
       currency: currency ?? this.currency,
       separate: separate ?? this.separate,
+      earnsInterest: earnsInterest ?? this.earnsInterest,
+      interestRate: interestRate ?? this.interestRate,
+      interestTax: interestTax ?? this.interestTax,
+      interestMonths: interestMonths ?? this.interestMonths,
+      interestDay: interestDay ?? this.interestDay,
+      interestMonth: interestMonth ?? this.interestMonth,
+      interestLowest: interestLowest ?? this.interestLowest,
+      interestSince: interestSince ?? this.interestSince,
+      interestUntil: interestUntil ?? this.interestUntil,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -547,6 +997,33 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     if (separate.present) {
       map['separate'] = Variable<bool>(separate.value);
     }
+    if (earnsInterest.present) {
+      map['earns_interest'] = Variable<bool>(earnsInterest.value);
+    }
+    if (interestRate.present) {
+      map['interest_rate'] = Variable<int>(interestRate.value);
+    }
+    if (interestTax.present) {
+      map['interest_tax'] = Variable<int>(interestTax.value);
+    }
+    if (interestMonths.present) {
+      map['interest_months'] = Variable<int>(interestMonths.value);
+    }
+    if (interestDay.present) {
+      map['interest_day'] = Variable<int>(interestDay.value);
+    }
+    if (interestMonth.present) {
+      map['interest_month'] = Variable<int>(interestMonth.value);
+    }
+    if (interestLowest.present) {
+      map['interest_lowest'] = Variable<bool>(interestLowest.value);
+    }
+    if (interestSince.present) {
+      map['interest_since'] = Variable<String>(interestSince.value);
+    }
+    if (interestUntil.present) {
+      map['interest_until'] = Variable<String>(interestUntil.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -565,6 +1042,15 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
           ..write('updatedAt: $updatedAt, ')
           ..write('currency: $currency, ')
           ..write('separate: $separate, ')
+          ..write('earnsInterest: $earnsInterest, ')
+          ..write('interestRate: $interestRate, ')
+          ..write('interestTax: $interestTax, ')
+          ..write('interestMonths: $interestMonths, ')
+          ..write('interestDay: $interestDay, ')
+          ..write('interestMonth: $interestMonth, ')
+          ..write('interestLowest: $interestLowest, ')
+          ..write('interestSince: $interestSince, ')
+          ..write('interestUntil: $interestUntil, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();

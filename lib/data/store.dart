@@ -10,6 +10,7 @@ import '../domain/budget.dart';
 import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/home_cards.dart';
+import '../domain/interest.dart';
 import '../domain/rate.dart';
 import '../domain/rate_text.dart';
 import '../domain/money.dart';
@@ -116,8 +117,8 @@ class AppStore extends ChangeNotifier {
     await catchUp();
   }
 
-  /// Adds the recurring records that are due, and starts a new month with the
-  /// automatic budget. The app calls this whenever it is opened.
+  /// Adds the recurring records and the interest that are due, and starts a new
+  /// month with the automatic budget. The app calls this whenever it is opened.
   Future<void> catchUp() async {
     unawaited(refreshRates());
     await _seeTime();
@@ -130,17 +131,20 @@ class AppStore extends ChangeNotifier {
     final template = _settings['budgetMonth'] == month
         ? null
         : templates.where((t) => t.automatic).firstOrNull;
-    if (due.isEmpty && template == null) return;
-    await _db.transaction(() async {
-      for (final r in due) {
-        await _addDue(r, today);
-      }
-      if (template != null) {
-        if (budget(month) == null) await _putBudget(template.forMonth(month));
-        await _put('budgetMonth', month);
-      }
-    });
-    await _refresh();
+    if (due.isNotEmpty || template != null) {
+      await _db.transaction(() async {
+        for (final r in due) {
+          await _addDue(r, today);
+        }
+        if (template != null) {
+          if (budget(month) == null) await _putBudget(template.forMonth(month));
+          await _put('budgetMonth', month);
+        }
+      });
+      await _refresh();
+    }
+    // After the ones above, as they change what the accounts held.
+    await _addInterest(today);
   }
 
   Future<void> _refresh() async {
@@ -200,12 +204,16 @@ class AppStore extends ChangeNotifier {
         final byTime = b.when.compareTo(a.when);
         return byTime != 0 ? byTime : b.id.compareTo(a.id);
       });
-    waiting = all.where((e) => e.deletedAt == null && e.pending).toList()
-      ..sort((a, b) => a.when.compareTo(b.when));
+    _accountById = {for (final a in accounts) a.id: a};
+    await _workOutWaiting(all);
+    waiting =
+        all
+            .where((e) => e.deletedAt == null && e.pending && e.amount > 0)
+            .toList()
+          ..sort((a, b) => a.when.compareTo(b.when));
     trash = all.where((e) => e.deletedAt != null).toList()
       ..sort((a, b) => b.deletedAt!.compareTo(a.deletedAt!));
 
-    _accountById = {for (final a in accounts) a.id: a};
     _categoryById = {for (final c in categories) c.id: c};
     _tagById = {for (final t in tags) t.id: t};
     _byId = {for (final e in all) e.id: e};
@@ -471,6 +479,13 @@ class AppStore extends ChangeNotifier {
   /// Takes the approval back.
   Future<void> unapprove(String entryId) => _setPending(entryId, true);
 
+  /// Saves a record that waits or waited, as with [saveEntry]. New records don't
+  /// start with its account after that.
+  Future<void> saveWaiting(Entry e) async {
+    await _db.transaction(() => _putEntry(e));
+    await _refresh();
+  }
+
   Future<void> _setPending(String entryId, bool pending) async {
     await _db.transaction(() async {
       await _checkOpen(entryId);
@@ -653,11 +668,13 @@ class AppStore extends ChangeNotifier {
 
   /// Archives an account, which locks its records. What repeats in it stops,
   /// or goes on in the account [moveTo] together with what waits for approval.
+  /// Interest that waits stays, as the bank paid it into this one.
   Future<void> archiveAccount(String id, {String? moveTo}) async {
     await _db.transaction(() async {
       if (moveTo != null) {
-        for (final e in waiting.where((e) => e.accountId == id)) {
-          await _putEntry(e.inAccount(moveTo));
+        for (final e in waiting) {
+          if (e.accountId != id || e.isInterest) continue;
+          await _putEntry(e.copyWith(accountId: moveTo));
         }
         for (final r in recurring.where((r) => r.accountId == id)) {
           await _putRecurring(r.copyWith(accountId: moveTo));
@@ -669,7 +686,7 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Takes accounts out of the archive. What repeats in them goes on from
-  /// today, without the dates that were missed.
+  /// today, without the dates that were missed, and so does interest.
   Future<void> useAgain(Iterable<String> ids) async {
     final now = clock.now();
     final yesterday = DateTime(now.year, now.month, now.day - 1);
@@ -680,9 +697,19 @@ class AppStore extends ChangeNotifier {
             await _putRecurring(r.copyWith(addedUntil: yesterday));
           }
         }
+        final a = account(id);
+        final done = _dateOf(a?.interestUntil);
         await _writeAccount(
           id,
-          const AccountsCompanion(archived: Value(false)),
+          AccountsCompanion(
+            archived: const Value(false),
+            interestUntil:
+                a != null &&
+                    a.earnsInterest &&
+                    (done == null || done.isBefore(yesterday))
+                ? Value(_localDate(yesterday))
+                : const Value.absent(),
+          ),
         );
       }
     });
@@ -691,10 +718,10 @@ class AppStore extends ChangeNotifier {
   }
 
   /// How many recurring records there are in an account, and how many records
-  /// that wait for approval.
+  /// that wait for approval, other than interest.
   (int, int) repeatsIn(String id) => (
     recurring.where((r) => r.accountId == id).length,
-    waiting.where((e) => e.accountId == id).length,
+    waiting.where((e) => e.accountId == id && !e.isInterest).length,
   );
 
   /// Whether any record uses this account, deleted and recurring ones too.
@@ -703,7 +730,260 @@ class AppStore extends ChangeNotifier {
       recurring.any((r) => r.accountId == id);
 
   /// Every record there is: the ones that count, wait or are in the trash.
-  Iterable<Entry> get _all => records.followedBy(waiting).followedBy(trash);
+  Iterable<Entry> get _all => _byId.values;
+
+  // Interest
+
+  /// How the interest of an account was set up, also when that is off now. Null
+  /// when it never was, or makes no sense.
+  Interest? savedInterest(String? id) => _interestIn(account(id));
+
+  /// How an account earns interest now, or null when it doesn't.
+  Interest? interestOf(String? id) => _activeInterest(account(id));
+
+  static Interest? _activeInterest(AccountRow? a) =>
+      a != null && a.earnsInterest && !a.archived ? _interestIn(a) : null;
+
+  static Interest? _interestIn(AccountRow? a) {
+    final rate = a?.interestRate;
+    final since = _dateOf(a?.interestSince);
+    // Anything can be in a backup that someone changed.
+    if (a == null ||
+        rate == null ||
+        since == null ||
+        rate < 1 ||
+        rate > maxInterestRate ||
+        a.interestTax < 0 ||
+        a.interestTax > maxInterestTax ||
+        !interestMonths.containsKey(a.interestMonths) ||
+        (a.interestDay ?? 1) < 1 ||
+        (a.interestDay ?? 1) > 28) {
+      return null;
+    }
+    return Interest(
+      rate: rate,
+      tax: a.interestTax,
+      months: a.interestMonths,
+      day: a.interestDay,
+      month: a.interestMonth,
+      lowest: a.interestLowest,
+      since: since,
+      doneUntil: _dateOf(a.interestUntil),
+    );
+  }
+
+  static DateTime? _dateOf(String? text) {
+    final d = DateTime.tryParse(text ?? '');
+    return d == null ? null : DateTime(d.year, d.month, d.day);
+  }
+
+  static DateTime get _today {
+    final now = clock.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  /// What the choices in [i] become when they are saved for an account.
+  Interest nextInterest(String id, Interest i) =>
+      i.following(savedInterest(id), _today, wereOn: interestOf(id) != null);
+
+  /// Turns the interest of an account on, or changes it. Null turns it off, and
+  /// what waits for approval stays as it is.
+  Future<void> saveInterest(String id, Interest? choices) async {
+    await _db.transaction(() async {
+      final now = await _readAccount(id);
+      if (now == null || now.archived) {
+        throw StateError('This account is archived');
+      }
+      final i = choices?.following(
+        _interestIn(now),
+        _today,
+        wereOn: _activeInterest(now) != null,
+      );
+      await _writeAccount(
+        id,
+        i == null
+            ? const AccountsCompanion(earnsInterest: Value(false))
+            : AccountsCompanion(
+                earnsInterest: const Value(true),
+                interestRate: Value(i.rate),
+                interestTax: Value(i.tax),
+                interestMonths: Value(i.months),
+                interestDay: Value(i.day),
+                interestMonth: Value(i.month),
+                interestLowest: Value(i.lowest),
+                interestSince: Value(_localDate(i.since)),
+                interestUntil: Value(
+                  i.doneUntil == null ? null : _localDate(i.doneUntil!),
+                ),
+              ),
+      );
+    });
+    await _refresh();
+    await _addInterest(_today);
+  }
+
+  Future<AccountRow?> _readAccount(String id) => (_db.select(
+    _db.accounts,
+  )..where((a) => a.id.equals(id))).getSingleOrNull();
+
+  /// Adds a record that waits for each period of interest that has ended.
+  Future<void> _addInterest(DateTime today) async {
+    bool isDue(Interest? i) =>
+        i != null && (i.isAhead(today) || i.ended(today).isNotEmpty);
+    final due = [
+      for (final a in accounts)
+        if (isDue(interestOf(a.id))) a.id,
+    ];
+    if (due.isEmpty) return;
+    await _db.transaction(() async {
+      for (final id in due) {
+        // The account can have changed, or have had this, a moment ago.
+        final i = _activeInterest(await _readAccount(id));
+        if (!isDue(i)) continue;
+        final ended = i!.ended(today).toList();
+        for (final period in ended) {
+          final key = _idOnDate(_interestKey(id, period), period.to);
+          final amount = _workOut(id, i, period).net;
+          final added = await (_db.select(
+            _db.entries,
+          )..where((e) => e.id.equals(key))).getSingleOrNull();
+          if (amount <= 0 || added != null) continue;
+          final to = period.to;
+          final own = category('income-interest');
+          final hasOwn = own != null && !own.archived;
+          await _putEntry(
+            Entry(
+              id: key,
+              type: EntryType.income,
+              amount: amount,
+              accountId: id,
+              categoryId: hasOwn ? own.id : otherCategory(EntryType.income),
+              note: hasOwn ? '' : 'Interest',
+              when: DateTime(to.year, to.month, to.day, 23, 59),
+              source: interestSource,
+              pending: true,
+            ),
+          );
+        }
+        await _writeAccount(
+          id,
+          AccountsCompanion(
+            interestUntil: Value(
+              _localDate(ended.lastOrNull?.to ?? i.lastBefore(today)),
+            ),
+          ),
+        );
+      }
+    });
+    await _refresh();
+  }
+
+  /// Works out the interest among [all] that waits once more, as a record can
+  /// have been added or changed since.
+  Future<void> _workOutWaiting(List<Entry> all) async {
+    for (final (n, e) in all.indexed) {
+      if (!e.pending || e.deletedAt != null || !e.isInterest) continue;
+      final work = interestOf(e.accountId) == null ? null : workOfInterest(e);
+      if (work == null || work.net == e.amount) continue;
+      all[n] = e.copyWith(amount: work.net);
+      // One that was approved a moment ago keeps the amount it had then.
+      await (_db.update(
+        _db.entries,
+      )..where((t) => t.id.equals(e.id) & t.pending.equals(true))).write(
+        EntriesCompanion(
+          amount: Value(work.net),
+          updatedAt: Value(clock.now()),
+        ),
+      );
+    }
+  }
+
+  InterestWork _workOut(String id, Interest i, InterestPeriod period) {
+    final today = _today;
+    final tomorrow = DateTime(today.year, today.month, today.day + 1);
+    return InterestWork(
+      i,
+      period,
+      currencyOf(id),
+      opening: account(id)?.openingBalance ?? 0,
+      changes: [
+        for (final e in records.reversed)
+          if (e.when.isBefore(tomorrow) &&
+              (e.accountId == id || e.toAccountId == id))
+            (when: e.when, effect: e.effectOn(id)),
+      ],
+    );
+  }
+
+  /// How the amount of [e] comes about with the choices of its account, or null
+  /// when that isn't known.
+  InterestWork? workOfInterest(Entry e) {
+    final i = savedInterest(e.accountId);
+    final period = periodOfInterest(e);
+    return i == null || period == null
+        ? null
+        : _workOut(e.accountId, i, period);
+  }
+
+  /// What an account has earned since its last interest, up to yesterday. Zero
+  /// when it earns none.
+  int earnedSoFar(String id) {
+    final today = _today;
+    final i = interestOf(id);
+    final from = i?.current(today).from;
+    if (i == null || !from!.isBefore(today)) return 0;
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    return _workOut(id, i, (from: from, to: yesterday)).net;
+  }
+
+  /// When [i] is added to an account next, and how much that is if the balance
+  /// stays as it is.
+  (DateTime, InterestWork) nextInterestOf(String id, Interest i) {
+    final period = i.current(_today);
+    return (period.to, _workOut(id, i, period));
+  }
+
+  /// The periods of interest that end up to [until] and have no record yet, but
+  /// will need an approval, each with the ID that [recordOnDate] takes.
+  Iterable<(String, InterestPeriod)> interestToCome(
+    String id,
+    DateTime until,
+  ) sync* {
+    final i = interestOf(id);
+    if (i == null) return;
+    for (final p in i.periods(_today, until: until)) {
+      if (p.to.isAfter(until)) continue;
+      if (_workOut(id, i, p).net > 0) yield (_interestKey(id, p), p);
+    }
+  }
+
+  /// The last interest of an account that was asked about, also when that was
+  /// approved or is in the trash.
+  Entry? lastInterest(String id) {
+    Entry? last;
+    for (final e in _byId.values) {
+      if (!e.isInterest || e.accountId != id) continue;
+      final to = periodOfInterest(e)?.to;
+      if (to != null &&
+          (last == null || periodOfInterest(last)!.to.isBefore(to))) {
+        last = e;
+      }
+    }
+    return last;
+  }
+
+  /// Interest has its period in its ID, so that none is ever added twice.
+  String _interestKey(String accountId, InterestPeriod p) =>
+      '$interestSource-$accountId-${_localDate(p.from)}';
+
+  InterestPeriod? periodOfInterest(Entry e) {
+    final days = RegExp(r'-(\d{4}-\d\d-\d\d)-(\d{4}-\d\d-\d\d)$')
+        .firstMatch(e.id);
+    final from = _dateOf(days?[1]), to = _dateOf(days?[2]);
+    return from == null || to == null || to.isBefore(from)
+        ? null
+        : (from: from, to: to);
+  }
 
   /// Removes an account that no record uses.
   Future<void> removeAccount(String id) async {
@@ -942,8 +1222,11 @@ class AppStore extends ChangeNotifier {
 
   /// The record that a recurring one added on [date], also when it waits or is
   /// in the trash. Null when it was never added, or is gone for good.
-  Entry? recordOnDate(String recurringId, DateTime date) =>
-      _byId[_idOnDate(recurringId, date)];
+  Entry? recordOnDate(String recurringId, DateTime date) {
+    final e = _byId[_idOnDate(recurringId, date)];
+    // Interest that has come to nothing.
+    return e == null || e.amount == 0 ? null : e;
+  }
 
   Future<void> _putRecurring(Recurring r) async {
     await _db

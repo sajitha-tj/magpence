@@ -421,6 +421,7 @@ class LinkRow extends StatelessWidget {
     required this.leading,
     required this.title,
     this.subtitle,
+    this.details,
     this.trailing,
     this.ownPlace = true,
     required this.onTap,
@@ -429,6 +430,9 @@ class LinkRow extends StatelessWidget {
   final Widget leading;
   final String title;
   final String? subtitle;
+
+  /// Shown in place of the subtitle, when that has more than one colour.
+  final InlineSpan? details;
   final Widget? trailing;
 
   /// Whether it makes its own place for a screen reader, which would else take
@@ -460,7 +464,10 @@ class LinkRow extends StatelessWidget {
                       fontWeight: FontWeight.w500,
                     ),
                   ),
-                  if (subtitle != null) Text(subtitle!, style: context.muted),
+                  if (details != null)
+                    Text.rich(details!, style: context.muted)
+                  else if (subtitle != null)
+                    Text(subtitle!, style: context.muted),
                 ],
               ),
             ),

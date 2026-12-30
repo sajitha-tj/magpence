@@ -70,7 +70,7 @@ class _ShellState extends State<Shell> {
       final category = categoryOfTap(context.readStore, tap);
       if (continueEntry(category: category, type: tap.type)) return;
       openEntryScreen(context, category: category, type: tap.type);
-    } else if (tap.decides) {
+    } else if (tap.decides || tap.showsInterest) {
       unawaited(_decide(tap));
     } else if (_places.contains(place)) {
       // A record that is being typed stays where it is, and so does a screen
@@ -102,7 +102,8 @@ class _ShellState extends State<Shell> {
 
   static const _places = {'home', 'analytics', 'budget', 'recurring', 'backup'};
 
-  /// Approves or skips a record from its notification, wherever the app is.
+  /// Approves, skips or shows a record from its notification, wherever the app
+  /// is.
   Future<void> _decide(WidgetTap tap) async {
     // The record is made when the app is opened, which can be just now.
     await context.readStore.catchUp();

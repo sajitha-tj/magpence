@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/data/store.dart';
 import 'package:magpence/domain/entry.dart';
+import 'package:magpence/domain/interest.dart';
 import 'package:magpence/domain/recurring.dart';
 import 'package:magpence/domain/reminders.dart';
 import 'package:magpence/ui/reminder_data.dart';
@@ -380,6 +381,95 @@ void main() {
         await store.catchUp();
         expect(onTheDay(store), ['Gym is due today']);
       });
+    });
+  });
+
+  group('Interest', () {
+    Future<String> savings(AppStore store, [String name = 'Savings']) async {
+      await store.saveAccount(
+        name: name,
+        icon: 'bank',
+        openingBalance: 100000000,
+      );
+      final id = store.accounts.last.id;
+      await store.saveInterest(id, Interest(rate: 7300, since: testNow));
+      return id;
+    }
+
+    _test('comes the day after, without an amount', on: [Reminder.waiting], (
+      store,
+    ) async {
+      final id = await savings(store);
+      final [first, second] = _all(store);
+      expect(first['at'], '2027-01-01T09:00');
+      expect(second['at'], '2027-02-01T09:00');
+      expect(
+        (first['id'], second['id']),
+        ('waiting-interest-$id', 'waiting-interest-$id'),
+      );
+      expect(first['link'], 'home');
+      expect(_words(first), [
+        {
+          'from': '2027-01-01T00:00',
+          'title': 'Interest on Savings is waiting for approval',
+        },
+      ]);
+      // It opens the panel, as nobody can approve what they can't see.
+      expect(_buttons(first), ['interest:interest-$id-2026-12-01:2026-12-31']);
+    });
+
+    _test('is like any other once it waits', on: [Reminder.waiting], (
+      store,
+    ) async {
+      final id = await savings(store);
+      await _at(DateTime(2027, 1, 1, 8), () async {
+        final before = _all(store).first;
+        await store.catchUp();
+        final first = _all(store).first;
+        expect((first['id'], first['at']), (before['id'], before['at']));
+        expect(_words(first).single['text'], 'Rs 620');
+        final record = 'interest-$id-2026-12-01:2026-12-31';
+        expect(_buttons(first), ['approve:$record', 'skip:$record']);
+        await store.setHideInReminders(true);
+        expect(reminderData(store), isNot(contains('620')));
+        await store.approve(store.pending.single.id);
+        expect(_ats(store), ['2027-02-01T09:00', '2027-03-01T09:00']);
+      });
+    });
+
+    _test(
+      'not for an empty, archived or switched off account',
+      on: [Reminder.waiting],
+      (store) async {
+        final id = await savings(store);
+        await store.saveInterest(id, null);
+        expect(_all(store), isEmpty);
+        await store.saveInterest(id, Interest(rate: 7300, since: testNow));
+        await store.archiveAccount(id);
+        expect(_all(store), isEmpty);
+        await store.saveInterest(cash, Interest(rate: 7300, since: testNow));
+        expect(_all(store), isEmpty);
+      },
+    );
+
+    _test('shares a day with other records', on: [Reminder.waiting], (
+      store,
+    ) async {
+      for (final name in ['A', 'B', 'C']) {
+        await savings(store, name);
+      }
+      await store.saveRecurring(
+        bill(10, note: 'Rent', asks: true, start: DateTime(2027)),
+      );
+      final first = _all(store).first;
+      expect(
+        _words(first).single['title'],
+        '4 records are waiting for approval',
+      );
+      expect(
+        _words(first).single['more'],
+        'Rent: Rs 10 from Cash\nInterest on A\nInterest on B\nInterest on C',
+      );
     });
   });
 

@@ -223,23 +223,35 @@ Future<void> pickDays(
   );
 }
 
+/// Asks for one of [choices], which are given with what they are called.
+Future<T?> pickOne<T>(
+  BuildContext context,
+  String title,
+  Map<T, String> choices,
+  T current,
+) => showPanel<T>(
+  context,
+  title: title,
+  builder: (context) => ListView(
+    shrinkWrap: true,
+    children: [
+      for (final MapEntry(:key, :value) in choices.entries)
+        _SheetChoice(
+          label: value,
+          selected: key == current,
+          onTap: () => Navigator.pop(context, key),
+        ),
+    ],
+  ),
+);
+
 /// Asks how many days before a bill is due its reminder comes.
-Future<int?> pickDaysBefore(BuildContext context, int current) =>
-    showPanel<int>(
-      context,
-      title: 'When to remind you',
-      builder: (context) => ListView(
-        shrinkWrap: true,
-        children: [
-          for (final days in daysBeforeChoices)
-            _SheetChoice(
-              label: describeBefore(days),
-              selected: days == current,
-              onTap: () => Navigator.pop(context, days),
-            ),
-        ],
-      ),
-    );
+Future<int?> pickDaysBefore(BuildContext context, int current) => pickOne(
+  context,
+  'When to remind you',
+  {for (final days in daysBeforeChoices) days: describeBefore(days)},
+  current,
+);
 
 class _SheetChoice extends StatelessWidget {
   const _SheetChoice({

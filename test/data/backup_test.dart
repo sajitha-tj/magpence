@@ -13,7 +13,7 @@ import '../support/app.dart';
 
 void main() {
   Future<(AppStore, AppDatabase)> full() async {
-    final sql = File('test/fixtures/database_v6.sql').readAsStringSync();
+    final sql = File('test/fixtures/database_v7.sql').readAsStringSync();
     final db = AppDatabase(
       NativeDatabase.memory(setup: (raw) => raw.execute(sql)),
     );
@@ -49,7 +49,7 @@ void main() {
     await to.restoreBackup(backup, fromFile: true);
     expect((await to.makeBackup()).toText(), text);
     expect(to.trash.single.id, 'd');
-    expect(to.pending.single.note, 'Gym');
+    expect(to.pending.map((e) => e.note), ['Interest', 'Gym']);
     expect(to.currency.code, 'LKR');
     expect(to.lastBackup, testNow);
     expect(await tables(fromDb), isNotEmpty);

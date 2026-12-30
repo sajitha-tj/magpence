@@ -3,12 +3,16 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
+import '../data/store.dart';
 import '../domain/currencies.dart';
+import '../domain/entry.dart';
+import '../domain/interest.dart';
 import '../domain/money.dart';
 import 'currency_screen.dart';
 import 'file_widgets.dart';
 import 'home_screen.dart';
 import 'icons.dart';
+import 'interest_screen.dart';
 import 'pickers.dart';
 import 'rate_widgets.dart';
 import 'scope.dart';
@@ -62,6 +66,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       leading: IconBadge(a.icon, context.colors.link),
       title: a.name,
       subtitle: a.separate ? 'Kept separate' : null,
+      details: _interestLine(context, store, a),
       trailing: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -248,6 +253,34 @@ class _AccountsScreenState extends State<AccountsScreen> {
       ),
     );
   }
+}
+
+/// What an account has earned since its last interest, which is only an
+/// estimate and in no balance. Null when it earns none.
+InlineSpan? _interestLine(BuildContext context, AppStore store, AccountRow a) {
+  final interest = store.interestOf(a.id);
+  if (interest == null) return null;
+  final amount = store.earnedSoFar(a.id);
+  final isMonth = interest.months == 1 && interest.day == null;
+  return TextSpan(
+    children: [
+      if (a.separate) const TextSpan(text: 'Kept separate, '),
+      if (amount == 0)
+        TextSpan(text: '${percentText(interest.rate)} a year')
+      else ...[
+        TextSpan(
+          text: signedAmount(
+            context,
+            EntryType.income,
+            amount,
+            store.currencyOf(a.id),
+          ),
+          style: TextStyle(color: context.colors.income),
+        ),
+        if (!a.separate) TextSpan(text: isMonth ? ' this month' : ' so far'),
+      ],
+    ],
+  );
 }
 
 Future<void> editAccount(BuildContext context, AccountRow? account) =>
@@ -550,6 +583,19 @@ class _AccountFormState extends State<_AccountForm>
                   : 'Its ${counted(records, 'record', 'records')} will no '
                         'longer count, also in past months. Money moved in or '
                         'out of it will.',
+            ),
+          if (account != null)
+            LinkRow(
+              leading: IconBadge('percent', context.colors.link),
+              title: 'Interest',
+              subtitle: store.interestOf(account.id)?.summary ?? 'None',
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  fullscreenDialog: true,
+                  builder: (_) => InterestScreen(account.id),
+                ),
+              ),
             ),
           IconPicker(
             icons: accountIcons,

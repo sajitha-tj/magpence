@@ -157,12 +157,13 @@ String describeRepeat(Repeat repeat, int every, DateTime start) {
     Repeat.day => often,
     Repeat.week => '$often on ${dayNames[start.weekday - 1]}',
     Repeat.month =>
-      '$often on the ${_nth(day)}${day > 28 ? ', or the last day' : ''}',
+      '$often on the ${nth(day)}${day > 28 ? ', or the last day' : ''}',
     Repeat.year => '$often on $day ${monthNames[start.month - 1]}',
   };
 }
 
-String _nth(int n) => switch (n) {
+/// `1st`
+String nth(int n) => switch (n) {
   1 || 21 || 31 => '${n}st',
   2 || 22 => '${n}nd',
   3 || 23 => '${n}rd',

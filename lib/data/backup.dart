@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../domain/currencies.dart';
 import '../domain/entry.dart';
+import '../domain/interest.dart';
 import '../domain/rate.dart';
 import '../domain/rate_text.dart';
 import '../domain/recurring.dart';
@@ -175,9 +176,19 @@ bool _isLeftOut(TableInfo table, Map<String, Object?> row) =>
 
 const _aboveZero = {'amount', 'to_amount', 'every'};
 
+/// The least and the most of what else has to make sense.
+const _ranges = {
+  'interest_rate': (1, maxInterestRate),
+  'interest_tax': (0, maxInterestTax),
+  'interest_months': (1, 12),
+  'interest_day': (1, 28),
+  'interest_month': (1, 12),
+};
+
 /// Text that has to be a date, or a date with a time.
 const _dates = {
   'local_time', 'start_date', 'end_date', 'added_until', 'live_date', //
+  'interest_since', 'interest_until',
 };
 final _date = RegExp(r'^\d{4}-\d\d-\d\d(T\d\d:\d\d)?$');
 
@@ -235,6 +246,16 @@ Map<String, Object?> _checkedRow(
     if (names != null && !names.containsKey(value)) throw _damaged;
     // No amount is zero or less, and nothing repeats every 0 months.
     if (value is int && _aboveZero.contains(name) && value < 1) {
+      // Interest that waits can have come to nothing.
+      final isEmptyInterest =
+          name == 'amount' &&
+          value == 0 &&
+          row['source'] == interestSource &&
+          row['pending'] == 1;
+      if (!isEmptyInterest) throw _damaged;
+    }
+    if ((value, _ranges[name]) case (final int n, (final least, final most))
+        when n < least || n > most) {
       throw _damaged;
     }
   }

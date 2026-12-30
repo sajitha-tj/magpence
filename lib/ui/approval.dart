@@ -5,6 +5,7 @@ import '../data/store.dart';
 import '../domain/entry.dart';
 import 'budget_status.dart';
 import 'entry_screen.dart';
+import 'interest_screen.dart';
 import 'scope.dart';
 import 'widgets.dart';
 
@@ -42,9 +43,11 @@ Future<void> decideFromReminder(BuildContext context, WidgetTap tap) async {
   final (id, date) = tap.record ?? ('', DateTime(0));
   final e = store.recordOnDate(id, date);
   if (e != null && e.pending && e.deletedAt == null && !store.isLocked(e)) {
-    return tap.place == 'approve'
-        ? approveEntry(context, e)
-        : skipEntry(context, e);
+    return switch (tap.place) {
+      'approve' => approveEntry(context, e),
+      'skip' => skipEntry(context, e),
+      _ => openInterest(context, e),
+    };
   }
   say(ScaffoldMessenger.of(context), _whyNot(store, e), above: roomForSave);
 }

@@ -20,6 +20,7 @@ import 'budget_screen.dart';
 import 'entry_screen.dart';
 import 'entry_view.dart';
 import 'icons.dart';
+import 'interest_screen.dart';
 import 'recurring_screen.dart';
 import 'scope.dart';
 import 'theme.dart';
@@ -137,8 +138,12 @@ class HomeScreen extends StatelessWidget {
           for (final e in store.pending)
             EntryTile(
               e,
-              date: shortDate(e.when, now),
-              onTap: () => openEntryScreen(context, entry: e),
+              date: e.isInterest
+                  ? recentDate(e.when, now)
+                  : shortDate(e.when, now),
+              onTap: () => e.isInterest
+                  ? openInterest(context, e)
+                  : openEntryScreen(context, entry: e),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

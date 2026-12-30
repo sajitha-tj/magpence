@@ -29,7 +29,8 @@ enum PhoneWidget {
 
 /// What a tap on a widget or a notification asks for: `add`, `add` with the ID
 /// of a category, `income`, or a place in the app such as `budget`. `approve`
-/// and `skip` come with the ID of a recurring record and the date.
+/// and `skip` come with the ID of a recurring record and the date, and so does
+/// `interest`, which only shows the record.
 class WidgetTap {
   WidgetTap(String link) : this._(link.split(':'));
   WidgetTap._(this._parts);
@@ -45,9 +46,12 @@ class WidgetTap {
   /// Whether it changes a record, and not only opens something.
   bool get decides => place == 'approve' || place == 'skip';
 
-  /// The recurring record that it decides on, and the date.
+  /// Whether it shows interest that waits.
+  bool get showsInterest => place == 'interest';
+
+  /// The recurring record or interest that it is about, and the date.
   (String, DateTime)? get record {
-    if (!decides || _parts.length < 3) return null;
+    if (!decides && !showsInterest || _parts.length < 3) return null;
     final date = DateTime.tryParse(_parts.last);
     return date == null
         ? null

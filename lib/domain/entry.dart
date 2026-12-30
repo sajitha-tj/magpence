@@ -1,6 +1,9 @@
 /// Money out, money in, or money moved between two of your own accounts.
 enum EntryType { expense, income, transfer }
 
+/// The [Entry.source] of interest. Never change it, as records have it.
+const interestSource = 'interest';
+
 /// One record of income, spending or a transfer.
 class Entry {
   const Entry({
@@ -23,7 +26,8 @@ class Entry {
   final String id;
   final EntryType type;
 
-  /// Always above zero, in thousandths. See `money.dart`.
+  /// In thousandths, see `money.dart`. Always above zero, but for interest that
+  /// waits and has come to nothing, which isn't shown.
   final int amount;
   final String accountId;
 
@@ -42,7 +46,7 @@ class Entry {
   final String note;
   final List<String> tagIds;
 
-  /// Where the record came from: `manual` or `recurring`.
+  /// Where the record came from: `manual`, `recurring` or [interestSource].
   final String source;
 
   /// Whether it waits for approval. Until then it is in no list or total.
@@ -72,20 +76,28 @@ class Entry {
     original: this,
   );
 
-  /// The same record in another account.
-  Entry inAccount(String account) => Entry(
+  /// Whether it is interest that the app worked out.
+  bool get isInterest => source == interestSource;
+
+  Entry copyWith({
+    String? accountId,
+    int? amount,
+    String? categoryId,
+    DateTime? when,
+    bool? pending,
+  }) => Entry(
     id: id,
     type: type,
-    amount: amount,
-    accountId: account,
+    amount: amount ?? this.amount,
+    accountId: accountId ?? this.accountId,
     toAccountId: toAccountId,
     toAmount: toAmount,
-    categoryId: categoryId,
-    when: when,
+    categoryId: categoryId ?? this.categoryId,
+    when: when ?? this.when,
     note: note,
     tagIds: tagIds,
     source: source,
-    pending: pending,
+    pending: pending ?? this.pending,
     deletedAt: deletedAt,
   );
 

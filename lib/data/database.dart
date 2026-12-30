@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../domain/entry.dart';
+import '../domain/interest.dart';
 import '../domain/rate.dart';
 import '../domain/rate_text.dart';
 import '../domain/recurring.dart';
@@ -29,6 +30,22 @@ class Accounts extends Table {
   /// Kept out of totals, budgets and Analytics. One in another currency always
   /// is. Added in version 4.
   BoolColumn get separate => boolean().withDefault(const Constant(false))();
+
+  /// Whether it earns interest. What follows stays when this is turned off. All
+  /// of it is explained at [Interest], and was added in version 7.
+  BoolColumn get earnsInterest =>
+      boolean().withDefault(const Constant(false))();
+  IntColumn get interestRate => integer().nullable()();
+  IntColumn get interestTax => integer().withDefault(const Constant(0))();
+  IntColumn get interestMonths => integer().withDefault(const Constant(1))();
+  IntColumn get interestDay => integer().nullable()();
+  IntColumn get interestMonth => integer().withDefault(const Constant(12))();
+  BoolColumn get interestLowest =>
+      boolean().withDefault(const Constant(false))();
+
+  /// Days, as `2026-12-28`.
+  TextColumn get interestSince => text().nullable()();
+  TextColumn get interestUntil => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -285,7 +302,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'magpence'));
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -319,6 +336,21 @@ class AppDatabase extends _$AppDatabase {
       // Version 1 has just been given the whole table.
       if (from >= 2 && from < 6) {
         await m.addColumn(recurringItems, recurringItems.remind);
+      }
+      if (from < 7) {
+        for (final column in [
+          accounts.earnsInterest,
+          accounts.interestRate,
+          accounts.interestTax,
+          accounts.interestMonths,
+          accounts.interestDay,
+          accounts.interestMonth,
+          accounts.interestLowest,
+          accounts.interestSince,
+          accounts.interestUntil,
+        ]) {
+          await m.addColumn(accounts, column);
+        }
       }
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),

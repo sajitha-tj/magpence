@@ -143,35 +143,89 @@ Iterable<Map<String, Object?>> _bills(AppStore store, DateTime today) {
   }
   return [
     for (final MapEntry(key: date, value: bills) in byDate.entries)
-      _notice(
-        store,
-        Reminder.bills,
-        'bills-${_date(date)}',
-        _after(date, -before),
-        label: 'Upcoming bills',
-        link: 'recurring',
-        until: before == 0 ? _after(date, 1) : date,
-        words: [
-          for (var left = before; left >= (before == 0 ? 0 : 1); left--)
-            (
-              from: _after(date, -left),
-              title:
-                  '${bills.length == 1 ? '${store.nameOf(bills.single)} is' : '${bills.length} bills are'} '
-                  'due ${switch (left) {
-                    0 => 'today',
-                    1 => 'tomorrow',
-                    _ => 'in $left days',
-                  }}',
-              text: _text(store, bills, date),
-              more: _more(store, bills, date),
-            ),
-        ],
-      ),
+      if ([for (final r in bills) _itemOf(store, r, date)] case final items)
+        _notice(
+          store,
+          Reminder.bills,
+          'bills-${_date(date)}',
+          _after(date, -before),
+          label: 'Upcoming bills',
+          link: 'recurring',
+          until: before == 0 ? _after(date, 1) : date,
+          words: [
+            for (var left = before; left >= (before == 0 ? 0 : 1); left--)
+              (
+                from: _after(date, -left),
+                title:
+                    '${bills.length == 1 ? '${store.nameOf(bills.single)} is' : '${bills.length} bills are'} '
+                    'due ${switch (left) {
+                      0 => 'today',
+                      1 => 'tomorrow',
+                      _ => 'in $left days',
+                    }}',
+                text: _text(store, items),
+                more: _more(store, items),
+              ),
+          ],
+        ),
   ];
 }
 
+/// A record that waits for approval or is going to, in the notification [id].
+typedef _Asking = ({
+  String id,
+  _Item item,
+  bool isOpen,
+  List<(String, String)> buttons,
+});
+
+List<(String, String)> _decide(String id, DateTime date) => [
+  ('Approve', 'approve:$id:${_date(date)}'),
+  ('Skip', 'skip:$id:${_date(date)}'),
+];
+
+/// The last interest of each account, and the next ones. It waits from the day
+/// after its own, when all of that day counts. Nobody knows the amount before,
+/// so the button only opens it.
+Iterable<(DateTime, _Asking)> _interest(AppStore store, DateTime today) sync* {
+  for (final a in store.activeAccounts) {
+    final id = 'waiting-$interestSource-${a.id}';
+    final name = 'Interest on ${a.name}';
+    final last = store.lastInterest(a.id);
+    if (last != null) {
+      final (from: _, :to) = store.periodOfInterest(last)!;
+      yield (
+        _after(to, 1),
+        (
+          id: id,
+          item: (
+            name: name,
+            amount: formatMoney(last.amount, store.currencyOf(a.id)),
+          ),
+          isOpen: last.pending && last.deletedAt == null && last.amount > 0,
+          buttons: _decide(last.id.substring(0, last.id.length - 11), to),
+        ),
+      );
+    }
+    for (final (key, period) in store.interestToCome(
+      a.id,
+      _after(today, reminderDaysAhead - 1),
+    )) {
+      yield (
+        _after(period.to, 1),
+        (
+          id: id,
+          item: (name: name, amount: null),
+          isOpen: true,
+          buttons: [('Open', 'interest:$key:${_date(period.to)}')],
+        ),
+      );
+    }
+  }
+}
+
 Iterable<Map<String, Object?>> _waiting(AppStore store, DateTime today) {
-  final byDate = <DateTime, List<Recurring>>{};
+  final byDate = <DateTime, List<_Asking>>{};
   for (final r in store.recurring) {
     if (!r.asks || store.hasStopped(r)) continue;
     for (final date in [
@@ -179,45 +233,44 @@ Iterable<Map<String, Object?>> _waiting(AppStore store, DateTime today) {
       ?r.lastBy(today),
       ...r.dates(after: today, until: _after(today, reminderDaysAhead)),
     ]) {
-      (byDate[date] ??= []).add(r);
+      (byDate[date] ??= []).add((
+        id: 'waiting-${r.id}',
+        item: _itemOf(store, r, date),
+        isOpen: _isOpen(store, r, date),
+        buttons: _decide(r.id, date),
+      ));
     }
+  }
+  for (final (date, asking) in _interest(store, today)) {
+    (byDate[date] ??= []).add(asking);
   }
   final notices = <Map<String, Object?>>[];
   for (final MapEntry(key: date, value: all) in byDate.entries) {
-    final open = [
-      for (final r in all)
-        if (_isOpen(store, r, date)) r,
-    ];
+    final open = all.where((a) => a.isOpen).toList();
     if (open.isEmpty) continue;
     // Counted before any was approved, so that the rest stay together.
     final together = all.length > _mostApart;
-    for (final some in together ? [open] : open.map((r) => [r])) {
-      final r = some.length == 1 ? some.single : null;
-      final record = r == null ? null : '${r.id}:${_date(date)}';
+    for (final some in together ? [open] : open.map((a) => [a])) {
+      final items = [for (final a in some) a.item];
       notices.add(
         _notice(
           store,
           Reminder.waiting,
-          together ? 'waiting-${_date(date)}' : 'waiting-${r!.id}',
+          together ? 'waiting-${_date(date)}' : some.single.id,
           date,
           label: 'Waiting for approval',
           link: 'home',
           words: [
             (
               from: date,
-              title: r == null
+              title: some.length > 1
                   ? '${some.length} records are waiting for approval'
-                  : '${_nameOf(store, r, date)} is waiting for approval',
-              text: _text(store, some, date),
-              more: _more(store, some, date),
+                  : '${items.single.name} is waiting for approval',
+              text: _text(store, items),
+              more: _more(store, items),
             ),
           ],
-          buttons: [
-            if (record != null) ...[
-              ('Approve', 'approve:$record'),
-              ('Skip', 'skip:$record'),
-            ],
-          ],
+          buttons: some.length == 1 ? some.single.buttons : const [],
         ),
       );
     }
@@ -266,6 +319,13 @@ Iterable<Map<String, Object?>> _backups(AppStore store, DateTime today) {
   ];
 }
 
+/// What a notification says about one record. [amount] is null when nobody
+/// knows it yet.
+typedef _Item = ({String name, String? amount});
+
+_Item _itemOf(AppStore store, Recurring r, DateTime date) =>
+    (name: _nameOf(store, r, date), amount: _amountOf(store, r, date));
+
 /// The record itself can have been given another name or amount.
 String _nameOf(AppStore store, Recurring r, DateTime date) {
   final e = store.recordOnDate(r.id, date);
@@ -283,25 +343,25 @@ String _amountOf(AppStore store, Recurring r, DateTime date) {
 }
 
 /// The line below the title: the amount of one, or the names of several.
-String? _text(AppStore store, List<Recurring> all, DateTime date) {
+String? _text(AppStore store, List<_Item> all) {
   if (all.length == 1) {
-    return store.hideInReminders ? null : _amountOf(store, all.single, date);
+    return store.hideInReminders ? null : all.single.amount;
   }
-  final names = [for (final r in all) _nameOf(store, r, date)];
+  final names = [for (final item in all) item.name];
   return names.length <= 3
       ? '${names.take(names.length - 1).join(', ')} and ${names.last}'
       : '${names.take(2).join(', ')} and ${names.length - 2} more';
 }
 
 /// Several with a line for each, and with their amounts.
-String? _more(AppStore store, List<Recurring> all, DateTime date) {
+String? _more(AppStore store, List<_Item> all) {
   if (all.length == 1) return null;
   const most = 6;
   return [
-    for (final r in all.take(most))
-      store.hideInReminders
-          ? _nameOf(store, r, date)
-          : '${_nameOf(store, r, date)}: ${_amountOf(store, r, date)}',
+    for (final item in all.take(most))
+      store.hideInReminders || item.amount == null
+          ? item.name
+          : '${item.name}: ${item.amount}',
     if (all.length > most) 'and ${all.length - most} more',
   ].join('\n');
 }

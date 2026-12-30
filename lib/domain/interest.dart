@@ -1,0 +1,278 @@
+import 'currencies.dart';
+import 'money.dart';
+import 'period.dart';
+
+/// Percentages are whole numbers of thousandths, so 7.25% is 7250.
+const percentScale = 1000;
+const maxInterestRate = 100 * percentScale;
+const maxInterestTax = 100 * percentScale - 1;
+
+/// What each choice of [Interest.months] is called.
+const interestMonths = {1: 'Month', 3: '3 months', 12: 'Year'};
+
+/// More missed periods than this are never asked about, as when the clock of
+/// the phone was set far ahead.
+const mostMissedPeriods = 36;
+
+/// Days have no time here. Both ends of a period are part of it.
+typedef InterestPeriod = ({DateTime from, DateTime to});
+
+/// How the interest of an account is worked out, and when it is added.
+class Interest {
+  const Interest({
+    required this.rate,
+    this.tax = 0,
+    this.months = 1,
+    this.day,
+    this.month = DateTime.december,
+    this.lowest = false,
+    required this.since,
+    this.doneUntil,
+  });
+
+  /// A year, and what the bank keeps of it. See [percentScale].
+  final int rate, tax;
+
+  /// Added every 1, 3 or 12 months.
+  final int months;
+
+  /// The day of the month, up to the 28th, or null for the last one.
+  final int? day;
+
+  /// One of the months that it is added in, when that isn't every month.
+  final int month;
+
+  /// Whether only the lowest balance of the period counts, and not the one of
+  /// each day.
+  final bool lowest;
+
+  /// The day on which it was turned on.
+  final DateTime since;
+
+  /// Every day up to and including this one has been dealt with. Null until a
+  /// first period has ended.
+  final DateTime? doneUntil;
+
+  DateTime _dateIn(int year, int month) =>
+      day == null ? DateTime(year, month + 1, 0) : DateTime(year, month, day!);
+
+  bool _isIn(int month) => (month - this.month) % months == 0;
+
+  /// The first date on which it is added, from [from] on.
+  DateTime nextOn(DateTime from) {
+    for (var m = from.month; ; m++) {
+      final date = _dateIn(from.year, m);
+      if (_isIn(m) && !date.isBefore(from)) return date;
+    }
+  }
+
+  /// The last date on which it is added before [before].
+  DateTime lastBefore(DateTime before) {
+    for (var m = before.month; ; m--) {
+      final date = _dateIn(before.year, m);
+      if (_isIn(m) && date.isBefore(before)) return date;
+    }
+  }
+
+  /// The periods that nobody was asked about yet, up to the one that [until] is
+  /// in. The first can be a part of one.
+  Iterable<InterestPeriod> periods(
+    DateTime today, {
+    required DateTime until,
+  }) sync* {
+    final done = doneUntil;
+    var from = _dayAfter(
+      done == null
+          ? lastBefore(since.isAfter(today) ? today : since)
+          // The clock was ahead back then, and must not stop it until that day.
+          : done.isAfter(today)
+          ? lastBefore(today)
+          : done,
+    );
+    var earliest = today;
+    for (var i = 0; i <= mostMissedPeriods; i++) {
+      earliest = lastBefore(earliest);
+    }
+    if (!from.isAfter(earliest)) from = _dayAfter(earliest);
+    while (!from.isAfter(until)) {
+      final to = nextOn(from);
+      yield (from: from, to: to);
+      from = _dayAfter(to);
+    }
+  }
+
+  /// Whether the clock was ahead when this was saved, so that [doneUntil] has to
+  /// be put right.
+  bool isAhead(DateTime today) => (doneUntil ?? since).isAfter(today);
+
+  /// The ones whose last day is over.
+  Iterable<InterestPeriod> ended(DateTime today) =>
+      periods(today, until: today).where((p) => p.to.isBefore(today));
+
+  /// The one that goes on now.
+  InterestPeriod current(DateTime today) =>
+      // It can be turned on again on a day that was dealt with already.
+      periods(today, until: today).lastOrNull ??
+      periods(today, until: _dayAfter(today)).last;
+
+  /// These choices for an account that had [old] ones, which were [wereOn] or
+  /// not. The days that were dealt with are never asked about twice, and those
+  /// before the period of today only when interest was on.
+  Interest following(Interest? old, DateTime today, {required bool wereOn}) {
+    final before = lastBefore(today);
+    final done = old?.doneUntil;
+    return Interest(
+      rate: rate,
+      tax: tax,
+      months: months,
+      day: day,
+      month: month,
+      lowest: lowest,
+      since: wereOn ? old!.since : today,
+      doneUntil: wereOn || done == null || done.isAfter(before) ? done : before,
+    );
+  }
+
+  /// `7%, every month`
+  String get summary =>
+      '${percentText(rate)}, every '
+      '${interestMonths[months]?.toLowerCase() ?? '$months months'}';
+}
+
+DateTime _dayAfter(DateTime d) => DateTime(d.year, d.month, d.day + 1);
+
+// In UTC, where every day has 24 hours.
+int _daysBetween(DateTime a, DateTime b) => DateTime.utc(
+  b.year,
+  b.month,
+  b.day,
+).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
+
+/// What an account earned in a period, and how that came about.
+class InterestWork {
+  const InterestWork._({
+    required this.balance,
+    required this.closing,
+    required this.gross,
+    required this.tax,
+  });
+
+  /// The average balance, or the lowest one. Never below zero.
+  final int balance;
+
+  /// What the account held at the end.
+  final int closing;
+  final int gross;
+  final int tax;
+
+  int get net => gross - tax;
+
+  /// Works out [period] for an account that starts with [opening]. [changes]
+  /// are what each record did to it, the oldest first.
+  ///
+  /// It goes from change to change and not from day to day, so that no period
+  /// is too long, and is exact until it is rounded.
+  factory InterestWork(
+    Interest interest,
+    InterestPeriod period,
+    Currency currency, {
+    required int opening,
+    required Iterable<({DateTime when, int effect})> changes,
+  }) {
+    var balance = opening;
+    var from = period.from;
+    var sum = BigInt.zero;
+    int? least;
+
+    /// Counts the days before [day], which all closed with the same balance.
+    void countUntil(DateTime day) {
+      final days = _daysBetween(from, day);
+      if (days <= 0) return;
+      // Money that is owed earns nothing.
+      final counted = balance < 0 ? 0 : balance;
+      sum += BigInt.from(counted) * BigInt.from(days);
+      if (least == null || counted < least!) least = counted;
+      from = day;
+    }
+
+    final end = _dayAfter(period.to);
+    for (final c in changes) {
+      if (!c.when.isBefore(end)) break;
+      countUntil(DateTime(c.when.year, c.when.month, c.when.day));
+      balance += c.effect;
+    }
+    countUntil(end);
+
+    final days = BigInt.from(_daysBetween(period.from, end));
+    if (interest.lowest) sum = BigInt.from(least ?? 0) * days;
+    var unit = unitScale;
+    for (var i = 0; i < currency.decimals; i++) {
+      unit ~/= 10;
+    }
+
+    /// A share of [of], rounded to what the currency can show.
+    int rounded(BigInt of, BigInt by) {
+      final whole = by * BigInt.from(unit);
+      final n = (of * BigInt.two + whole) ~/ (whole * BigInt.two);
+      final most = BigInt.from(maxAmount ~/ unit);
+      return (n > most ? most : n).toInt() * unit;
+    }
+
+    // A year has 365 days here, as banks count, also when it has one more.
+    final gross = rounded(
+      sum * BigInt.from(interest.rate),
+      BigInt.from(365 * 100 * percentScale),
+    );
+    return InterestWork._(
+      balance: interest.lowest
+          ? least ?? 0
+          : rounded(sum, days > BigInt.zero ? days : BigInt.one),
+      closing: balance,
+      gross: gross,
+      tax: rounded(
+        BigInt.from(gross) * BigInt.from(interest.tax),
+        BigInt.from(100 * percentScale),
+      ),
+    );
+  }
+}
+
+/// `7%` or `7.25%`
+String percentText(int value) => '${percentNumber(value)}%';
+
+/// A percentage as digits for a text field.
+String percentNumber(int value) {
+  final rest = '${value % percentScale}'.padLeft(3, '0');
+  return '${value ~/ percentScale}.$rest'.replaceFirst(RegExp(r'\.?0+$'), '');
+}
+
+/// Reads a percentage typed by hand, with up to three decimals. Null when it
+/// isn't one.
+int? parsePercent(String text) {
+  final m = RegExp(r'^(\d{0,3})(?:\.(\d{0,3}))?$').firstMatch(text.trim());
+  final whole = m?[1] ?? '', rest = m?[2] ?? '';
+  if (whole.isEmpty && rest.isEmpty) return null;
+  return (int.tryParse(whole) ?? 0) * percentScale +
+      int.parse(rest.padRight(3, '0'));
+}
+
+/// `1 to 31 Dec`, `16 Nov to 15 Dec` or, with the years, `1 Jan to 31 Dec 2026`.
+String describePeriod(InterestPeriod p, DateTime now) {
+  String text(DateTime d, {bool month = true, bool year = false}) => [
+    '${d.day}',
+    if (month) monthNames[d.month - 1].substring(0, 3),
+    if (year) '${d.year}',
+  ].join(' ');
+  final sameYear = p.from.year == p.to.year;
+  final to = text(
+    p.to,
+    year: !sameYear || p.to.year != now.year && !isRecent(p.to, now),
+  );
+  if (sameDay(p.from, p.to)) return to;
+  final from = text(
+    p.from,
+    month: !sameYear || p.from.month != p.to.month,
+    year: !sameYear,
+  );
+  return '$from to $to';
+}
