@@ -152,10 +152,10 @@ Future<String?> pickAccount(
             _SheetChoice(
               leading: IconBadge(a.icon, context.colors.link),
               label: a.name,
-              detail: formatMoney(
-                store.balanceOf(a.id),
-                store.currencyOf(a.id),
-              ),
+              // Not for whoever only has the phone, and not its lock.
+              detail: context.addsApart == null
+                  ? formatMoney(store.balanceOf(a.id), store.currencyOf(a.id))
+                  : null,
               selected: a.id == current,
               onTap: () => Navigator.pop(context, a.id),
             ),

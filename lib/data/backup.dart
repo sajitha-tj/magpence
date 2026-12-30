@@ -26,7 +26,7 @@ const _damaged = FileProblem('This backup is damaged, so it can’t be used.');
 const _format = 1;
 
 /// Settings about this phone's files, which are not a part of the records.
-const _notInBackup = {lastBackupKey, liveRatesKey, agreedSitesKey};
+const _notInBackup = {lastBackupKey, liveRatesKey, agreedSitesKey, ...lockKeys};
 const lastBackupKey = 'lastBackup';
 
 /// Whether the app may look up rates. A backup from another phone must not
@@ -35,6 +35,18 @@ const liveRatesKey = 'liveRates';
 
 /// The banks whose sites the person agreed to contact, on this phone.
 const agreedSitesKey = 'agreedSites';
+
+/// App lock belongs to one phone, as it uses the lock of that phone.
+const lockKeys = {
+  appLockKey,
+  lockAfterKey,
+  hideInRecentsKey,
+  addWithoutUnlockingKey, //
+};
+const appLockKey = 'appLock';
+const lockAfterKey = 'lockAfter';
+const hideInRecentsKey = 'hideInRecents';
+const addWithoutUnlockingKey = 'addWithoutUnlocking';
 
 /// Everything in the app at one moment: every table, row by row, under the
 /// names that the database gives them. It is plain text, so that any phone or

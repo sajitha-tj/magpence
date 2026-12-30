@@ -25,19 +25,35 @@ enum PhoneWidget {
   final int width, height;
 }
 
+/// What a tap on a widget asks for: `add`, `add` with the ID of a category,
+/// `budget` or `analytics`.
+class WidgetTap {
+  WidgetTap(String link) : this._(link.split(':'));
+  WidgetTap._(List<String> parts)
+    : place = parts.first,
+      category = parts.elementAtOrNull(1);
+
+  final String place;
+  final String? category;
+}
+
 /// Hands the widgets what they show.
 Future<void> updateWidgets(String data) => _ask('update', {'data': data});
 
 /// What the tap on a widget that started the app was for, or null.
-Future<String?> openedWidget() => _ask('opened');
+Future<WidgetTap?> openedWidget() async {
+  final link = await _ask<String>('opened');
+  return link == null ? null : WidgetTap(link);
+}
 
 /// Calls [open] when a widget is tapped while the app is running.
-void onWidgetTap(void Function(String link)? open) =>
+void onWidgetTap(void Function(WidgetTap tap)? open) =>
     _channel.setMethodCallHandler(
       open == null
           ? null
           : (call) async {
-              if (call.method == 'open') open(call.arguments as String);
+              if (call.method != 'open') return;
+              open(WidgetTap(call.arguments as String));
             },
     );
 

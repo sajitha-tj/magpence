@@ -1051,7 +1051,8 @@ class AppStore extends ChangeNotifier {
         ? backup.savedAt.toIso8601String()
         : _settings[lastBackupKey];
     final kept = {
-      for (final key in [liveRatesKey, agreedSitesKey]) key: ?_settings[key],
+      for (final key in [liveRatesKey, agreedSitesKey, ...lockKeys])
+        key: ?_settings[key],
       if (hideOnWidgets) _hideKey: 'on',
     };
     try {
@@ -1521,6 +1522,36 @@ class AppStore extends ChangeNotifier {
   /// Whether the widgets on the home screen show dots in place of amounts.
   bool get hideOnWidgets => _settings[_hideKey] == 'on';
   static const _hideKey = 'widgetsHide';
+
+  /// Whether Magpence asks for the phone's own lock when it is opened.
+  bool get appLock => _settings[appLockKey] == 'on';
+
+  /// How many minutes the app can be left before it locks.
+  int get lockAfter =>
+      int.parse(_oneOf(lockAfterKey, const ['1', '0', '5', '15']));
+
+  /// Whether the card in the list of recent apps is empty, while the lock is
+  /// on.
+  bool get hideInRecents => _settings[hideInRecentsKey] != 'off';
+
+  /// Whether a Quick add widget opens the Add screen without unlocking.
+  bool get addWithoutUnlocking => _settings[addWithoutUnlockingKey] != 'off';
+
+  /// Turns the lock on or off. Turning it on hides the amounts on the widgets
+  /// too, which can be changed back.
+  Future<void> setAppLock(bool on) async {
+    await _db.transaction(() async {
+      await _put(appLockKey, on ? 'on' : 'off');
+      if (on) await _put(_hideKey, 'on');
+    });
+    await _refresh();
+  }
+
+  Future<void> setLockAfter(int minutes) => _set(lockAfterKey, '$minutes');
+  Future<void> setHideInRecents(bool on) =>
+      _set(hideInRecentsKey, on ? 'on' : 'off');
+  Future<void> setAddWithoutUnlocking(bool on) =>
+      _set(addWithoutUnlockingKey, on ? 'on' : 'off');
 
   /// The categories on the Quick add widget: the ones that were picked, and
   /// others in place of any that are no longer in use.

@@ -475,6 +475,51 @@ class LinkRow extends StatelessWidget {
   );
 }
 
+/// A name with a few words about it below.
+class TwoLines extends StatelessWidget {
+  const TwoLines(this.title, this.about, {super.key});
+
+  final String title, about;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+        ),
+        Text(about, style: context.muted),
+      ],
+    ),
+  );
+}
+
+/// A line in a panel that turns something on or off.
+class SwitchRow extends StatelessWidget {
+  const SwitchRow(
+    this.title,
+    this.about, {
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title, about;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    title: TwoLines(title, about),
+    value: value,
+    onChanged: onChanged,
+  );
+}
+
 /// Said in place of a list that has nothing in it.
 class EmptyNote extends StatelessWidget {
   const EmptyNote(this.title, this.text, {super.key, this.icon});

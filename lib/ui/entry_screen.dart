@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../data/phone_widgets.dart';
 import '../data/store.dart';
 import '../domain/calculator.dart';
 import '../domain/currencies.dart';
@@ -97,6 +98,31 @@ bool continueEntry({String? category}) {
   if (category != null) open._useCategory(category);
   return true;
 }
+
+/// Whether a new record is on the screen in which nothing was typed yet.
+bool get isEmptyEntryOpen {
+  final open = _front;
+  return open != null &&
+      !open._isTyped &&
+      (ModalRoute.of(open.context)?.isCurrent ?? false);
+}
+
+/// Closes a new record in which nothing was typed. False when there is one that
+/// has to stay.
+bool closeEmptyEntry() {
+  if (_front == null) return true;
+  if (!isEmptyEntryOpen) return false;
+  final context = _front!.context;
+  Navigator.of(context).removeRoute(ModalRoute.of(context)!);
+  return true;
+}
+
+/// The category that a tap on a Quick add widget was for, if it is still there.
+String? categoryOfTap(AppStore store, WidgetTap tap) => store
+    .activeCategories(EntryType.expense)
+    .where((c) => c.id == tap.category)
+    .firstOrNull
+    ?.id;
 
 class EntryScreen extends StatefulWidget {
   const EntryScreen({super.key, this.entry, this.account, this.category});
@@ -237,6 +263,7 @@ class _EntryScreenState extends State<EntryScreen>
 
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final apart = context.addsApart;
     final entry = Entry(
       id: old?.id ?? newId(),
       type: _type,
@@ -260,7 +287,9 @@ class _EntryScreenState extends State<EntryScreen>
       );
       return;
     }
+    apart?.onSaved();
     navigator.pop();
+    if (apart != null) return;
     if (old == null) {
       say(
         messenger,

@@ -11,6 +11,7 @@ import org.json.JSONObject
 
 class MainActivity : FlutterActivity() {
     private val files = FilePicker(this)
+    private val lock = PhoneLock(this, files)
     private var widgets: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -30,6 +31,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "magpence/files")
             .setMethodCallHandler(files)
         files.finishSaving()
+        lock.connect(flutterEngine.dartExecutor.binaryMessenger)
         widgets =
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "magpence/widgets").apply {
                 setMethodCallHandler(::onWidgetCall)
@@ -70,7 +72,19 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // Older versions of Android say this before the app is back.
+        lock.onBack()
         takeLink()?.let { widgets?.invokeMethod("open", it) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        lock.onBack()
+    }
+
+    override fun onStop() {
+        lock.onLeft()
+        super.onStop()
     }
 
     companion object {
@@ -80,7 +94,7 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("FlutterActivity has no newer way to get an answer")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (!files.onResult(requestCode, resultCode, data)) {
+        if (!files.onResult(requestCode, resultCode, data) && !lock.onResult(requestCode, resultCode)) {
             @Suppress("DEPRECATION")
             super.onActivityResult(requestCode, resultCode, data)
         }

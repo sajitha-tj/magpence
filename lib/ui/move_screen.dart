@@ -239,6 +239,7 @@ class _MoveScreenState extends State<MoveScreen> with OneAtATime {
     if (_sentError != null || _receivedError != null) return;
 
     final navigator = Navigator.of(context);
+    final apart = context.addsApart;
     final old = _old;
     final counts = _counts;
     final entry = Entry(
@@ -260,7 +261,9 @@ class _MoveScreenState extends State<MoveScreen> with OneAtATime {
     } catch (_) {
       return say(messenger, 'It could not be saved. Please try again.');
     }
+    apart?.onSaved();
     navigator.pop();
+    if (apart != null) return;
     say(
       messenger,
       '${old == null ? 'Moved ${formatMoney(sent, _fromCurrency)}' : 'Changes saved'}'

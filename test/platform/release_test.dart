@@ -56,10 +56,13 @@ void main() {
     );
   });
 
-  test('the published app asks for the internet and nothing else', () {
+  test('the published app asks only for the internet and the phone’s lock', () {
     final asked = RegExp(r'<uses-permission[^>]*android:name="([^"]+)"')
         .allMatches(_read('$_main/AndroidManifest.xml'));
-    expect(asked.map((m) => m[1]), ['android.permission.INTERNET']);
+    expect(asked.map((m) => m[1]), [
+      'android.permission.INTERNET',
+      'android.permission.USE_BIOMETRIC',
+    ]);
   });
 
   // It is used in one file, which AppStore calls after the person agreed.

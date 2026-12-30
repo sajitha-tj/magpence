@@ -82,12 +82,9 @@ class _WidgetsScreenState extends State<WidgetsScreen> {
             Panel(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               children: [
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const _Words(
-                    'Hide amounts',
-                    'Shows dots in place of the numbers',
-                  ),
+                SwitchRow(
+                  'Hide amounts',
+                  'Shows dots in place of the numbers',
                   value: store.hideOnWidgets,
                   onChanged: store.setHideOnWidgets,
                 ),
@@ -134,7 +131,7 @@ class _WidgetsScreenState extends State<WidgetsScreen> {
           child: Row(
             spacing: 12,
             children: [
-              Expanded(child: _Words(w.label, w.about)),
+              Expanded(child: TwoLines(w.label, w.about)),
               if (_canAdd ?? false)
                 FilledButton(
                   onPressed: () => _add(w),
@@ -167,27 +164,6 @@ class _WidgetsScreenState extends State<WidgetsScreen> {
       ],
     );
   }
-}
-
-class _Words extends StatelessWidget {
-  const _Words(this.title, this.about);
-
-  final String title, about;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-        ),
-        Text(about, style: context.muted),
-      ],
-    ),
-  );
 }
 
 /// Chooses the categories on the Quick add widget.

@@ -6,6 +6,7 @@ import '../domain/budget.dart';
 import '../domain/money.dart';
 import 'about_screen.dart';
 import 'accounts_screen.dart';
+import 'app_lock_screen.dart';
 import 'appearance_screen.dart';
 import 'arrange_home_screen.dart';
 import 'backup_screen.dart';
@@ -112,6 +113,17 @@ class SettingsScreen extends StatelessWidget {
               ),
           ],
           [
+            if (Theme.of(context).platform == TargetPlatform.android)
+              LinkRow(
+                leading: const MagIcon('lock'),
+                title: 'App lock',
+                subtitle: !store.appLock
+                    ? 'Off'
+                    : store.lockAfter == 0
+                    ? 'On, right away'
+                    : 'On, after ${lockAfterNames[store.lockAfter]}',
+                onTap: () => open(const AppLockScreen()),
+              ),
             LinkRow(
               leading: const MagIcon('save'),
               title: 'Backup',

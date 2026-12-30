@@ -132,7 +132,8 @@ Budget budgetOf(
   automatic: automatic,
 );
 
-/// Tests the whole app at a fixed time, on a phone of a fixed size.
+/// Tests the whole app at a fixed time, on a phone of a fixed size. [before]
+/// happens before the app is opened.
 void appTest(
   String description,
   Future<void> Function(AppDriver app) body, {
@@ -142,6 +143,7 @@ void appTest(
   Locale locale = const Locale('en', 'LK'),
   String? currency = 'LKR',
   FetchText? fetch,
+  Future<void> Function(AppStore store)? before,
 }) {
   // A tap that misses its target fails the test.
   WidgetController.hitTestWarningShouldBeFatal = true;
@@ -157,6 +159,7 @@ void appTest(
       final db = AppDatabase(NativeDatabase.memory());
       final store = await newStore(db, fetch);
       if (currency != null) await store.setCurrency(currency);
+      await before?.call(store);
       await tester.pumpWidget(MagpenceApp(store: store));
       await tester.pumpAndSettle();
       await body(AppDriver(tester, store, db));

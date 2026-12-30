@@ -21,6 +21,10 @@ import kotlin.concurrent.thread
  */
 class FilePicker(private val activity: Activity) : MethodChannel.MethodCallHandler {
     private var waiting: MethodChannel.Result? = null
+
+    /** Whether Android's picker is on top of the app. */
+    val isOpen
+        get() = waiting != null
     private var toSave: ByteArray? = null
 
     /** The kept file that is saved somewhere now. */
