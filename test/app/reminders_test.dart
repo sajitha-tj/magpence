@@ -1,7 +1,11 @@
 import 'package:clock/clock.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:magpence/app.dart';
+import 'package:magpence/data/database.dart';
+import 'package:magpence/data/store.dart';
 import 'package:magpence/domain/entry.dart';
 import 'package:magpence/domain/reminders.dart';
 import 'package:magpence/ui/widget_updates.dart';
@@ -29,6 +33,17 @@ class _Phone {
   final calls = <String>[];
   final sent = <String>[];
   int get asked => calls.where((c) => c == 'ask').length;
+}
+
+/// Fails when the reminders are worked out, while it [isBroken].
+class _BrokenStore extends AppStore {
+  _BrokenStore(super.db) : super(fetch: (address) => fail('Opened $address'));
+
+  bool isBroken = true;
+
+  @override
+  bool remindsOf(Reminder reminder) =>
+      isBroken ? throw StateError('broken') : super.remindsOf(reminder);
 }
 
 const _blocked = 'Notifications are turned off';
@@ -318,6 +333,74 @@ void main() {
       app.sees('Magpence');
     });
   });
+
+  testWidgets('an error in them never stops the app, nor clears them', (
+    tester,
+  ) async {
+    final phone = _Phone();
+    await withClock(Clock.fixed(testNow), () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final store = _BrokenStore(db);
+      await store.load();
+      await store.setCurrency('LKR');
+      // In the order of main.dart.
+      final updates = ReminderUpdates(store);
+      addTearDown(updates.dispose);
+      await tester.pumpWidget(MagpenceApp(store: store));
+      await tester.pumpAndSettle();
+      final app = AppDriver(tester, store, db)..sees('Settings');
+      await app.add();
+      await app.keys('75');
+      await app.tap('Save');
+      await tester.pump(const Duration(seconds: 1));
+      expect(store.records.single.amount, 75000);
+      await app.comeBack();
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+      // The phone keeps the ones that it has.
+      expect(phone.calls, isEmpty);
+
+      store.isBroken = false;
+      await app.comeBack();
+      await tester.pump(const Duration(seconds: 1));
+      expect(phone.sent, hasLength(1));
+    });
+  });
+
+  for (final error in [
+    PlatformException(code: 'full'),
+    StateError('broken'),
+    const FormatException(),
+  ]) {
+    appTest('works on when the phone fails with ${error.runtimeType}', (
+      app,
+    ) async {
+      var calls = 0;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_channel, (call) async {
+        calls++;
+        throw error;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+      final updates = ReminderUpdates(app.store);
+      addTearDown(updates.dispose);
+      await app.store.setReminder(Reminder.day, true);
+      await app.tester.pump(const Duration(seconds: 1));
+      await app.add();
+      await app.keys('75');
+      await app.tap('Save');
+      await app.tester.pump(const Duration(seconds: 1));
+      expect(app.store.records.single.amount, 75000);
+      expect(calls, 3);
+      // Nothing has changed since, but it is tried again.
+      await app.comeBack();
+      await app.tester.pump(const Duration(seconds: 1));
+      expect(calls, greaterThan(3));
+      expect(app.tester.takeException(), isNull);
+    });
+  }
 
   appTest('tells the phone about every change', (app) async {
     final phone = _Phone();

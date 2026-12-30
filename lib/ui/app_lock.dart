@@ -238,6 +238,16 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
         return true;
       } else if (!_isLocked) {
         // What was typed stays, as it does in the app.
+        if (tap.decides) {
+          final done = tap.place == 'approve' ? 'approved' : 'skipped';
+          if (_apart!.messenger.currentState case final messenger?) {
+            say(
+              messenger,
+              'Not $done. Finish this record first.',
+              above: roomForSave,
+            );
+          }
+        }
         return true;
       } else {
         _apartIsLocked = true;
@@ -434,6 +444,7 @@ class _Apart {
   final String? category;
   final EntryType type;
   final navigator = GlobalKey<NavigatorState>();
+  final messenger = GlobalKey<ScaffoldMessengerState>();
   bool isSaved = false;
 }
 
@@ -462,6 +473,7 @@ class _ApartScreenState extends State<_ApartScreen> {
       onNotification: (_) => true,
       child: HeroControllerScope.none(
         child: ScaffoldMessenger(
+          key: widget.apart.messenger,
           child: Navigator(
             key: widget.apart.navigator,
             observers: [_closing],

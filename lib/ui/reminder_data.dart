@@ -134,7 +134,8 @@ Iterable<Map<String, Object?>> _bills(AppStore store, DateTime today) {
     // On the day itself, the one about approval says it all.
     if (before == 0 && r.asks && store.remindsOf(Reminder.waiting)) continue;
     for (final date in r.dates(
-      after: _after(today, -1),
+      // One that is set for the days before is over on the day itself.
+      after: before == 0 ? _after(today, -1) : today,
       until: _after(today, reminderDaysAhead),
     )) {
       if (_isOpen(store, r, date)) (byDate[date] ??= []).add(r);
@@ -149,9 +150,9 @@ Iterable<Map<String, Object?>> _bills(AppStore store, DateTime today) {
         _after(date, -before),
         label: 'Upcoming bills',
         link: 'recurring',
-        until: _after(date, 1),
+        until: before == 0 ? _after(date, 1) : date,
         words: [
-          for (var left = before; left >= 0; left--)
+          for (var left = before; left >= (before == 0 ? 0 : 1); left--)
             (
               from: _after(date, -left),
               title:

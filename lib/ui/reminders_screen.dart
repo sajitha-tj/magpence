@@ -83,7 +83,7 @@ class _RemindersScreenState extends State<RemindersScreen> with OneAtATime {
               children: [
                 SwitchRow(
                   'Hide amounts',
-                  'Leaves the numbers out of notifications',
+                  'Leaves out the numbers. Names such as Rent still show.',
                   value: store.hideInReminders,
                   onChanged: store.setHideInReminders,
                 ),

@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 const _channel = MethodChannel('magpence/reminders');
 
 /// Hands the phone every reminder for the days to come, and what the ones that
-/// it shows now should say. It takes away those that no longer hold.
-Future<void> updateReminders(String data) => _ask('update', data);
+/// it shows now should say. It takes away those that no longer hold. This fails
+/// when the phone couldn't do it, so that it can be tried again.
+Future<void> updateReminders(String data) =>
+    _channel.invokeMethod('update', data);
 
 /// Whether the phone lets the app send notifications. Null where there are
 /// none, as in a test.

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../data/phone_reminders.dart';
@@ -14,7 +15,7 @@ abstract class _PhoneUpdates {
   _PhoneUpdates(this._store) {
     _store.addListener(_soon);
     _life = AppLifecycleListener(onResume: _soon, onPause: _now);
-    _now();
+    unawaited(_now());
   }
 
   final AppStore _store;
@@ -31,13 +32,21 @@ abstract class _PhoneUpdates {
     _timer = Timer(const Duration(milliseconds: 300), _now);
   }
 
-  void _now() {
+  /// Never fails, as this runs before the first screen and after every change,
+  /// and the app has to work without it. What the phone has then stays as it
+  /// is, and the next change or opening of the app tries again.
+  Future<void> _now() async {
     _timer?.cancel();
-    if (!_store.isSetUp) return;
-    final data = _read(_store);
-    if (data == _last) return;
-    _last = data;
-    unawaited(_send(data));
+    try {
+      if (!_store.isSetUp) return;
+      final data = _read(_store);
+      if (data == _last) return;
+      _last = data;
+      await _send(data);
+    } catch (e) {
+      _last = null;
+      if (kDebugMode) debugPrint('$runtimeType: $e');
+    }
   }
 
   void dispose() {

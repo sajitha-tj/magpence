@@ -344,7 +344,12 @@ object Reminders {
  */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val action = intent.action ?: return
+        // The app may be open, and an error here would close it, such as when
+        // the phone has no space left.
+        runCatching { handle(context, intent.action ?: return) }
+    }
+
+    private fun handle(context: Context, action: String) {
         when (action) {
             Reminders.DUE,
             Reminders.DUE_ASLEEP,

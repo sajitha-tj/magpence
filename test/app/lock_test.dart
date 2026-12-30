@@ -688,6 +688,47 @@ void main() {
       },
     );
 
+    for (final (link, says) in [
+      (approve, 'Not approved. Finish this record first.'),
+      (skip, 'Not skipped. Finish this record first.'),
+    ]) {
+      lockTest(
+        'says so when a record that is typed is in the way: $says',
+        opened: 'add',
+        before: gym,
+        (app) async {
+          await app.keys('64');
+          await app.leave(_soon, tapping: link);
+          // Nothing is said before the unlock.
+          app
+            ..seesOnlyTheLock()
+            ..doesNotSee(says);
+          _phone.answer = 'passed';
+          await app.leave(_soon, tapping: link);
+          app
+            ..sees('Rs 64')
+            ..sees(says);
+          expect(waits(app), isTrue);
+          await app.tester.pump(const Duration(seconds: 6));
+          await app.settle();
+          app.doesNotSee(says);
+
+          // The same while the app is unlocked, and Save stays in reach.
+          await app.leave(_soon, tapping: link);
+          app.sees(says);
+          await app.tester.tap(find.text('Save'));
+          await app.settle();
+          app.sees('Saved');
+          expect(app.saved.amount, 64000);
+          await app.leave(_soon);
+          expect(waits(app), isTrue);
+
+          await app.leave(_soon, tapping: link);
+          expect(waits(app), isFalse);
+        },
+      );
+    }
+
     lockTest('adds income without unlocking', opened: 'income', (app) async {
       expect(_phone.asked, isEmpty);
       app

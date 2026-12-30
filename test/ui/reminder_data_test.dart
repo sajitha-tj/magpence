@@ -130,7 +130,7 @@ void main() {
       );
       final [first, second] = _all(store);
       expect(first['at'], '2026-12-31T09:00');
-      expect(first['until'], '2027-01-02T00:00');
+      expect(first['until'], '2027-01-01T00:00');
       expect(first['link'], 'recurring');
       expect(_buttons(first), isEmpty);
       expect(_words(first), [
@@ -139,18 +139,19 @@ void main() {
           'title': 'Rent is due tomorrow',
           'text': 'Rs 45,000 from Bank',
         },
-        {
-          'from': '2027-01-01T00:00',
-          'title': 'Rent is due today',
-          'text': 'Rs 45,000 from Bank',
-        },
       ]);
       expect(second['at'], '2027-01-31T09:00');
       await store.setRemindBefore(3);
       expect(_titles(store).first, 'Rent is due in 3 days');
       expect(_ats(store).first, '2026-12-29T09:00');
+      expect(_words(_all(store).first).map((w) => w['title']), [
+        'Rent is due in 3 days',
+        'Rent is due in 2 days',
+        'Rent is due tomorrow',
+      ]);
       await store.setRemindBefore(0);
       expect(_titles(store).first, 'Rent is due today');
+      expect(_all(store).first['until'], '2027-01-02T00:00');
       expect(_ats(store).first, '2027-01-01T09:00');
     });
 
@@ -211,13 +212,14 @@ void main() {
     _test('goes when its record was deleted', on: [Reminder.bills], (
       store,
     ) async {
+      await store.setRemindBefore(0);
       await store.saveRecurring(bill(10, id: 'r', note: 'Rent'));
       // It has added itself, and is due all the same.
-      expect(_ats(store).first, '2026-12-27T09:00');
+      expect(_ats(store).first, '2026-12-28T09:00');
       await store.moveToTrash('r-2026-12-28');
-      expect(_ats(store).first, '2027-01-27T09:00');
+      expect(_ats(store).first, '2027-01-28T09:00');
       await store.deleteForever('r-2026-12-28');
-      expect(_ats(store).first, '2027-01-27T09:00');
+      expect(_ats(store).first, '2027-01-28T09:00');
     });
 
     _test('uses the currency of the account', on: [Reminder.bills], (
@@ -333,17 +335,52 @@ void main() {
       expect(_all(store), isEmpty);
     });
 
-    _test(
-      'takes the place of a bill that is due the same day',
-      on: [Reminder.waiting, Reminder.bills],
-      (store) async {
-        await store.saveRecurring(bill(10, asks: true, start: DateTime(2027)));
-        expect(_ats(store), contains('2026-12-31T09:00'));
-        await store.setRemindBefore(0);
-        final ats = _ats(store).toList();
-        expect(ats.toSet(), hasLength(ats.length));
-      },
-    );
+    // What the phone may say about the bill on its day, 1 January.
+    List<Object?> onTheDay(AppStore store) => [
+      for (final n in _all(store))
+        if ('${n['at']}'.compareTo('2027-01-02') < 0 &&
+            '${n['until'] ?? '9'}'.compareTo('2027-01-01T00:00') > 0)
+          for (final w in _words(n)) w['title'],
+    ];
+
+    for (final before in daysBeforeChoices) {
+      _test(
+        'is the only one on the day of a bill, set to $before days before',
+        on: [Reminder.waiting, Reminder.bills],
+        (store) async {
+          await store.setRemindBefore(before);
+          await store.saveRecurring(
+            bill(10, note: 'Gym', asks: true, start: DateTime(2027)),
+          );
+          await store.saveRecurring(
+            bill(10, note: 'Rent', start: DateTime(2027)),
+          );
+          final rent = [if (before == 0) 'Rent is due today'];
+          const waits = 'Gym is waiting for approval';
+          expect(onTheDay(store), unorderedEquals([...rent, waits]));
+          // The same once the day has come and the records are made.
+          await _at(DateTime(2027, 1, 1, 8), () async {
+            await store.catchUp();
+            expect(onTheDay(store), unorderedEquals([...rent, waits]));
+          });
+        },
+      );
+    }
+
+    _test('leaves the day to the bill when it is off', on: [Reminder.bills], (
+      store,
+    ) async {
+      await store.saveRecurring(
+        bill(10, note: 'Gym', asks: true, start: DateTime(2027)),
+      );
+      expect(onTheDay(store), isEmpty);
+      await store.setRemindBefore(0);
+      expect(onTheDay(store), ['Gym is due today']);
+      await _at(DateTime(2027, 1, 1, 8), () async {
+        await store.catchUp();
+        expect(onTheDay(store), ['Gym is due today']);
+      });
+    });
   });
 
   group('Backup', () {
