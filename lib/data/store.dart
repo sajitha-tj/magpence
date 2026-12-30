@@ -144,8 +144,24 @@ class AppStore extends ChangeNotifier {
       await _refresh();
     }
     // After the ones above, as they change what the accounts held.
-    await _addInterest(today);
+    await _addInterest();
   }
+
+  static Entry _entryOf(EntryRow r, [List<String> tagIds = const []]) => Entry(
+    id: r.id,
+    type: r.type,
+    amount: r.amount,
+    accountId: r.accountId,
+    toAccountId: r.toAccountId,
+    categoryId: r.categoryId,
+    when: DateTime.parse(r.localTime),
+    note: r.note,
+    tagIds: tagIds,
+    source: r.source,
+    pending: r.pending,
+    deletedAt: r.deletedAt,
+    toAmount: r.toAmount,
+  );
 
   Future<void> _refresh() async {
     accounts = await (_db.select(
@@ -183,21 +199,7 @@ class AppStore extends ChangeNotifier {
     }
     final all = [
       for (final r in await _db.select(_db.entries).get())
-        Entry(
-          id: r.id,
-          type: r.type,
-          amount: r.amount,
-          accountId: r.accountId,
-          toAccountId: r.toAccountId,
-          categoryId: r.categoryId,
-          when: DateTime.parse(r.localTime),
-          note: r.note,
-          tagIds: tagIds[r.id] ?? const [],
-          source: r.source,
-          pending: r.pending,
-          deletedAt: r.deletedAt,
-          toAmount: r.toAmount,
-        ),
+        _entryOf(r, tagIds[r.id] ?? const []),
     ];
     records = all.where((e) => e.deletedAt == null && !e.pending).toList()
       ..sort((a, b) {
@@ -699,14 +701,13 @@ class AppStore extends ChangeNotifier {
         }
         final a = account(id);
         final done = _dateOf(a?.interestUntil);
+        final isDone =
+            done != null && !done.isBefore(yesterday) && done.isBefore(_today);
         await _writeAccount(
           id,
           AccountsCompanion(
             archived: const Value(false),
-            interestUntil:
-                a != null &&
-                    a.earnsInterest &&
-                    (done == null || done.isBefore(yesterday))
+            interestUntil: a != null && a.earnsInterest && !isDone
                 ? Value(_localDate(yesterday))
                 : const Value.absent(),
           ),
@@ -777,8 +778,10 @@ class AppStore extends ChangeNotifier {
     return d == null ? null : DateTime(d.year, d.month, d.day);
   }
 
-  static DateTime get _today {
-    final now = clock.now();
+  /// Today for interest. A phone that goes back a few hours, as after a flight
+  /// to the west, keeps the day that it had, so that nothing comes and goes.
+  DateTime get _today {
+    final now = _latestTime;
     return DateTime(now.year, now.month, now.day);
   }
 
@@ -819,63 +822,176 @@ class AppStore extends ChangeNotifier {
       );
     });
     await _refresh();
-    await _addInterest(_today);
+    await _seeTime();
+    await _addInterest();
   }
 
   Future<AccountRow?> _readAccount(String id) => (_db.select(
     _db.accounts,
   )..where((a) => a.id.equals(id))).getSingleOrNull();
 
-  /// Adds a record that waits for each period of interest that has ended.
-  Future<void> _addInterest(DateTime today) async {
-    bool isDue(Interest? i) =>
-        i != null && (i.isAhead(today) || i.ended(today).isNotEmpty);
-    final due = [
-      for (final a in accounts)
-        if (isDue(interestOf(a.id))) a.id,
-    ];
-    if (due.isEmpty) return;
-    await _db.transaction(() async {
-      for (final id in due) {
-        // The account can have changed, or have had this, a moment ago.
-        final i = _activeInterest(await _readAccount(id));
-        if (!isDue(i)) continue;
-        final ended = i!.ended(today).toList();
-        for (final period in ended) {
-          final key = _idOnDate(_interestKey(id, period), period.to);
-          final amount = _workOut(id, i, period).net;
-          final added = await (_db.select(
-            _db.entries,
-          )..where((e) => e.id.equals(key))).getSingleOrNull();
-          if (amount <= 0 || added != null) continue;
-          final to = period.to;
-          final own = category('income-interest');
-          final hasOwn = own != null && !own.archived;
-          await _putEntry(
-            Entry(
-              id: key,
-              type: EntryType.income,
-              amount: amount,
-              accountId: id,
-              categoryId: hasOwn ? own.id : otherCategory(EntryType.income),
-              note: hasOwn ? '' : 'Interest',
-              when: DateTime(to.year, to.month, to.day, 23, 59),
-              source: interestSource,
-              pending: true,
-            ),
-          );
-        }
-        await _writeAccount(
-          id,
-          AccountsCompanion(
-            interestUntil: Value(
-              _localDate(ended.lastOrNull?.to ?? i.lastBefore(today)),
-            ),
-          ),
-        );
+  /// Adds a record that waits for each period of interest that has ended. An
+  /// account for which that fails is left as it was until the next time, and
+  /// never keeps the app from opening.
+  Future<void> _addInterest() async {
+    final today = _today;
+    var isChanged = false;
+    for (final a in accounts) {
+      if (a.archived || a.interestRate == null) continue;
+      try {
+        if (!_isDue(a, _byId.values, today)) continue;
+        await _db.transaction(() => _addInterestTo(a.id, today));
+        isChanged = true;
+      } catch (e) {
+        _logInterest(e);
       }
-    });
-    await _refresh();
+    }
+    if (isChanged) await _refresh();
+  }
+
+  /// Without its text, which can have names and amounts in it.
+  void _logInterest(Object e) {
+    if (kDebugMode) debugPrint('Interest failed: ${e.runtimeType}');
+  }
+
+  /// Whether there is something to add, or to put right after the clock was
+  /// ahead.
+  bool _isDue(AccountRow a, Iterable<Entry> all, DateTime today) {
+    final saved = _interestIn(a);
+    if (saved == null) return false;
+    if (saved.isAhead(today)) return true;
+    final asked = _askedOf(a.id, all);
+    if (asked.any((x) => _isTooEarly(x, today))) return true;
+    final i = _activeInterest(a);
+    return i != null &&
+        (i.ended(today).isNotEmpty ||
+            _notAsked(i, asked, today).any((p) => p.to.isBefore(today)));
+  }
+
+  /// The interest records of an account, with their periods, whatever became of
+  /// them.
+  List<(Entry, InterestPeriod)> _askedOf(String id, Iterable<Entry> all) => [
+    for (final e in all)
+      if (e.id.startsWith('$interestSource-$id-'))
+        if (periodOfInterest(e) case final p?
+            when e.id == _idOnDate(_interestKey(id, p), p.to))
+          (e, p),
+  ];
+
+  /// Interest that waits although its last day isn't over.
+  static bool _isTooEarly((Entry, InterestPeriod) asked, DateTime today) =>
+      asked.$1.pending &&
+      asked.$1.deletedAt == null &&
+      !asked.$2.to.isBefore(today);
+
+  /// The periods up to the one that [until] is in, without the days that have
+  /// a record. Those can be ahead when the clock was.
+  Iterable<InterestPeriod> _notAsked(
+    Interest i,
+    List<(Entry, InterestPeriod)> asked,
+    DateTime until,
+  ) {
+    final days = [for (final (_, p) in asked) p];
+    return i.periods(_today, until: until).expand((p) => without(p, days));
+  }
+
+  Future<void> _addInterestTo(String id, DateTime today) async {
+    // The account can have changed, or have had this, a moment ago.
+    final a = await _readAccount(id);
+    if (a == null || a.archived) return;
+    final all = [
+      for (final r in await (_db.select(
+        _db.entries,
+      )..where((e) => e.id.like('$interestSource-%'))).get())
+        _entryOf(r),
+    ];
+    if (!_isDue(a, all, today)) return;
+    var asked = _askedOf(id, all);
+    var i = _interestIn(a)!;
+    final tooEarly = asked.where((x) => _isTooEarly(x, today)).toList();
+    if (i.isAhead(today)) {
+      final early = [
+        for (final (_, p) in asked)
+          if (!p.to.isBefore(today)) p,
+      ]..sort((a, b) => a.from.compareTo(b.from));
+      i = i.withDone(i.doneBefore(today, early.firstOrNull));
+    } else if (i.doneUntil != null) {
+      // What goes away now is asked about again.
+      for (final (_, (:from, to: _)) in tooEarly) {
+        final before = DateTime(from.year, from.month, from.day - 1);
+        if (before.isBefore(i.doneUntil!)) i = i.withDone(before);
+      }
+    }
+    for (final (e, _) in tooEarly) {
+      await (_db.delete(_db.entries)..where((t) => t.id.equals(e.id))).go();
+    }
+    asked = [
+      for (final x in asked)
+        if (!_isTooEarly(x, today)) x,
+    ];
+    if (a.earnsInterest) {
+      for (final p in _notAsked(i, asked, today).toList()) {
+        if (p.to.isBefore(today)) await _putInterest(id, i, p);
+      }
+      if (i.ended(today).lastOrNull case final last?) i = i.withDone(last.to);
+    }
+    await _writeAccount(
+      id,
+      AccountsCompanion(
+        interestUntil: Value(
+          i.doneUntil == null ? null : _localDate(i.doneUntil!),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _putInterest(String id, Interest i, InterestPeriod p) async {
+    final amount = _workOut(id, i, p).net;
+    if (amount <= 0) return;
+    final hasNone = !categories.any((c) => c.type == EntryType.income);
+    if (hasNone) await _addInterestCategory();
+    final own = category(_interestCategory);
+    final hasOwn = hasNone || own != null && !own.archived;
+    await _putEntry(
+      Entry(
+        id: _idOnDate(_interestKey(id, p), p.to),
+        type: EntryType.income,
+        amount: amount,
+        accountId: id,
+        categoryId: hasOwn
+            ? _interestCategory
+            : otherCategory(EntryType.income),
+        note: hasOwn ? '' : 'Interest',
+        when: DateTime(p.to.year, p.to.month, p.to.day, 23, 59),
+        source: interestSource,
+        pending: true,
+      ),
+    );
+  }
+
+  static const _interestCategory = 'income-interest';
+
+  /// Brings the category back that a new phone has. Only a backup that someone
+  /// changed has none for income.
+  Future<void> _addInterestCategory() async {
+    final c = starterCategories[EntryType.income]!.firstWhere(
+      (c) => 'income-${c.id}' == _interestCategory,
+    );
+    await _db
+        .into(_db.categories)
+        .insert(
+          CategoriesCompanion.insert(
+            id: _interestCategory,
+            type: EntryType.income,
+            name: c.name,
+            icon: c.icon,
+            color: c.color,
+            position: 0,
+            updatedAt: clock.now(),
+          ),
+          // Another account can have brought it back a moment ago.
+          mode: InsertMode.insertOrIgnore,
+        );
   }
 
   /// Works out the interest among [all] that waits once more, as a record can
@@ -883,18 +999,22 @@ class AppStore extends ChangeNotifier {
   Future<void> _workOutWaiting(List<Entry> all) async {
     for (final (n, e) in all.indexed) {
       if (!e.pending || e.deletedAt != null || !e.isInterest) continue;
-      final work = interestOf(e.accountId) == null ? null : workOfInterest(e);
-      if (work == null || work.net == e.amount) continue;
-      all[n] = e.copyWith(amount: work.net);
-      // One that was approved a moment ago keeps the amount it had then.
-      await (_db.update(
-        _db.entries,
-      )..where((t) => t.id.equals(e.id) & t.pending.equals(true))).write(
-        EntriesCompanion(
-          amount: Value(work.net),
-          updatedAt: Value(clock.now()),
-        ),
-      );
+      try {
+        final work = interestOf(e.accountId) == null ? null : workOfInterest(e);
+        if (work == null || work.net == e.amount) continue;
+        // One that was approved a moment ago keeps the amount it had then.
+        await (_db.update(
+          _db.entries,
+        )..where((t) => t.id.equals(e.id) & t.pending.equals(true))).write(
+          EntriesCompanion(
+            amount: Value(work.net),
+            updatedAt: Value(clock.now()),
+          ),
+        );
+        all[n] = e.copyWith(amount: work.net);
+      } catch (error) {
+        _logInterest(error);
+      }
     }
   }
 
@@ -933,7 +1053,11 @@ class AppStore extends ChangeNotifier {
     final from = i?.current(today).from;
     if (i == null || !from!.isBefore(today)) return 0;
     final yesterday = DateTime(today.year, today.month, today.day - 1);
-    return _workOut(id, i, (from: from, to: yesterday)).net;
+    final asked = [for (final (_, p) in _askedOf(id, _byId.values)) p];
+    return without((
+      from: from,
+      to: yesterday,
+    ), asked).fold(0, (sum, p) => sum + _workOut(id, i, p).net);
   }
 
   /// When [i] is added to an account next, and how much that is if the balance
@@ -951,20 +1075,21 @@ class AppStore extends ChangeNotifier {
   ) sync* {
     final i = interestOf(id);
     if (i == null) return;
-    for (final p in i.periods(_today, until: until)) {
+    for (final p in _notAsked(i, _askedOf(id, _byId.values), until)) {
       if (p.to.isAfter(until)) continue;
       if (_workOut(id, i, p).net > 0) yield (_interestKey(id, p), p);
     }
   }
 
   /// The last interest of an account that was asked about, also when that was
-  /// approved or is in the trash.
+  /// approved or is in the trash. Not one that the clock was ahead for.
   Entry? lastInterest(String id) {
     Entry? last;
     for (final e in _byId.values) {
       if (!e.isInterest || e.accountId != id) continue;
       final to = periodOfInterest(e)?.to;
       if (to != null &&
+          to.isBefore(_today) &&
           (last == null || periodOfInterest(last)!.to.isBefore(to))) {
         last = e;
       }

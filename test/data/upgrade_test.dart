@@ -1,8 +1,9 @@
 import 'dart:io';
 
 import 'package:clock/clock.dart';
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
+import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/data/database.dart';
@@ -11,8 +12,35 @@ import 'package:magpence/domain/budget.dart';
 import 'package:magpence/domain/entry.dart';
 import 'package:magpence/domain/recurring.dart';
 import 'package:magpence/domain/reminders.dart';
+// Comes with drift, and only reads the files here.
+// ignore: depend_on_referenced_packages
+import 'package:sqlite3/sqlite3.dart' show sqlite3;
 
 import '../support/app.dart';
+
+/// The database of the app itself, in a file and another isolate. It copies
+/// the files before each step of an upgrade, or fails at one.
+class _Phone extends AppDatabase {
+  _Phone(this._folder, {this.failAt}) : super(driftDatabase(name: 'magpence'));
+
+  final Directory _folder;
+  final String? failAt;
+  final copies = <Directory>[];
+
+  @override
+  Future<void> customStatement(String statement, [List<dynamic>? args]) {
+    if (failAt case final part?) {
+      if (statement.contains(part)) throw StateError('stopped');
+    } else {
+      final to = Directory('${_folder.path}/${copies.length}')..createSync();
+      for (final f in _folder.listSync().whereType<File>()) {
+        f.copySync('${to.path}/${f.uri.pathSegments.last}');
+      }
+      copies.add(to);
+    }
+    return super.customStatement(statement, args);
+  }
+}
 
 /// People update the app and must keep their records. The files in
 /// `test/fixtures` are databases as earlier versions made them. Never change
@@ -297,6 +325,136 @@ void main() {
       );
     });
   }
+
+  group('A phone that stops during', () {
+    late Directory folder;
+
+    setUp(() {
+      final messenger =
+          TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+      folder = Directory.systemTemp.createTempSync('magpence_test');
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      messenger.setMockMethodCallHandler(channel, (_) async => folder.path);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      addTearDown(() => folder.deleteSync(recursive: true));
+    });
+
+    /// The version in the file, and all rows of the tables in it.
+    (int, Map<String, List<Map<String, Object?>>>) read(File file) {
+      final raw = sqlite3.open(file.path);
+      try {
+        return (
+          raw.userVersion,
+          {
+            for (final t in raw.select(
+              "SELECT name FROM sqlite_master WHERE type = 'table'",
+            ))
+              t['name'] as String: [
+                for (final row in raw.select('SELECT * FROM "${t['name']}"'))
+                  {...row},
+              ],
+          },
+        );
+      } finally {
+        raw.close();
+      }
+    }
+
+    void hasAll(
+      Map<String, List<Map<String, Object?>>> now,
+      Map<String, List<Map<String, Object?>>> before,
+    ) {
+      for (final MapEntry(key: name, value: rows) in before.entries) {
+        expect(now[name], hasLength(rows.length), reason: name);
+        for (final (n, row) in rows.indexed) {
+          for (final MapEntry(key: column, :value) in row.entries) {
+            expect(now[name]![n][column], value, reason: '$name.$column');
+          }
+        }
+      }
+    }
+
+    /// Opens the file as it was at each step, as after the power went.
+    Future<void> openEach(
+      _Phone phone,
+      int from,
+      Map<String, List<Map<String, Object?>>> before,
+    ) async {
+      final own = File('${folder.path}/magpence.sqlite');
+      final seen = <int>{};
+      for (final copy in phone.copies) {
+        final file = File('${copy.path}/magpence.sqlite');
+        final (version, _) = read(file);
+        seen.add(version);
+        expect(version, anyOf(from, 7));
+        final db = AppDatabase(NativeDatabase(file));
+        await db.customSelect('SELECT 1').get();
+        await db.close();
+        final (after, rows) = read(file);
+        expect(after, 7);
+        hasAll(rows, before);
+      }
+      expect(seen, contains(from));
+      expect(read(own).$1, 7);
+    }
+
+    for (final (i, sql) in versions.take(6).indexed) {
+      test('the update from version ${i + 1} loses nothing', () async {
+        final file = File('${folder.path}/magpence.sqlite');
+        sqlite3.open(file.path)
+          ..execute(sql)
+          ..close();
+        final (_, before) = read(file);
+
+        // An error, after some columns were added.
+        final broken = _Phone(folder, failAt: 'interest_months');
+        await expectLater(
+          broken.customSelect('SELECT 1').get(),
+          throwsA(anything),
+        );
+        await broken.close();
+        final (version, rows) = read(file);
+        expect(version, i + 1);
+        expect(rows, before);
+
+        final db = _Phone(folder);
+        final store = AppStore(db);
+        await withClock(Clock.fixed(testNow), store.load);
+        expect(store.records, isNotEmpty);
+        await db.close();
+        hasAll(
+          {...read(file).$2}..remove('settings'),
+          {...before}..remove('settings'),
+        );
+        expect(db.copies.length, greaterThan(9));
+        // Housing isn't in these, so every row stays as it was.
+        await openEach(db, i + 1, before);
+      });
+    }
+
+    test('the first start still starts well', () async {
+      final broken = _Phone(folder, failAt: 'user_version');
+      await expectLater(
+        broken.customSelect('SELECT 1').get(),
+        throwsA(anything),
+      );
+      await broken.close();
+      final db = _Phone(folder);
+      await db.customSelect('SELECT 1').get();
+      await db.close();
+      final (version, rows) = read(File('${folder.path}/magpence.sqlite'));
+      expect(version, 7);
+      expect(rows['accounts'], hasLength(1));
+      await openEach(
+        db,
+        0,
+        rows
+          ..remove('categories')
+          ..remove('accounts'),
+      );
+      expect(db.copies.length, greaterThan(9));
+    });
+  });
 
   // An app that looked for another file would open empty after an update.
   test('an updated app opens the file the records are in', () async {

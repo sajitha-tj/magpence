@@ -351,6 +351,246 @@ void main() {
     expect(waiting().first, ('2026-12-31', 472070));
   });
 
+  group('After a clock that was ahead', () {
+    List<String> asked() => [
+      for (final e in store.waiting) e.id.substring('interest-$bank-'.length),
+    ];
+    DateTime? done() => store.savedInterest(bank)!.doneUntil;
+    const december = '2026-12-01-2026-12-31';
+    final back = DateTime(2026, 12, 30, 9);
+
+    for (final (ahead, months) in [
+      (DateTime(2027, 1, 5), 1),
+      (DateTime(2027, 3, 5), 1),
+      (DateTime(2099, 5, 5), 1),
+      (DateTime(2099, 5, 5), 3),
+      (DateTime(2099, 5, 5), 12),
+    ]) {
+      test('$ahead, every $months, it starts over', () async {
+        await turnOn(seven(months: months));
+        await openOn(ahead);
+        expect(asked(), isNotEmpty);
+        await openOn(back);
+        expect(asked(), isEmpty);
+        final ended = switch (months) {
+          1 => DateTime(2026, 11, 30),
+          3 => DateTime(2026, 9, 30),
+          _ => DateTime(2025, 12, 31),
+        };
+        expect(done(), ended);
+        await openOn(DateTime(2027));
+        await openOn(DateTime(2027));
+        expect(asked(), hasLength(1));
+        expect(asked().single, endsWith('2026-12-31'));
+      });
+    }
+
+    for (final ahead in [DateTime(2027, 3, 5), DateTime(2099, 5, 5)]) {
+      test('$ahead, another day loses and repeats nothing', () async {
+        await turnOn();
+        await openOn(ahead);
+        await on(ahead, () => store.saveInterest(bank, seven(day: 10)));
+        await openOn(back);
+        expect(asked(), ['2026-12-01-2026-12-10']);
+        await openOn(DateTime(2027, 1, 11));
+        expect(asked(), ['2026-12-01-2026-12-10', '2026-12-11-2027-01-10']);
+      });
+    }
+
+    test('what was approved or skipped is not asked again', () async {
+      await turnOn();
+      await openOn(DateTime(2027, 4, 5));
+      final [dec, jan, feb, mar] = asked();
+      final ahead = DateTime(2027, 4, 5);
+      await on(ahead, () => store.approve('interest-$bank-$jan'));
+      await on(ahead, () => store.moveToTrash('interest-$bank-$feb'));
+      await openOn(back);
+      expect(asked(), isEmpty);
+      expect(done(), DateTime(2026, 11, 30));
+      await openOn(DateTime(2027));
+      expect(asked(), [dec]);
+      await openOn(DateTime(2027, 3, 1));
+      expect(asked(), [dec]);
+      await on(DateTime(2027, 3, 1), () async {
+        expect(store.lastInterest(bank)!.id, endsWith(feb));
+        expect(
+          [
+            for (final (_, p) in store.interestToCome(
+              bank,
+              DateTime(2027, 4, 1),
+            ))
+              p.to,
+          ],
+          [DateTime(2027, 3, 31)],
+        );
+      });
+      await openOn(ahead);
+      expect(asked(), [dec, mar]);
+    });
+
+    test('nor are its days with another choice', () async {
+      await turnOn();
+      final ahead = DateTime(2027, 3, 5);
+      await openOn(ahead);
+      final jan = store.waiting[1].id;
+      await on(ahead, () => store.approve(jan));
+      await openOn(back);
+      await on(back, () => store.saveInterest(bank, seven(day: 10)));
+      expect(asked(), ['2026-12-01-2026-12-10']);
+      await openOn(DateTime(2027, 1, 11));
+      expect(asked().last, '2026-12-11-2026-12-31');
+      await on(DateTime(2027, 1, 20), () async {
+        expect(store.earnedSoFar(bank), 0);
+      });
+      await openOn(DateTime(2027, 2, 11));
+      expect(asked().last, '2027-02-01-2027-02-10');
+      expect(asked(), hasLength(3));
+    });
+
+    test('it goes away while interest is off, and comes later', () async {
+      await turnOn();
+      final ahead = DateTime(2027, 3, 5);
+      await openOn(ahead);
+      await on(ahead, () => store.saveInterest(bank, null));
+      await openOn(back);
+      expect(asked(), isEmpty);
+      await on(back, () => store.saveInterest(bank, seven()));
+      await openOn(DateTime(2027));
+      expect(asked(), [december]);
+    });
+
+    test('an undo of one that was ahead neither stays nor doubles', () async {
+      await turnOn();
+      final ahead = DateTime(2027, 2, 5);
+      await openOn(ahead);
+      final jan = store.waiting.last.id;
+      await on(ahead, () => store.approve(jan));
+      await openOn(back);
+      await on(back, () => store.unapprove(jan));
+      await openOn(back);
+      expect(asked(), isEmpty);
+      await openOn(DateTime(2027, 2));
+      expect(asked(), [december, '2027-01-01-2027-01-31']);
+    });
+
+    test('one that was far behind asks about nothing old', () async {
+      await turnOn();
+      await openOn(DateTime(2027, 2, 5));
+      final [dec, jan] = asked();
+      await on(
+        DateTime(2027, 2, 5),
+        () => store.deleteForever('interest-$bank-$dec'),
+      );
+      await openOn(DateTime(1970, 1, 1, 0, 5));
+      await openOn(DateTime(2027, 2, 5));
+      expect(asked(), [jan]);
+    });
+
+    test('a few hours change nothing', () async {
+      await turnOn();
+      await openOn(DateTime(2027, 1, 1, 0, 5));
+      final e = store.waiting.single;
+      Future<void> same() async {
+        expect(asked(), [december]);
+        expect(store.waiting.single.amount, e.amount);
+        expect(done(), DateTime(2026, 12, 31));
+      }
+
+      // Midnight again, then the longest flight to the west there is.
+      for (final time in [
+        DateTime(2026, 12, 31, 23, 55),
+        DateTime(2027, 1, 1, 0, 6),
+        DateTime(2026, 12, 30, 22, 30),
+        DateTime(2026, 12, 31, 12),
+        DateTime(2027, 1, 1, 0, 1),
+        DateTime(2027, 1, 2),
+      ]) {
+        await openOn(time);
+        await same();
+      }
+      // The same with a setting that is saved in between.
+      await on(
+        DateTime(2027, 1, 2, 1),
+        () => store.saveInterest(bank, seven()),
+      );
+      await on(DateTime(2027, 1, 1, 5), store.catchUp);
+      await same();
+    });
+  });
+
+  group('An error', () {
+    test('in one account leaves only that one out, until it is gone', () async {
+      await on(testNow, () async {
+        await store.saveAccount(
+          name: 'Other',
+          icon: 'bank',
+          openingBalance: 50000000,
+        );
+        await store.saveInterest(store.accounts.last.id, seven());
+      });
+      await turnOn();
+      // A trigger fails the record of one account, after others were made.
+      await db.customStatement(
+        "CREATE TRIGGER broken BEFORE INSERT ON entries WHEN NEW.id LIKE "
+        "'interest-$bank-2027-01%' BEGIN SELECT RAISE(ABORT, 'no'); END",
+      );
+      final february = DateTime(2027, 2, 2);
+      await openOn(february);
+      expect(store.waiting.any((e) => e.accountId == bank), isFalse);
+      expect(store.waiting, hasLength(2));
+      expect(store.interestOf(bank)!.doneUntil, isNull);
+      await on(february, () async {
+        await store.saveEntry(record(5, id: 'x'));
+        await store.approve(store.pending.first.id);
+        await store.saveInterest(bank, seven(tax: 0));
+      });
+      expect(store.records.any((e) => e.id == 'x'), isTrue);
+      await db.customStatement('DROP TRIGGER broken');
+      await openOn(february);
+      expect(store.waiting.where((e) => e.accountId == bank), hasLength(2));
+    });
+
+    test('while it is worked out again keeps the amount', () async {
+      await turnOn();
+      await openOn(DateTime(2027));
+      await db.customStatement(
+        "CREATE TRIGGER broken BEFORE UPDATE ON entries WHEN NEW.id LIKE "
+        "'interest-%' AND NEW.amount != OLD.amount "
+        "BEGIN SELECT RAISE(ABORT, 'no'); END",
+      );
+      await on(DateTime(2027), () async {
+        await store.moveToTrash('deposit');
+        expect(store.waiting.single.amount, 472070);
+        await db.customStatement('DROP TRIGGER broken');
+        await store.saveEntry(record(1, id: 'x'));
+        expect(store.waiting.single.amount, lessThan(472070));
+      });
+    });
+
+    test('does not come from a backup without income categories', () async {
+      await turnOn();
+      final f = jsonDecode(
+        (await store.makeBackup()).toText(),
+      ) as Map<String, dynamic>;
+      final tables = f['tables'] as Map;
+      (tables['categories'] as List).removeWhere(
+        (c) => (c as Map)['type'] == 'income',
+      );
+      (tables['entries'] as List).clear();
+      store = await on(testNow, newStore);
+      await on(DateTime(2027), () async {
+        await store.restoreBackup(
+          store.readBackup(jsonEncode(f)),
+          fromFile: true,
+        );
+      });
+      final e = store.waiting.single;
+      expect(store.category(e.categoryId)!.name, 'Interest');
+      await on(DateTime(2027), () => store.approve(e.id));
+      expect(store.waiting, isEmpty);
+    });
+  });
+
   group('A backup', () {
     Future<Map<String, dynamic>> file() async =>
         jsonDecode((await store.makeBackup()).toText()) as Map<String, dynamic>;

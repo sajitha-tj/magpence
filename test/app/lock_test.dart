@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:magpence/app.dart';
 import 'package:magpence/data/backup.dart';
 import 'package:magpence/data/store.dart';
 import 'package:magpence/domain/entry.dart';
+import 'package:magpence/domain/interest.dart';
 import 'package:magpence/ui/app_lock.dart';
 import 'package:magpence/ui/theme.dart';
 import 'package:material_ui/material_ui.dart';
@@ -728,6 +730,46 @@ void main() {
         },
       );
     }
+
+    lockTest(
+      'says so too when interest can’t be opened',
+      opened: 'add',
+      before: (store) async {
+        await store.saveAccount(
+          name: 'Savings',
+          icon: 'bank',
+          openingBalance: 100000000,
+        );
+        final id = store.accounts.last.id;
+        await store.saveInterest(id, Interest(rate: 7000, since: testNow));
+      },
+      (app) async {
+        final id = app.store.accounts.last.id;
+        final link = 'interest:interest-$id-2026-12-01:2026-12-31';
+        const says = 'Not opened. Finish this record first.';
+        await withClock(Clock.fixed(DateTime(2027, 1, 1, 9)), () async {
+          await app.keys('64');
+          await app.leave(_soon, tapping: link);
+          app
+            ..seesOnlyTheLock()
+            ..doesNotSee(says);
+          _phone.answer = 'passed';
+          for (var i = 0; i < 2; i++) {
+            await app.leave(_soon, tapping: link);
+            app
+              ..sees('Rs 64')
+              ..sees(says)
+              ..doesNotSee('Interest on Savings');
+          }
+          await app.tester.tap(find.text('Save'));
+          await app.settle();
+          expect(app.saved.amount, 64000);
+          await app.leave(_soon, tapping: link);
+          app.sees('Interest on Savings');
+          expect(app.store.pending, hasLength(1));
+        });
+      },
+    );
 
     lockTest('adds income without unlocking', opened: 'income', (app) async {
       expect(_phone.asked, isEmpty);

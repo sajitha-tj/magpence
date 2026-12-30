@@ -102,8 +102,43 @@ class Interest {
   }
 
   /// Whether the clock was ahead when this was saved, so that [doneUntil] has to
-  /// be put right.
-  bool isAhead(DateTime today) => (doneUntil ?? since).isAfter(today);
+  /// be put right. Before [since] nobody can tell which of the two is wrong, and
+  /// [periods] copes with both.
+  bool isAhead(DateTime today) =>
+      !since.isAfter(today) && !(doneUntil?.isBefore(today) ?? true);
+
+  /// The day to go back to after that. [first] is the first period that was
+  /// asked about too early. It tells how interest was added back then, as that
+  /// can have been changed since.
+  DateTime doneBefore(DateTime today, InterestPeriod? first) {
+    if (first == null) return lastBefore(today);
+    final (:from, :to) = first;
+    final before = _dayBefore(from);
+    if (before.isBefore(today)) return before;
+    final isLastDay = from.day == 1 && _dayAfter(to).day == 1;
+    final then = Interest(
+      rate: rate,
+      months: (to.year - before.year) * 12 + to.month - before.month,
+      day: isLastDay ? null : to.day,
+      month: to.month,
+      since: since,
+    );
+    return (interestMonths.containsKey(then.months) ? then : this).lastBefore(
+      today,
+    );
+  }
+
+  /// The same choices with other days dealt with.
+  Interest withDone(DateTime day) => Interest(
+    rate: rate,
+    tax: tax,
+    months: months,
+    day: this.day,
+    month: month,
+    lowest: lowest,
+    since: since,
+    doneUntil: day,
+  );
 
   /// The ones whose last day is over.
   Iterable<InterestPeriod> ended(DateTime today) =>
@@ -139,7 +174,26 @@ class Interest {
       '${interestMonths[months]?.toLowerCase() ?? '$months months'}';
 }
 
+/// The parts of [p] that are in none of [others].
+Iterable<InterestPeriod> without(
+  InterestPeriod p,
+  Iterable<InterestPeriod> others,
+) sync* {
+  var from = p.from;
+  for (final o in others.toList()..sort((a, b) => a.from.compareTo(b.from))) {
+    if (o.to.isBefore(from)) continue;
+    if (o.from.isAfter(p.to)) break;
+    if (o.from.isAfter(from)) {
+      yield (from: from, to: _dayBefore(o.from));
+    }
+    from = _dayAfter(o.to);
+  }
+  if (!from.isAfter(p.to)) yield (from: from, to: p.to);
+}
+
 DateTime _dayAfter(DateTime d) => DateTime(d.year, d.month, d.day + 1);
+
+DateTime _dayBefore(DateTime d) => DateTime(d.year, d.month, d.day - 1);
 
 // In UTC, where every day has 24 hours.
 int _daysBetween(DateTime a, DateTime b) => DateTime.utc(

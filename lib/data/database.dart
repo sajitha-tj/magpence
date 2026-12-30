@@ -306,11 +306,11 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) async {
+    onCreate: (m) => _allOrNothing(() async {
       await m.createAll();
       await _addStarterRows();
-    },
-    onUpgrade: (m, from, _) async {
+    }),
+    onUpgrade: (m, from, _) => _allOrNothing(() async {
       if (from < 2) {
         await m.addColumn(entries, entries.pending);
         await m.createTable(budgets);
@@ -352,9 +352,18 @@ class AppDatabase extends _$AppDatabase {
           await m.addColumn(accounts, column);
         }
       }
-    },
+    }),
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
+
+  /// Runs [steps] and writes down the new version in one transaction, so that a
+  /// phone that stops halfway finds the database as it was. Drift only writes
+  /// the version afterwards, which then changes nothing.
+  Future<void> _allOrNothing(Future<void> Function() steps) =>
+      transaction(() async {
+        await steps();
+        await customStatement('PRAGMA user_version = $schemaVersion');
+      });
 
   /// Version 3 calls this category Rent. One that the person has named
   /// themselves keeps its name, and nobody ends up with two called Rent.
