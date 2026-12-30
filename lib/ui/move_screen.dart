@@ -151,6 +151,8 @@ class _MoveScreenState extends State<MoveScreen> with OneAtATime {
 
   /// Fills in what arrives, from the rates that there are.
   void _workOut() {
+    // A rate can come from the records, which nobody may see while it's locked.
+    if (context.addsApart != null) return _received.clear();
     final sent = _sentAmount;
     double? worth(Currency c) =>
         c.code == _store.currency.code ? 1 : _store.rateOf(c.code)?.value;

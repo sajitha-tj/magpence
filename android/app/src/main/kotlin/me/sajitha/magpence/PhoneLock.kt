@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams
+import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
@@ -234,7 +235,17 @@ class PhoneLock(private val activity: Activity, private val files: FilePicker) :
         if (on == (backGuard != null)) return
         val dispatcher = activity.onBackInvokedDispatcher
         if (on) {
-            val guard = OnBackInvokedCallback { channel?.invokeMethod("goBack", null) }
+            val guard = OnBackInvokedCallback {
+                // The keyboard closes first, as it does everywhere else. It
+                // would hear of this itself, if this didn't come before it.
+                val window = activity.window
+                val keyboard = WindowInsets.Type.ime()
+                if (window.decorView.rootWindowInsets?.isVisible(keyboard) == true) {
+                    window.insetsController?.hide(keyboard)
+                } else {
+                    channel?.invokeMethod("goBack", null)
+                }
+            }
             dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, guard)
             backGuard = guard
         } else {

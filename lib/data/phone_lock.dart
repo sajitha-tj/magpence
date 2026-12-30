@@ -7,10 +7,11 @@ const _channel = MethodChannel('magpence/lock');
 enum LockAnswer { passed, cancelled, none }
 
 /// Something that the app opened on top of itself. Coming back from it isn't
-/// coming back to the app, unless it took far longer than it needs.
+/// coming back to the app, unless it took longer than [allowed]. That is short,
+/// as whoever closes it before then is in the app without unlocking.
 enum Errand {
   prompt(Duration(minutes: 1)),
-  picker(Duration(minutes: 15));
+  picker(Duration(minutes: 2));
 
   const Errand(this.allowed);
 

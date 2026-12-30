@@ -246,7 +246,11 @@ void main() {
       await app.store.setLockAfter(0);
       await app.tab('Settings');
       await app.tap('Backup');
-      await app.leave(const Duration(minutes: 10), errand: 'picker');
+      await app.leave(const Duration(seconds: 119), errand: 'picker');
+      app.doesNotSee(_locked);
+      // A longer time that the person picked counts for this too.
+      await app.store.setLockAfter(5);
+      await app.leave(const Duration(minutes: 4), errand: 'picker');
       app.doesNotSee(_locked);
       await app.tap('Restore a backup');
       app.sees('In this backup');
@@ -266,7 +270,7 @@ void main() {
           )
           .onPressed!;
       await app.leave(
-        const Duration(hours: 1),
+        const Duration(minutes: 2),
         errand: 'picker',
         whileAway: restore,
       );
@@ -360,6 +364,13 @@ void main() {
         await app.tap(find.text('From'));
         expect(find.textContaining('4,321'), findsNothing);
         await app.pressBack();
+        // Nor the rate that is known, or an amount worked out with it.
+        app.sees('330');
+        expect(find.textContaining('You pay'), findsNothing);
+        final arrives = app.field('Received (\$)');
+        expect(app.tester.widget<TextField>(arrives).controller!.text, isEmpty);
+        await app.tester.enterText(arrives, '1');
+        await app.settle();
         await app.tap('Save');
         app.seesOnlyTheLock();
         expect(_phone.left, ['Saved']);

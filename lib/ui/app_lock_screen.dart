@@ -117,7 +117,8 @@ class _AppLockScreenState extends State<AppLockScreen> with OneAtATime {
                   ),
                   SwitchRow(
                     'Add without unlocking',
-                    'From a quick add widget',
+                    'From a quick add widget. Shows account, category and tag '
+                        'names, but no amounts.',
                     value: store.addWithoutUnlocking,
                     onChanged: store.setAddWithoutUnlocking,
                   ),
