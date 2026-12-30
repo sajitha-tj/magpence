@@ -709,6 +709,21 @@ class AppStore extends ChangeNotifier {
     await _refresh();
   }
 
+  /// Puts the accounts [ids] in this order. They share out the places that they
+  /// have now, so the others, such as the archived ones, keep theirs.
+  Future<void> reorderAccounts(List<String> ids) async {
+    final places = [
+      for (final a in accounts)
+        if (ids.contains(a.id)) a.position,
+    ];
+    await _db.transaction(() async {
+      for (final (i, id) in ids.indexed) {
+        await _writeAccount(id, AccountsCompanion(position: Value(places[i])));
+      }
+    });
+    await _refresh();
+  }
+
   Future<void> _writeAccount(String id, AccountsCompanion change) =>
       (_db.update(_db.accounts)..where((a) => a.id.equals(id))).write(
         change.copyWith(updatedAt: Value(clock.now())),

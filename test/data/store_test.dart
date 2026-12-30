@@ -189,6 +189,34 @@ void main() {
       expect(store.balanceOf(cash), 7000);
     });
 
+    test('keep the order they are put in, and a new one goes last', () async {
+      List<String> names() => [for (final a in store.activeAccounts) a.name];
+      final bank = await addBank();
+      await store.saveAccount(name: 'Card', icon: 'card', openingBalance: 0);
+      final card = store.accounts.last.id;
+      await store.reorderAccounts([card, cash, bank]);
+      expect(names(), ['Card', 'Cash', 'Bank']);
+      expect(store.ordinaryAccounts.first.id, card);
+      await store.saveAccount(name: 'Purse', icon: 'coins', openingBalance: 0);
+      expect(names(), ['Card', 'Cash', 'Bank', 'Purse']);
+      await store.load();
+      expect(names(), ['Card', 'Cash', 'Bank', 'Purse']);
+    });
+
+    test('leave an archived one in its place when they are moved', () async {
+      final bank = await addBank();
+      await store.saveAccount(name: 'Card', icon: 'card', openingBalance: 0);
+      final card = store.accounts.last.id;
+      await store.archiveAccount(bank);
+      final before = store.account(bank);
+      await store.reorderAccounts([card, cash]);
+      expect(store.account(bank), before);
+      expect([for (final a in store.accounts) a.id], [card, bank, cash]);
+      expect({for (final a in store.accounts) a.position}, hasLength(3));
+      await store.useAgain([bank]);
+      expect([for (final a in store.activeAccounts) a.id], [card, bank, cash]);
+    });
+
     test('the last one used is offered next, unless archived', () async {
       final bank = await addBank();
       expect(store.defaultAccount.id, cash);
@@ -384,6 +412,7 @@ void main() {
         openingBalance: 0,
       ),
     );
+    await dated('accounts', cash, () => store.reorderAccounts([cash]));
     await dated('accounts', cash, () => store.archiveAccount(cash));
   });
 

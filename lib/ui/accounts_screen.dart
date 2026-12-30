@@ -16,13 +16,37 @@ import 'separate_account_screen.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-class AccountsScreen extends StatelessWidget {
+class AccountsScreen extends StatefulWidget {
   const AccountsScreen({super.key});
+
+  @override
+  State<AccountsScreen> createState() => _AccountsScreenState();
+}
+
+class _AccountsScreenState extends State<AccountsScreen> {
+  /// The new order while it is saved, so a dropped row doesn't jump back.
+  List<String>? _order;
+
+  Future<void> _move(List<AccountRow> active, int from, int to) async {
+    final ids = [for (final a in active) a.id];
+    ids.insert(to, ids.removeAt(from));
+    setState(() => _order = ids);
+    try {
+      await context.readStore.reorderAccounts(ids);
+    } finally {
+      // Another row can have been dropped meanwhile.
+      if (mounted && _order == ids) setState(() => _order = null);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final store = context.store;
     final active = store.activeAccounts;
+    if (_order case final order?) {
+      active.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    }
+    final canMove = active.length > 1;
     final archived = store.accounts.where((a) => a.archived).toList();
     final total = active
         .where((a) => !a.separate)
@@ -33,7 +57,8 @@ class AccountsScreen extends StatelessWidget {
       MaterialPageRoute<void>(builder: (_) => screen),
     );
 
-    Widget row(AccountRow a) => LinkRow(
+    Widget row(AccountRow a, {bool ownPlace = true}) => LinkRow(
+      ownPlace: ownPlace,
       leading: IconBadge(a.icon, context.colors.link),
       title: a.name,
       subtitle: a.separate ? 'Kept separate' : null,
@@ -57,108 +82,167 @@ class AccountsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Accounts')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          children: [
-            Panel(
-              color: context.colors.hero,
-              padding: const EdgeInsets.all(20),
-              gap: 4,
-              children: [
-                Text(
-                  'Total balance',
-                  style: TextStyle(color: context.colors.heroMute),
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              sliver: SliverToBoxAdapter(
+                child: Panel(
+                  color: context.colors.hero,
+                  padding: const EdgeInsets.all(20),
+                  gap: 4,
+                  children: [
+                    Text(
+                      'Total balance',
+                      style: TextStyle(color: context.colors.heroMute),
+                    ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        formatMoney(total, store.currency),
+                        style: TextStyle(
+                          fontSize: 38,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -1.1,
+                          color: context.colors.heroInk,
+                        ),
+                      ),
+                    ),
+                    if (separateTotal(store) case (
+                      final separate,
+                      final all,
+                    )) ...[
+                      Divider(
+                        height: 22,
+                        color: context.colors.heroMute.withValues(alpha: 0.3),
+                      ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 12,
+                        children: [
+                          for (final (label, amount) in [
+                            ('Kept separate', separate),
+                            ('All together', all),
+                          ])
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 5,
+                                children: [
+                                  Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: context.colors.heroFaint,
+                                    ),
+                                  ),
+                                  FitAmount(
+                                    Text(
+                                      amount,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        color: context.colors.heroInk,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
                 ),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    formatMoney(total, store.currency),
-                    style: TextStyle(
-                      fontSize: 38,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -1.1,
-                      color: context.colors.heroInk,
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: DecoratedSliver(
+                decoration: BoxDecoration(
+                  color: context.colors.card,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                sliver: SliverPadding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  sliver: SliverReorderableList(
+                    itemCount: active.length,
+                    onReorderItem: (from, to) => _move(active, from, to),
+                    proxyDecorator: (child, _, _) => Material(
+                      color: context.colors.bar,
+                      elevation: 8,
+                      shadowColor: Colors.black,
+                      borderRadius: BorderRadius.circular(14),
+                      child: child,
+                    ),
+                    itemBuilder: (_, i) => ReorderableDelayedDragStartListener(
+                      key: ValueKey(active[i].id),
+                      index: i,
+                      enabled: canMove,
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          // The list says how to move a row, and has to say it
+                          // in the place of the row itself.
+                          child: row(active[i], ownPlace: false),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-                if (separateTotal(store) case (final separate, final all)) ...[
-                  Divider(
-                    height: 22,
-                    color: context.colors.heroMute.withValues(alpha: 0.3),
-                  ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 12,
-                    children: [
-                      for (final (label, amount) in [
-                        ('Kept separate', separate),
-                        ('All together', all),
-                      ])
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            spacing: 5,
-                            children: [
-                              Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: context.colors.heroFaint,
-                                ),
-                              ),
-                              FitAmount(
-                                Text(
-                                  amount,
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    color: context.colors.heroInk,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (canMove)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+                        child: Text(
+                          'Hold an account to move it.',
+                          style: context.muted,
                         ),
+                      ),
+                    for (final c in store.otherCurrencies)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => open(const CurrencyScreen()),
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          alignment: Alignment.centerLeft,
+                          child: Text(rateLine(store, c), style: context.muted),
+                        ),
+                      ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: () => editAccount(context, null),
+                      child: const Text('Add an account'),
+                    ),
+                    if (archived.isNotEmpty) ...[
+                      const SizedBox(height: 24),
+                      Text('Archived', style: context.title),
+                      const SizedBox(height: 8),
+                      Panel(
+                        gap: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
+                        ),
+                        children: [for (final a in archived) row(a)],
+                      ),
                     ],
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 12),
-            Panel(
-              gap: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              children: [for (final a in active) row(a)],
-            ),
-            for (final c in store.otherCurrencies)
-              InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => open(const CurrencyScreen()),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  alignment: Alignment.centerLeft,
-                  child: Text(rateLine(store, c), style: context.muted),
+                  ],
                 ),
               ),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: () => editAccount(context, null),
-              child: const Text('Add an account'),
             ),
-            if (archived.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              Text('Archived', style: context.title),
-              const SizedBox(height: 8),
-              Panel(
-                gap: 0,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 4,
-                ),
-                children: [for (final a in archived) row(a)],
-              ),
-            ],
           ],
         ),
       ),
@@ -651,12 +735,16 @@ class IconPicker extends StatelessWidget {
     required this.selected,
     required this.color,
     required this.onPick,
+    this.selectedKey,
   });
 
   final List<String> icons;
   final String selected;
   final Color color;
   final ValueChanged<String> onPick;
+
+  /// Finds the icon that is picked, to scroll to it.
+  final Key? selectedKey;
 
   @override
   Widget build(BuildContext context) => Wrap(
@@ -665,7 +753,8 @@ class IconPicker extends StatelessWidget {
     children: [
       for (final icon in icons)
         Semantics(
-          label: '$icon icon',
+          key: icon == selected ? selectedKey : null,
+          label: '${spokenName(icon)} icon',
           selected: icon == selected,
           button: true,
           child: InkWell(

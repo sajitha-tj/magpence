@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
@@ -141,6 +143,31 @@ class _CategoryFormState extends State<_CategoryForm>
   late int _color = widget.category?.color ?? _swatches.last;
   String? _error;
 
+  final _iconKey = GlobalKey();
+
+  /// Whether there is an icon to scroll to: the one in use, or one picked here.
+  late bool _findIcon = widget.category != null;
+
+  /// Whether the icons scrolled on their own when this was last laid out.
+  bool? _fits;
+
+  /// Whether there is room for the icons to scroll between the colours and the
+  /// buttons. If not, the whole form scrolls. The rest is measured roughly, and
+  /// what that is off by comes out of the room for the icons.
+  bool _listFits(BuildContext context, BoxConstraints box) {
+    final line = MediaQuery.textScalerOf(context).scale(20);
+    final inRow = max(1, (box.maxWidth + 4) ~/ 52);
+    final colours = (_swatches.length / inRow).ceil() * 48;
+    // The name with an error below it, two buttons, and the gaps.
+    final rest = (line * 2 + 32) + colours + 2 * max(48, line + 24) + 72;
+    return box.maxHeight - rest >= 160;
+  }
+
+  void _scrollToIcon() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    final icon = _iconKey.currentContext;
+    if (icon != null) Scrollable.ensureVisible(icon, alignment: 0.5);
+  });
+
   @override
   void dispose() {
     _name.dispose();
@@ -235,80 +262,133 @@ class _CategoryFormState extends State<_CategoryForm>
   Widget build(BuildContext context) {
     final category = widget.category;
     final last = context.store.activeCategories(widget.type).length == 1;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 12,
-        children: [
-          TextField(
-            controller: _name,
-            maxLength: 30,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(
-              labelText: 'Name',
-              counterText: '',
-              errorText: _error,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final fits = _listFits(context, box);
+        if (fits != _fits) {
+          // Editing starts at the icon in use. When the list gets its own
+          // scrolling back, such as after typing, it starts at the top again.
+          if (_findIcon && (_fits == null || fits)) _scrollToIcon();
+          _fits = fits;
+        }
+        // The same widgets either way, so the name keeps the keyboard when
+        // that takes the room of the list.
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: fits ? box.maxHeight : double.infinity,
             ),
-          ),
-          Wrap(
-            spacing: 4,
-            children: [
-              for (final (i, value) in _swatches.indexed)
-                Semantics(
-                  label: 'Colour ${i + 1}',
-                  selected: value == _color,
-                  button: true,
-                  child: InkResponse(
-                    onTap: () => setState(() => _color = value),
-                    child: SizedBox.square(
-                      dimension: 48,
-                      child: Center(
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: Color(value),
-                            shape: BoxShape.circle,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                const SizedBox.shrink(),
+                TextField(
+                  controller: _name,
+                  maxLength: 30,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    labelText: 'Name',
+                    counterText: '',
+                    errorText: _error,
+                  ),
+                ),
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    for (final (i, value) in _swatches.indexed)
+                      Semantics(
+                        label: 'Colour ${i + 1}',
+                        selected: value == _color,
+                        button: true,
+                        child: InkResponse(
+                          onTap: () => setState(() => _color = value),
+                          child: SizedBox.square(
+                            dimension: 48,
+                            child: Center(
+                              child: Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: Color(value),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: value == _color
+                                    ? const Center(
+                                        child: MagIcon(
+                                          'check',
+                                          size: 20,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                            ),
                           ),
-                          child: value == _color
-                              ? const Center(
-                                  child: MagIcon(
-                                    'check',
-                                    size: 20,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : null,
                         ),
                       ),
+                  ],
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  flex: fits ? 1 : 0,
+                  child: SingleChildScrollView(
+                    physics: fits ? null : const NeverScrollableScrollPhysics(),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 8,
+                      children: [
+                        for (final (i, MapEntry(key: name, value: icons))
+                            in iconGroups.entries.indexed) ...[
+                          if (i > 0) const SizedBox.shrink(),
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              name,
+                              style: context.muted.copyWith(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          IconPicker(
+                            icons: icons,
+                            selected: _icon,
+                            selectedKey: _iconKey,
+                            color: Color(_color),
+                            onPick: (icon) => setState(() {
+                              _icon = icon;
+                              _findIcon = true;
+                            }),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ),
-            ],
-          ),
-          IconPicker(
-            icons: pickableIcons,
-            selected: _icon,
-            color: Color(_color),
-            onPick: (icon) => setState(() => _icon = icon),
-          ),
-          FilledButton(onPressed: () => once(_save), child: const Text('Save')),
-          if (category != null && category.archived)
-            TextButton(
-              onPressed: () => once(_restore),
-              child: const Text('Use this category again'),
-            )
-          else if (category != null && !last)
-            TextButton(
-              onPressed: () => once(_remove),
-              style: TextButton.styleFrom(
-                foregroundColor: context.colors.expense,
-              ),
-              child: const Text('Remove category'),
+                FilledButton(
+                  onPressed: () => once(_save),
+                  child: const Text('Save'),
+                ),
+                if (category != null && category.archived)
+                  TextButton(
+                    onPressed: () => once(_restore),
+                    child: const Text('Use this category again'),
+                  )
+                else if (category != null && !last)
+                  TextButton(
+                    onPressed: () => once(_remove),
+                    style: TextButton.styleFrom(
+                      foregroundColor: context.colors.expense,
+                    ),
+                    child: const Text('Remove category'),
+                  ),
+              ],
             ),
-        ],
-      ),
+          ),
+        );
+      },
     );
   }
 }

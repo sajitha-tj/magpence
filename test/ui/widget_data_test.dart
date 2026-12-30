@@ -157,9 +157,19 @@ void main() {
     expect(names(), ['Transport', 'Groceries', 'Health', 'Shopping']);
   });
 
+  test('offers every icon once, each with a drawing of its own', () {
+    final offered = [for (final group in iconGroups.values) ...group];
+    expect(offered, hasLength(94));
+    expect(offered.toSet(), hasLength(94));
+    // One without a drawing would get that of the tag.
+    expect(offered.map(iconLines).toSet(), hasLength(94));
+    expect(accountIcons.map(iconLines).toSet(), hasLength(8));
+    expect(offered.map(spokenName).toSet(), hasLength(94));
+  });
+
   test('turns every icon into lines that Android can draw', () {
     final part = RegExp(r'^([ML]-?[\d.]+,-?[\d.]+|C(-?[\d.]+,){5}-?[\d.]+|Z)$');
-    for (final icon in pickableIcons) {
+    for (final icon in iconGroups.values.expand((g) => g)) {
       final parts = iconLines(icon).split(' ');
       expect(parts.first, startsWith('M'), reason: icon);
       expect(parts, everyElement(matches(part)), reason: icon);

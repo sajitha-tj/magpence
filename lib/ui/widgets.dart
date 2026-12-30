@@ -422,6 +422,7 @@ class LinkRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.trailing,
+    this.ownPlace = true,
     required this.onTap,
   });
 
@@ -429,12 +430,15 @@ class LinkRow extends StatelessWidget {
   final String title;
   final String? subtitle;
   final Widget? trailing;
+
+  /// Whether it makes its own place for a screen reader, which would else take
+  /// the whole panel. Not needed where the list around it already does.
+  final bool ownPlace;
   final VoidCallback onTap;
 
   @override
-  // Its own place for a screen reader, which would else take the whole panel.
   Widget build(BuildContext context) => Semantics(
-    container: true,
+    container: ownPlace,
     child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),

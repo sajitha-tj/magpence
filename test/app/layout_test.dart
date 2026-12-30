@@ -181,6 +181,54 @@ void main() {
       await form('Choose tags');
     });
 
+    appTest('the icons can be reached on $name', size: size, textScale: scale, (
+      app,
+    ) async {
+      await app.tab('Settings');
+      await app.tap('Categories');
+      await app.tap('Food');
+      Finder icon(String name) => find.bySemanticsLabel('$name icon');
+      expect(icon('food').hitTestable(), findsOneWidget);
+
+      Future<void> dragTo(Finder what, double by) async {
+        final form = find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(SingleChildScrollView),
+            )
+            .first;
+        for (var i = 0; i < 60 && what.hitTestable().evaluate().isEmpty; i++) {
+          // On the icons where they show, as a finger would.
+          await app.tester.dragFrom(
+            app.tester.getRect(form).center,
+            Offset(0, by),
+          );
+          await app.settle();
+        }
+        expect(what.hitTestable(), findsOneWidget);
+      }
+
+      for (final keyboard in [false, true]) {
+        final field = app.field('Name');
+        if (keyboard) {
+          await app.tester.ensureVisible(field);
+          await app.tester.showKeyboard(field);
+          app.tester.view.viewInsets = FakeViewPadding(
+            bottom: size.height * 0.45,
+          );
+          await app.settle();
+          // The change of room doesn't close the keyboard.
+          expect(app.tester.testTextInput.isVisible, isTrue);
+        }
+        await dragTo(icon('dots'), -60);
+        await dragTo(find.text('Save'), -60);
+        await dragTo(find.text('Remove category'), -60);
+        await dragTo(icon('food'), 60);
+        await dragTo(find.bySemanticsLabel('Colour 1'), 60);
+        await dragTo(field, 60);
+      }
+    });
+
     appTest('every screen fits on $name', size: size, textScale: scale, (
       app,
     ) async {
@@ -208,10 +256,7 @@ void main() {
 
       Future<void> scrollThrough() async {
         for (var i = 0; i < 6; i++) {
-          await app.tester.drag(
-            find.byType(ListView).last,
-            const Offset(0, -250),
-          );
+          await app.tester.drag(app.page, const Offset(0, -250));
           await app.settle();
         }
       }
@@ -290,13 +335,12 @@ void main() {
           record(98765432.1, type: EntryType.income, account: usd),
         ]);
         await app.store.setLiveRates(true);
-        final messenger = find.byType(ListView);
         Future<void> scrollThrough() async {
           for (var i = 0; i < 5; i++) {
-            await app.tester.drag(messenger.last, const Offset(0, -250));
+            await app.tester.drag(app.page, const Offset(0, -250));
             await app.settle();
           }
-          await app.tester.drag(messenger.last, const Offset(0, 5000));
+          await app.tester.drag(app.page, const Offset(0, 5000));
           await app.settle();
         }
 

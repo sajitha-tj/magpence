@@ -54,6 +54,17 @@ void main() {
     expect(await tables(fromDb), isNotEmpty);
   });
 
+  at('a backup keeps the order of the accounts', () async {
+    final from = await newStore();
+    await from.saveAccount(name: 'Bank', icon: 'bank', openingBalance: 0);
+    final order = [from.accounts.last.id, cash];
+    await from.reorderAccounts(order);
+    final to = await newStore();
+    final text = (await from.makeBackup()).toText();
+    await to.restoreBackup(to.readBackup(text), fromFile: true);
+    expect([for (final a in to.accounts) a.id], order);
+  });
+
   at('every table is in a backup, except for the kept copies', () async {
     final (store, db) = await full();
     await store.backupSaved(await store.makeBackup());

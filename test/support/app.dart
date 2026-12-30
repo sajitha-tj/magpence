@@ -183,12 +183,19 @@ class AppDriver {
     await settle();
   }
 
+  /// The front list, or the page itself where that is made of slivers.
+  Finder get page {
+    final lists = find.byType(ListView);
+    return (lists.evaluate().isEmpty ? find.byType(CustomScrollView) : lists)
+        .last;
+  }
+
   /// Scrolls down the front list until [finder] is built and on the screen.
   Future<void> scrollTo(Finder finder) async {
     for (var i = 0; i < 40 && finder.evaluate().isEmpty; i++) {
       final lists = find.byType(Scrollable).hitTestable();
       if (lists.evaluate().isEmpty) break;
-      await tester.drag(find.byType(ListView).last, const Offset(0, -200));
+      await tester.drag(page, const Offset(0, -200));
       await settle();
     }
     expect(finder, findsOneWidget);

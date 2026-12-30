@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
 import 'package:magpence/ui/about_screen.dart';
@@ -337,6 +339,118 @@ void main() {
       app.sees('Total balance');
     });
 
+    appTest('are held and dragged into another order', (app) async {
+      await app.addAccount('Bank');
+      await app.addAccount('Card');
+      await app.accounts();
+      app.sees('Hold an account to move it.');
+      List<String> shown() => ['Cash', 'Bank', 'Card']
+        ..sort(
+          (a, b) => app.tester
+              .getCenter(find.text(a))
+              .dy
+              .compareTo(app.tester.getCenter(find.text(b)).dy),
+        );
+      final drag = await app.tester.startGesture(
+        app.tester.getCenter(find.text('Cash')),
+      );
+      final lifted = find.ancestor(
+        of: find.text('Cash'),
+        matching: find.byWidgetPredicate(
+          (w) => w is Material && w.elevation == 8,
+        ),
+      );
+      await app.tester.pump(const Duration(milliseconds: 300));
+      expect(lifted, findsNothing);
+      await app.tester.pump(const Duration(milliseconds: 300));
+      await app.tester.pump(const Duration(milliseconds: 300));
+      expect(lifted, findsOneWidget);
+      for (var i = 0; i < 10; i++) {
+        await drag.moveBy(const Offset(0, 13));
+        await app.tester.pump(const Duration(milliseconds: 50));
+      }
+      // It doesn't jump back while the order is saved, however long that takes.
+      final busy = Completer<void>();
+      unawaited(app.db.transaction(() => busy.future));
+      await drag.up();
+      const order = ['Bank', 'Card', 'Cash'];
+      for (var i = 0; i < 60; i++) {
+        await app.tester.pump(const Duration(milliseconds: 10));
+        expect(shown(), order, reason: 'frame $i');
+      }
+      expect(app.store.accounts.first.name, 'Cash');
+      busy.complete();
+      await app.settle();
+      expect(lifted, findsNothing);
+      app.doesNotSee('Edit account');
+      expect([for (final a in app.store.accounts) a.name], order);
+
+      // The card on Home follows, a new record starts with the first account,
+      // and so does the choice.
+      await app.back();
+      await app.tab('Home');
+      await app.scrollTo(find.text('Bank'));
+      expect(shown(), order);
+      await app.add();
+      await app.tap('Bank');
+      final heights = [
+        for (final name in order) app.tester.getCenter(find.text(name).last).dy,
+      ];
+      expect(heights, [...heights]..sort());
+    });
+
+    appTest('are moved with a screen reader', (app) async {
+      await app.addAccount('Bank', opening: 5);
+      await app.addAccount('Card');
+      await app.accounts();
+      const down = CustomSemanticsAction(label: 'Move down');
+      const end = CustomSemanticsAction(label: 'Move to the end');
+      const up = CustomSemanticsAction(label: 'Move up');
+      const start = CustomSemanticsAction(label: 'Move to the start');
+      // In one place with the name and the balance, which a tap opens.
+      expect(
+        app.tester.getSemantics(find.text('Bank')),
+        isSemantics(
+          label: 'Bank\nRs 5',
+          hasTapAction: true,
+          customActions: [start, up, down, end],
+        ),
+      );
+      app.tester.semantics.customAction(
+        find.semantics.byLabel(RegExp('^Bank')),
+        up,
+      );
+      await app.settle();
+      expect(app.store.accounts.map((a) => a.name), ['Bank', 'Cash', 'Card']);
+      app.tester.semantics.customAction(
+        find.semantics.byLabel(RegExp('^Bank')),
+        end,
+      );
+      await app.settle();
+      expect(app.store.accounts.map((a) => a.name), ['Cash', 'Card', 'Bank']);
+    });
+
+    appTest('stay where they are when alone or archived', (app) async {
+      final bank = await app.addAccount('Bank');
+      await app.store.archiveAccount(bank);
+      await app.accounts();
+      app.doesNotSee('Hold an account to move it.');
+      for (final name in ['Cash', 'Bank']) {
+        final hold = await app.tester.startGesture(
+          app.tester.getCenter(find.text(name)),
+        );
+        await app.tester.pump(const Duration(seconds: 1));
+        await hold.moveBy(const Offset(0, 100));
+        await app.settle();
+        expect(
+          find.byWidgetPredicate((w) => w is Material && w.elevation == 8),
+          findsNothing,
+        );
+        await hold.up();
+        await app.settle();
+      }
+    });
+
     appTest('leave the total when archived', (app) async {
       await app.addAccount('Bank', opening: 500);
       final old = await app.addAccount('Old card', opening: 9000);
@@ -405,6 +519,38 @@ void main() {
       expect(category.icon, 'coffee');
       expect(category.name, 'Food');
       expect(category.color, 0xFFF47230);
+    });
+
+    appTest('pick from one list of icons, with Save in view', (app) async {
+      await app.store.saveCategory(
+        id: food,
+        type: EntryType.expense,
+        name: 'Food',
+        icon: 'dots',
+        color: 0xFFF47230,
+      );
+      await open(app);
+      Finder icon(String name) => find.bySemanticsLabel('$name icon');
+      await app.tap('Food');
+      // It opens at the icon in use, which is the last one.
+      expect(icon('dots').hitTestable(), findsOneWidget);
+      expect(icon('food').hitTestable(), findsNothing);
+      final save = app.tester.getRect(find.text('Save'));
+      await app.tester.drag(icon('dots'), const Offset(0, 5000));
+      await app.settle();
+      expect(icon('food').hitTestable(), findsOneWidget);
+      app.sees('Food and drink');
+      expect(app.tester.getRect(find.text('Save')), save);
+      for (final text in ['Save', 'Remove category']) {
+        expect(find.text(text).hitTestable(), findsOneWidget);
+      }
+      await app.tap(icon('Three-wheeler'));
+      await app.tap('Save');
+      expect(app.store.category(food)!.icon, 'tuktuk');
+
+      // A new one starts at the top.
+      await app.tap('Add a category');
+      expect(icon('food').hitTestable(), findsOneWidget);
     });
 
     appTest('cannot take the name of another one of their type', (app) async {
