@@ -2,6 +2,7 @@ import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/store.dart';
+import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/money.dart';
 import '../domain/period.dart';
@@ -15,20 +16,48 @@ import 'widgets.dart';
 
 DateTime _dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
-/// The bills and income that repeat.
+/// What a new recurring record starts with, when it is a transfer.
+typedef TransferStart = ({String to, DateTime start, DateTime? end});
+
+/// Opens the screen that adds a recurring record, or edits [old].
+Future<void> openRecurring(
+  BuildContext context, {
+  Recurring? old,
+  TransferStart? transfer,
+}) {
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  return Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => _RecurringForm(old, transfer),
+    ),
+  );
+}
+
+/// The icon of its category, or of a transfer.
+class RecurringBadge extends StatelessWidget {
+  const RecurringBadge(this.recurring, {super.key});
+
+  final Recurring recurring;
+
+  @override
+  Widget build(BuildContext context) => CategoryBadge(
+    recurring.type == EntryType.transfer ? null : recurring.categoryId,
+  );
+}
+
+/// Its amount with a sign, in the currency that it is in.
+String recurringAmount(BuildContext context, Recurring r) => signedAmount(
+  context,
+  r.type,
+  r.amount,
+  context.store.currencyOf(r.toAccountId ?? r.accountId),
+);
+
+/// The bills, income and transfers that repeat.
 class RecurringScreen extends StatelessWidget {
   const RecurringScreen({super.key});
-
-  void _edit(BuildContext context, Recurring? r) {
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (_) => _RecurringForm(r),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +102,7 @@ class RecurringScreen extends StatelessWidget {
             ],
             const SizedBox(height: 12),
             FilledButton(
-              onPressed: () => _edit(context, null),
+              onPressed: () => openRecurring(context),
               child: const Text('Add a recurring transaction'),
             ),
           ],
@@ -88,16 +117,13 @@ class RecurringScreen extends StatelessWidget {
     final stopped = store.hasStopped(r);
     final next = r.nextAfter(_dayOf(now));
     return InkWell(
-      onTap: () => _edit(context, r),
+      onTap: () => openRecurring(context, old: r),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Row(
           spacing: 12,
           children: [
-            Opacity(
-              opacity: stopped ? 0.5 : 1,
-              child: CategoryBadge(r.categoryId),
-            ),
+            Opacity(opacity: stopped ? 0.5 : 1, child: RecurringBadge(r)),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -111,7 +137,8 @@ class RecurringScreen extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    describeRepeat(r.repeat, r.every, r.start),
+                    '${describeRepeat(r.repeat, r.every, r.start)}'
+                    '${r.type == EntryType.transfer ? ', ${store.account(r.accountId)?.name} to ${store.account(r.toAccountId)?.name}' : ''}',
                     style: context.muted,
                   ),
                 ],
@@ -123,7 +150,7 @@ class RecurringScreen extends StatelessWidget {
               children: [
                 FitAmount(
                   Text(
-                    signedAmount(context, r.type, r.amount),
+                    recurringAmount(context, r),
                     style: context.amount.copyWith(
                       color: stopped
                           ? context.colors.mute
@@ -151,9 +178,10 @@ class RecurringScreen extends StatelessWidget {
 }
 
 class _RecurringForm extends StatefulWidget {
-  const _RecurringForm(this.old);
+  const _RecurringForm(this.old, this.transfer);
 
   final Recurring? old;
+  final TransferStart? transfer;
 
   @override
   State<_RecurringForm> createState() => _RecurringFormState();
@@ -164,26 +192,69 @@ class _RecurringFormState extends State<_RecurringForm>
   late final AppStore _store = context.readStore;
   late final Recurring? _old = widget.old;
   late final String _id = _old?.id ?? newId();
-  late EntryType _type = _old?.type ?? EntryType.expense;
+  late EntryType _type =
+      _old?.type ??
+      (widget.transfer == null ? EntryType.expense : EntryType.transfer);
   late final String _oldText = _old == null
       ? ''
-      : editableNumber(_old.amount, _store.currency);
+      : editableNumber(_old.amount, _currency);
   late final _amount = TextEditingController(text: _oldText);
   late final _note = TextEditingController(text: _old?.note);
   final _scroll = ScrollController();
-  late String _account = _old?.accountId ?? _store.defaultAccount.id;
+
+  bool get _isTransfer => _type == EntryType.transfer;
+  bool get _wasTransfer => _old?.type == EntryType.transfer;
+
+  /// The account of an expense or of income, and the two of a transfer.
+  late String _account = _old == null || _wasTransfer
+      ? _store.defaultAccount.id
+      : _old.accountId;
+  late String? _to = _old?.toAccountId ?? widget.transfer?.to;
+  late String _from = _wasTransfer
+      ? _old!.accountId
+      : _account == _to
+      ? _otherThan(_to) ?? _account
+      : _account;
+
+  String? _otherThan(String? id) =>
+      _store.ordinaryAccounts.where((a) => a.id != id).firstOrNull?.id ??
+      _store.activeAccounts.where((a) => a.id != id).firstOrNull?.id;
+
   late final _categories = {
     for (final type in [EntryType.expense, EntryType.income])
       type: _old?.type == type
           ? _old!.categoryId
           : _store.activeCategories(type).first.id,
   };
+
+  /// The ones for each way that a transfer can count.
+  late final _moved = {
+    for (final type in [EntryType.expense, EntryType.income])
+      type: _wasTransfer && _store.category(_old!.categoryId)?.type == type
+          ? _old.categoryId
+          : _store.movedCategory(type),
+  };
+
+  /// What a transfer counts as, or null for neither.
+  EntryType? get _counts =>
+      _isTransfer && _to != null ? _store.countsAs(_from, _to) : null;
+  bool get _isTwo =>
+      _isTransfer &&
+      _to != null &&
+      _store.currencyOf(_from).code != _currency.code;
+
+  /// The one that the amount is in, which is what arrives.
+  Currency get _currency => _store.currencyOf(_isTransfer ? _to : _account);
+
+  /// Whether each record waits: what the person picked, or else what is usual.
+  bool get _asks => _pickedAsks ?? _isTwo;
   late List<String> _tags = _old?.tagIds ?? const [];
-  late DateTime _start = _old?.start ?? _dayOf(clock.now());
+  late DateTime _start =
+      _old?.start ?? widget.transfer?.start ?? _dayOf(clock.now());
   late Repeat _repeat = _old?.repeat ?? Repeat.month;
   late int _every = _old?.every ?? 1;
-  late DateTime? _end = _old?.end;
-  late bool _asks = _old?.asks ?? false;
+  late DateTime? _end = _old?.end ?? widget.transfer?.end;
+  late bool? _pickedAsks = _old?.asks;
   late bool _paused = _old?.paused ?? false;
   late bool _remind = _old?.remind ?? true;
   String? _error;
@@ -200,7 +271,7 @@ class _RecurringFormState extends State<_RecurringForm>
   /// touched stays exactly as it is.
   int? get _typed {
     if (_old != null && _amount.text == _oldText) return _old.amount;
-    final amount = parseAmount(_amount.text, _store.currency);
+    final amount = parseAmount(_amount.text, _currency);
     return amount == null || amount <= 0 ? null : amount;
   }
 
@@ -208,8 +279,11 @@ class _RecurringFormState extends State<_RecurringForm>
     id: _id,
     type: _type,
     amount: amount,
-    accountId: _account,
-    categoryId: _categories[_type]!,
+    accountId: _isTransfer ? _from : _account,
+    toAccountId: _isTransfer ? _to : null,
+    categoryId: _isTransfer
+        ? _moved[_counts ?? EntryType.expense]!
+        : _categories[_type]!,
     note: _note.text.trim(),
     tagIds: _tags,
     start: _start,
@@ -223,6 +297,13 @@ class _RecurringFormState extends State<_RecurringForm>
   );
 
   Future<void> _save() async {
+    if (_isTransfer && _to == null) {
+      return say(
+        ScaffoldMessenger.of(context),
+        'A transfer needs a second account. Add one in Accounts.',
+        above: 58,
+      );
+    }
     final amount = _typed;
     if (amount == null) {
       // The field that says so may be out of sight.
@@ -248,6 +329,49 @@ class _RecurringFormState extends State<_RecurringForm>
     await _store.removeRecurring(old.id);
     navigator.pop();
     say(messenger, 'Removed', onUndo: () => _store.saveRecurring(old));
+  }
+
+  void _pickType(EntryType type) => setState(() {
+    _type = type;
+    if (_isTransfer) _to ??= _otherThan(_from);
+  });
+
+  Future<void> _pickSide({required bool to}) async {
+    final picked = await pickAccount(
+      context,
+      to ? _to : _from,
+      title: to ? 'To account' : 'From account',
+      separateToo: true,
+    );
+    if (picked == null) return;
+    setState(() {
+      // Picking the other account swaps the two.
+      if (to) {
+        if (picked == _from) _from = _to ?? _from;
+        _to = picked;
+      } else {
+        if (picked == _to) _to = _from;
+        _from = picked;
+      }
+    });
+  }
+
+  Future<void> _pickCategory(
+    EntryType type,
+    Map<EntryType, String> choices,
+  ) async {
+    final picked = await pickCategory(context, type, choices[type]);
+    if (picked != null) setState(() => choices[type] = picked);
+  }
+
+  /// How the other side of a transfer between two currencies comes about.
+  String get _rateText {
+    final from = _store.account(_from)?.name;
+    return _store.converted(unitScale, _currency, _store.currencyOf(_from)) ==
+            null
+        ? 'There is no rate for this yet, so each one waits until you fill in '
+              'what left $from.'
+        : 'What leaves $from is worked out on each date, with your rate then.';
   }
 
   Future<void> _pickStart() async {
@@ -286,7 +410,7 @@ class _RecurringFormState extends State<_RecurringForm>
     final then = next == null
         ? 'It does not come again after that.'
         : 'Next on ${shortDate(next, now)}.';
-    if (_store.account(_account) case final a? when a.archived) {
+    if (_store.stoppedBy(r) case final a?) {
       return '$often. Stopped, as ${a.name} is archived. Pick another account '
           'to start it again.';
     }
@@ -305,7 +429,22 @@ class _RecurringFormState extends State<_RecurringForm>
     final store = context.store;
     final now = clock.now();
     final tags = [for (final id in _tags) ?store.tag(id)?.name];
-    final category = store.category(_categories[_type]);
+    final tagsBox = FieldBox(
+      label: 'Tags',
+      text: tags.isEmpty ? 'None' : tags.map((t) => '#$t').join(' '),
+      onTap: () =>
+          pickTags(context, _tags, onChanged: (t) => setState(() => _tags = t)),
+    );
+    Widget categoryBox(
+      String label,
+      EntryType type,
+      Map<EntryType, String> choices,
+    ) => FieldBox(
+      label: label,
+      text: store.category(choices[type])?.name ?? '',
+      leading: CategoryBadge(choices[type]),
+      onTap: () => _pickCategory(type, choices),
+    );
     return Scaffold(
       appBar: AppBar(
         leading: IconTap('close', 'Close', () => Navigator.maybePop(context)),
@@ -342,10 +481,25 @@ class _RecurringFormState extends State<_RecurringForm>
                         options: const {
                           EntryType.expense: 'Expense',
                           EntryType.income: 'Income',
+                          EntryType.transfer: 'Transfer',
                         },
                         selected: _type,
-                        onPick: (type) => setState(() => _type = type),
+                        onPick: _pickType,
                       ),
+                      if (_isTransfer)
+                        SideBySide(
+                          FieldBox(
+                            label: 'From',
+                            text: store.account(_from)?.name ?? '',
+                            onTap: () => _pickSide(to: false),
+                          ),
+                          FieldBox(
+                            label: 'To',
+                            text:
+                                store.account(_to)?.name ?? 'Choose an account',
+                            onTap: () => _pickSide(to: true),
+                          ),
+                        ),
                       const SizedBox.shrink(),
                       TextField(
                         controller: _amount,
@@ -354,68 +508,63 @@ class _RecurringFormState extends State<_RecurringForm>
                         ),
                         style: context.amount.copyWith(fontSize: 26),
                         decoration: InputDecoration(
-                          labelText: 'Amount (${store.currency.symbol})',
+                          labelText:
+                              '${_isTwo ? 'Arrives' : 'Amount'} '
+                              '(${_currency.symbol})',
                           errorText: _error,
                         ),
                         onChanged: (_) => setState(() => _error = null),
                       ),
+                      if (_isTwo)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(_rateText, style: context.muted),
+                        ),
                       TextField(
                         controller: _note,
                         maxLength: 200,
                         textCapitalization: TextCapitalization.sentences,
-                        decoration: const InputDecoration(
-                          hintText: 'Name, like Rent',
+                        decoration: InputDecoration(
+                          hintText: _isTransfer
+                              ? 'Name, like Savings'
+                              : 'Name, like Rent',
                           counterText: '',
                         ),
                       ),
-                      FieldBox(
-                        label: 'Category',
-                        text: category?.name ?? '',
-                        leading: CategoryBadge(category?.id),
-                        onTap: () async {
-                          final picked = await pickCategory(
-                            context,
-                            _type,
-                            _categories[_type],
-                          );
-                          if (picked != null) {
-                            setState(() => _categories[_type] = picked);
-                          }
-                        },
-                      ),
-                      Row(
-                        spacing: 8,
-                        children: [
-                          Expanded(
-                            child: FieldBox(
-                              label: 'Account',
-                              text: store.account(_account)?.name ?? '',
-                              onTap: () async {
-                                final picked = await pickAccount(
-                                  context,
-                                  _account,
-                                );
-                                if (picked != null) {
-                                  setState(() => _account = picked);
-                                }
-                              },
-                            ),
+                      if (_isTransfer) ...[
+                        if (_counts case final counts?)
+                          categoryBox(
+                            counts == EntryType.income
+                                ? 'Counts as income in'
+                                : 'Counts as spending in',
+                            counts,
+                            _moved,
                           ),
-                          Expanded(
-                            child: FieldBox(
-                              label: 'Tags',
-                              text: tags.isEmpty
-                                  ? 'None'
-                                  : tags.map((t) => '#$t').join(' '),
-                              onTap: () => pickTags(
-                                context,
-                                _tags,
-                                onChanged: (t) => setState(() => _tags = t),
+                        tagsBox,
+                      ] else ...[
+                        categoryBox('Category', _type, _categories),
+                        Row(
+                          spacing: 8,
+                          children: [
+                            Expanded(
+                              child: FieldBox(
+                                label: 'Account',
+                                text: store.account(_account)?.name ?? '',
+                                onTap: () async {
+                                  final picked = await pickAccount(
+                                    context,
+                                    _account,
+                                  );
+                                  if (picked != null) {
+                                    setState(() => _account = picked);
+                                  }
+                                },
                               ),
                             ),
-                          ),
-                        ],
-                      ),
+                            Expanded(child: tagsBox),
+                          ],
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -505,7 +654,7 @@ class _RecurringFormState extends State<_RecurringForm>
                           style: context.muted,
                         ),
                         value: _asks,
-                        onChanged: (on) => setState(() => _asks = on),
+                        onChanged: (on) => setState(() => _pickedAsks = on),
                       ),
                       if (_type == EntryType.expense &&
                           Theme.of(context).platform == TargetPlatform.android)

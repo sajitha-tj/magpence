@@ -21,6 +21,7 @@ void main() {
           ('income', p.income, p.card),
           ('expenses', p.expense, p.card),
           ('links', p.link, p.card),
+          ('a deposit that is over', p.goldText, p.card),
           ('buttons', p.onMain, p.main),
           ('the strong card', p.heroInk, p.hero),
           ('quiet text on the strong card', p.heroMute, p.hero),

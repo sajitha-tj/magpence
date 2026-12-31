@@ -49,7 +49,7 @@ class _Phone extends AppDatabase {
 void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   final versions = [
-    for (final n in [1, 2, 3, 4, 5, 6, 7])
+    for (final n in [1, 2, 3, 4, 5, 6, 7, 8])
       File('test/fixtures/database_v$n.sql').readAsStringSync(),
   ];
 
@@ -197,9 +197,22 @@ void main() {
     expect(store.pending, hasLength(2));
   });
 
+  test('a database from version 8 opens with everything in it', () async {
+    final store = await open(versions[7]);
+    final i = store.interestOf('fixed')!;
+    expect(i.term, (start: DateTime(2026, 9, 15), end: DateTime(2027, 9, 15)));
+    expect((i.rate, i.doneUntil), (5000, DateTime(2026, 12, 14)));
+    final r = store.recurring.firstWhere((r) => r.id == 'monthly');
+    expect((r.type, r.amount), (EntryType.transfer, 50000));
+    expect((r.accountId, r.toAccountId), (cash, 'fixed'));
+    final e = store.pending.firstWhere((e) => e.id == 'monthly-2026-12-15');
+    expect((e.amount, e.toAmount), (0, 50000));
+    expect(store.needsAmounts(e), isTrue);
+  });
+
   // The published version has version 5.
-  for (final (i, sql) in versions.take(6).indexed) {
-    test('version ${i + 1} loses nothing on the way to interest', () async {
+  for (final (i, sql) in versions.take(7).indexed) {
+    test('version ${i + 1} loses nothing on the way to deposits', () async {
       final before = <String, List<Map<String, Object?>>>{};
       final db = AppDatabase(
         NativeDatabase.memory(
@@ -231,9 +244,11 @@ void main() {
       final store = AppStore(db);
       await withClock(Clock.fixed(testNow), store.load);
       expect(store.recurring.every((r) => r.remind), i < 5);
-      expect(Reminder.values.any(store.remindsOf), i == 5);
-      expect(store.accounts.every((a) => !a.earnsInterest), isTrue);
-      expect(store.waiting.any((e) => e.isInterest), isFalse);
+      expect(Reminder.values.any(store.remindsOf), i >= 5);
+      expect(store.recurring.every((r) => r.toAccountId == null), isTrue);
+      expect(store.accounts.any((a) => a.earnsInterest), i == 6);
+      expect(store.accounts.every((a) => a.depositStart == null), isTrue);
+      expect(store.maturedDeposits, isEmpty);
     });
   }
 
@@ -386,19 +401,19 @@ void main() {
         final file = File('${copy.path}/magpence.sqlite');
         final (version, _) = read(file);
         seen.add(version);
-        expect(version, anyOf(from, 7));
+        expect(version, anyOf(from, 8));
         final db = AppDatabase(NativeDatabase(file));
         await db.customSelect('SELECT 1').get();
         await db.close();
         final (after, rows) = read(file);
-        expect(after, 7);
+        expect(after, 8);
         hasAll(rows, before);
       }
       expect(seen, contains(from));
-      expect(read(own).$1, 7);
+      expect(read(own).$1, 8);
     }
 
-    for (final (i, sql) in versions.take(6).indexed) {
+    for (final (i, sql) in versions.take(7).indexed) {
       test('the update from version ${i + 1} loses nothing', () async {
         final file = File('${folder.path}/magpence.sqlite');
         sqlite3.open(file.path)
@@ -407,15 +422,22 @@ void main() {
         final (_, before) = read(file);
 
         // An error, after some columns were added.
-        final broken = _Phone(folder, failAt: 'interest_months');
-        await expectLater(
-          broken.customSelect('SELECT 1').get(),
-          throwsA(anything),
-        );
-        await broken.close();
-        final (version, rows) = read(file);
-        expect(version, i + 1);
-        expect(rows, before);
+        for (final part in [
+          if (i < 6) 'interest_months',
+          'deposit_end',
+          if (i > 0) 'to_account_id',
+        ]) {
+          final broken = _Phone(folder, failAt: part);
+          await expectLater(
+            broken.customSelect('SELECT 1').get(),
+            throwsA(anything),
+            reason: part,
+          );
+          await broken.close();
+          final (version, rows) = read(file);
+          expect(version, i + 1);
+          expect(rows, before);
+        }
 
         final db = _Phone(folder);
         final store = AppStore(db);
@@ -426,7 +448,7 @@ void main() {
           {...read(file).$2}..remove('settings'),
           {...before}..remove('settings'),
         );
-        expect(db.copies.length, greaterThan(9));
+        expect(db.copies.length, greaterThan(i < 6 ? 9 : 3));
         // Housing isn't in these, so every row stays as it was.
         await openEach(db, i + 1, before);
       });
@@ -443,7 +465,7 @@ void main() {
       await db.customSelect('SELECT 1').get();
       await db.close();
       final (version, rows) = read(File('${folder.path}/magpence.sqlite'));
-      expect(version, 7);
+      expect(version, 8);
       expect(rows['accounts'], hasLength(1));
       await openEach(
         db,

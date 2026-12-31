@@ -50,6 +50,11 @@ class Palette extends ThemeExtension<Palette> {
   /// The bars on that card, and the bar for today.
   final Color lit, gold;
 
+  /// Gold as text on a card, where [gold] itself is hard to read in light.
+  Color get goldText => card.computeLuminance() > 0.5
+      ? const Color(0xFF8A5B00)
+      : const Color(0xFFFFC21F);
+
   /// Buttons, links and selected rows.
   final Color main, onMain, link, tint;
 

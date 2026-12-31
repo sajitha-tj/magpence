@@ -1,3 +1,5 @@
+import 'dart:math';
+
 const monthNames = [
   'January', 'February', 'March', 'April', 'May', 'June', 'July', //
   'August', 'September', 'October', 'November', 'December',
@@ -25,6 +27,12 @@ String recentDate(DateTime d, DateTime now) =>
     shortDate(d, isRecent(d, now) ? d : now);
 
 bool isRecent(DateTime d, DateTime now) => now.difference(d).inDays.abs() < 100;
+
+/// The same day [months] later, or the last day of a month that is too short.
+DateTime monthsAfter(DateTime d, int months) {
+  final lastDay = DateTime(d.year, d.month + months + 1, 0).day;
+  return DateTime(d.year, d.month + months, min(d.day, lastDay));
+}
 
 bool sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;

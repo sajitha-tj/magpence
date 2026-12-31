@@ -238,7 +238,7 @@ class AppLock extends ChangeNotifier with WidgetsBindingObserver {
         return true;
       } else if (!_isLocked) {
         // What was typed stays, as it does in the app.
-        if (tap.decides || tap.showsInterest) {
+        if (tap.decides || tap.showsInterest || tap.account != null) {
           final done = switch (tap.place) {
             'approve' => 'approved',
             'skip' => 'skipped',

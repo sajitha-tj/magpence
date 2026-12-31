@@ -357,10 +357,12 @@ void main() {
           await app.accounts();
           await app.tap('A name as long as they can be');
           await app.tap('Interest');
+          await app.scrollTo(app.field('Rate a year'));
           await app.type('Rate a year', '0');
+          await app.scrollTo(app.field('Tax the bank keeps'));
           await app.type('Tax the bank keeps', '100');
           await app.tap('Save');
-          app.sees('Enter a number below 100');
+          await app.scrollTo(find.text('Enter a number below 100'));
           await app.type('Rate a year', '12.345');
           await app.type('Tax the bank keeps', '');
           await app.scrollTo(find.textContaining('if the balance stays'));

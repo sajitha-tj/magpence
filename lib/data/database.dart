@@ -47,6 +47,11 @@ class Accounts extends Table {
   TextColumn get interestSince => text().nullable()();
   TextColumn get interestUntil => text().nullable()();
 
+  /// The days on which a fixed deposit starts and matures, both or neither. See
+  /// [Interest.term]. Added in version 8.
+  TextColumn get depositStart => text().nullable()();
+  TextColumn get depositEnd => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -150,6 +155,8 @@ class RecurringItems extends Table {
   TextColumn get type => textEnum<EntryType>()();
   IntColumn get amount => integer()();
   TextColumn get accountId => text().references(Accounts, #id)();
+
+  /// See [Recurring.categoryId], as a transfer has to have one here too.
   TextColumn get categoryId => text().references(Categories, #id)();
   TextColumn get note => text().withDefault(const Constant(''))();
   TextColumn get startDate => text()();
@@ -163,6 +170,9 @@ class RecurringItems extends Table {
 
   /// Whether a bill is in the reminders of bills. Added in version 6.
   BoolColumn get remind => boolean().withDefault(const Constant(true))();
+
+  /// Set for transfers only. Added in version 8.
+  TextColumn get toAccountId => text().nullable().references(Accounts, #id)();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -302,7 +312,7 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'magpence'));
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -350,6 +360,13 @@ class AppDatabase extends _$AppDatabase {
           accounts.interestUntil,
         ]) {
           await m.addColumn(accounts, column);
+        }
+      }
+      if (from < 8) {
+        await m.addColumn(accounts, accounts.depositStart);
+        await m.addColumn(accounts, accounts.depositEnd);
+        if (from >= 2) {
+          await m.addColumn(recurringItems, recurringItems.toAccountId);
         }
       }
     }),

@@ -76,14 +76,8 @@ List<Map<String, Object?>> _days(AppStore store, DateTime now, _Charts charts) {
     for (final e in store.entries)
       if (!e.when.isBefore(first) && e.when.isBefore(end)) e,
   ];
-  final pending = [
-    for (final e in store.pending)
-      if (!store.isSeparate(e.accountId)) e,
-  ];
-  final recurring = [
-    for (final r in store.recurring)
-      if (!store.isSeparate(r.accountId) && !store.hasStopped(r)) r,
-  ];
+  final pending = store.pendingCounted.toList();
+  final recurring = store.recurringCounted.toList();
   // The records that the app adds on their dates, once it is opened.
   final coming = [
     for (final r in recurring)

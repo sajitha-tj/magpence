@@ -32,7 +32,8 @@ enum PhoneWidget {
 /// What a tap on a widget or a notification asks for: `add`, `add` with the ID
 /// of a category, `income`, or a place in the app such as `budget`. `approve`
 /// and `skip` come with the ID of a recurring record and the date, and so does
-/// `interest`, which only shows the record.
+/// `interest`, which only shows the record. `matured` comes with the ID of an
+/// account.
 class WidgetTap {
   WidgetTap(String link) : this._(link.split(':'));
   WidgetTap._(this._parts);
@@ -50,6 +51,10 @@ class WidgetTap {
 
   /// Whether it shows interest that waits.
   bool get showsInterest => place == 'interest';
+
+  /// The account whose deposit has matured, when it asks about that.
+  String? get account =>
+      place == 'matured' ? _parts.sublist(1).join(':') : null;
 
   /// The recurring record or interest that it is about, and the date.
   (String, DateTime)? get record {

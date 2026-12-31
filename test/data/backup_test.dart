@@ -12,8 +12,8 @@ import 'package:magpence/domain/reminders.dart';
 import '../support/app.dart';
 
 void main() {
-  Future<(AppStore, AppDatabase)> full() async {
-    final sql = File('test/fixtures/database_v7.sql').readAsStringSync();
+  Future<(AppStore, AppDatabase)> full([int version = 8]) async {
+    final sql = File('test/fixtures/database_v$version.sql').readAsStringSync();
     final db = AppDatabase(
       NativeDatabase.memory(setup: (raw) => raw.execute(sql)),
     );
@@ -44,12 +44,12 @@ void main() {
     expect(backup.savedAt, testNow);
     expect(backup.records, from.entries.length);
     expect(backup.budgets, 2);
-    expect(backup.recurring, 2);
+    expect(backup.recurring, 3);
     expect(backup.lastRecord, testNow);
     await to.restoreBackup(backup, fromFile: true);
     expect((await to.makeBackup()).toText(), text);
     expect(to.trash.single.id, 'd');
-    expect(to.pending.map((e) => e.note), ['Interest', 'Gym']);
+    expect(to.pending.map((e) => e.note), ['Interest', '', 'Gym']);
     expect(to.currency.code, 'LKR');
     expect(to.lastBackup, testNow);
     expect(await tables(fromDb), isNotEmpty);
@@ -190,11 +190,11 @@ void main() {
     expect(to.reminderDays, {1, 5});
     expect(to.remindBefore, 3);
     expect(to.hideInReminders, isTrue);
-    expect([for (final r in to.recurring) r.remind], [true, false]);
+    expect([for (final r in to.recurring) r.remind], [true, false, true]);
   });
 
   at('a backup from the published version still opens', () async {
-    final (store, _) = await full();
+    final (store, _) = await full(7);
     final file =
         jsonDecode((await store.makeBackup()).toText()) as Map<String, dynamic>;
     file['schema'] = 5;
@@ -238,7 +238,7 @@ void main() {
   });
 
   at('a backup from before a column was added still opens', () async {
-    final (store, _) = await full();
+    final (store, _) = await full(7);
     final file =
         jsonDecode((await store.makeBackup()).toText()) as Map<String, dynamic>;
     file['schema'] = 1;

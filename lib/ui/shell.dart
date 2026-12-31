@@ -70,7 +70,7 @@ class _ShellState extends State<Shell> {
       final category = categoryOfTap(context.readStore, tap);
       if (continueEntry(category: category, type: tap.type)) return;
       openEntryScreen(context, category: category, type: tap.type);
-    } else if (tap.decides || tap.showsInterest) {
+    } else if (tap.decides || tap.showsInterest || tap.account != null) {
       unawaited(_decide(tap));
     } else if (_places.contains(place)) {
       // A record that is being typed stays where it is, and so does a screen

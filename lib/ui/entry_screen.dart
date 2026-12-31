@@ -35,6 +35,7 @@ Future<void> openEntryScreen(
   if (edited != null &&
       edited.type == EntryType.transfer &&
       (edited.toAmount != null ||
+          store.needsAmounts(edited) ||
           store.isSeparate(edited.accountId) ||
           store.isSeparate(edited.toAccountId))) {
     return openMoveScreen(context, entry: edited);

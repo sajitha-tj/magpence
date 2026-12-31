@@ -180,7 +180,7 @@ const _aboveZero = {'amount', 'to_amount', 'every'};
 const _ranges = {
   'interest_rate': (1, maxInterestRate),
   'interest_tax': (0, maxInterestTax),
-  'interest_months': (1, 12),
+  'interest_months': (0, 12),
   'interest_day': (1, 28),
   'interest_month': (1, 12),
 };
@@ -188,7 +188,7 @@ const _ranges = {
 /// Text that has to be a date, or a date with a time.
 const _dates = {
   'local_time', 'start_date', 'end_date', 'added_until', 'live_date', //
-  'interest_since', 'interest_until',
+  'interest_since', 'interest_until', 'deposit_start', 'deposit_end',
 };
 final _date = RegExp(r'^\d{4}-\d\d-\d\d(T\d\d:\d\d)?$');
 
@@ -247,12 +247,16 @@ Map<String, Object?> _checkedRow(
     // No amount is zero or less, and nothing repeats every 0 months.
     if (value is int && _aboveZero.contains(name) && value < 1) {
       // Interest that waits can have come to nothing.
-      final isEmptyInterest =
-          name == 'amount' &&
-          value == 0 &&
-          row['source'] == interestSource &&
-          row['pending'] == 1;
-      if (!isEmptyInterest) throw _damaged;
+      final isEmptyInterest = row['source'] == interestSource;
+      // And nobody may know yet what has to be sent.
+      final isUnknown =
+          row['type'] == EntryType.transfer.name && row['to_amount'] != null;
+      if (name != 'amount' ||
+          value != 0 ||
+          row['pending'] != 1 ||
+          !isEmptyInterest && !isUnknown) {
+        throw _damaged;
+      }
     }
     if ((value, _ranges[name]) case (final int n, (final least, final most))
         when n < least || n > most) {
@@ -264,5 +268,26 @@ Map<String, Object?> _checkedRow(
       throw _damaged;
     }
   }
+  if (columns.containsKey('deposit_start') && !_hasGoodTerm(row) ||
+      columns.containsKey('start_date') && !_hasGoodSides(row)) {
+    throw _damaged;
+  }
   return row;
+}
+
+/// Whether the deposit of an account has both dates, in their order.
+bool _hasGoodTerm(Map<String, Object?> account) {
+  final start = account['deposit_start'], end = account['deposit_end'];
+  if (start == null && end == null) return account['interest_months'] != 0;
+  return start is String &&
+      end is String &&
+      isTerm(DateTime.parse(start), DateTime.parse(end));
+}
+
+/// Whether a recurring transfer, and nothing else, goes to another account.
+bool _hasGoodSides(Map<String, Object?> recurring) {
+  final to = recurring['to_account_id'];
+  return recurring['type'] == EntryType.transfer.name
+      ? to != null && to != recurring['account_id']
+      : to == null;
 }

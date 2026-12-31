@@ -7,6 +7,7 @@ import '../domain/entry.dart';
 import '../domain/money.dart';
 import '../domain/recurring.dart';
 import '../domain/reminders.dart';
+import 'matured.dart';
 
 /// How many days reminders go on for without the app being opened.
 const reminderDaysAhead = 62;
@@ -172,11 +173,13 @@ Iterable<Map<String, Object?>> _bills(AppStore store, DateTime today) {
 }
 
 /// A record that waits for approval or is going to, in the notification [id].
+/// [question] is there when it asks about something else, with what that opens.
 typedef _Asking = ({
   String id,
   _Item item,
   bool isOpen,
   List<(String, String)> buttons,
+  ({String text, String link})? question,
 });
 
 List<(String, String)> _decide(String id, DateTime date) => [
@@ -204,6 +207,7 @@ Iterable<(DateTime, _Asking)> _interest(AppStore store, DateTime today) sync* {
           ),
           isOpen: last.pending && last.deletedAt == null && last.amount > 0,
           buttons: _decide(last.id.substring(0, last.id.length - 11), to),
+          question: null,
         ),
       );
     }
@@ -218,30 +222,73 @@ Iterable<(DateTime, _Asking)> _interest(AppStore store, DateTime today) sync* {
           item: (name: name, amount: null),
           isOpen: true,
           buttons: [('Open', 'interest:$key:${_date(period.to)}')],
+          question: null,
         ),
       );
     }
   }
 }
 
+/// The deposits that are over, or will be.
+Iterable<(DateTime, _Asking)> _matured(AppStore store, DateTime today) sync* {
+  for (final a in store.activeAccounts) {
+    final end = store.interestOf(a.id)?.term?.end;
+    if (end == null || _daysBetween(today, end) >= reminderDaysAhead) continue;
+    final link = 'matured:${a.id}';
+    yield (
+      end,
+      (
+        id: 'waiting-$link',
+        item: (name: maturedTitle(a), amount: null),
+        isOpen: true,
+        buttons: [('Open', link)],
+        question: (
+          text: store.hideInReminders || !store.hasMatured(a.id)
+              ? 'Say what happens to the money.'
+              : '${maturedText(store, a.id)}.',
+          link: link,
+        ),
+      ),
+    );
+  }
+}
+
+/// Whether the record of [r] on [date] waits, or is going to.
+bool _willWait(AppStore store, Recurring r, DateTime date) {
+  final e = store.recordOnDate(r.id, date);
+  return e == null
+      ? store.asksFirst(r) && _isOpen(store, r, date)
+      : e.pending && _isOpen(store, r, date);
+}
+
 Iterable<Map<String, Object?>> _waiting(AppStore store, DateTime today) {
   final byDate = <DateTime, List<_Asking>>{};
   for (final r in store.recurring) {
-    if (!r.asks || store.hasStopped(r)) continue;
+    if (store.hasStopped(r)) continue;
+    // One that adds itself can wait too, when an amount isn't known.
+    final last = r.lastBy(today);
+    if (!store.asksFirst(r) && (last == null || !_willWait(store, r, last))) {
+      continue;
+    }
     for (final date in [
       // Of the ones so far only the last, or a daily one would fill the phone.
-      ?r.lastBy(today),
-      ...r.dates(after: today, until: _after(today, reminderDaysAhead)),
+      ?last,
+      if (store.asksFirst(r))
+        ...r.dates(after: today, until: _after(today, reminderDaysAhead)),
     ]) {
       (byDate[date] ??= []).add((
         id: 'waiting-${r.id}',
         item: _itemOf(store, r, date),
-        isOpen: _isOpen(store, r, date),
+        isOpen: _willWait(store, r, date),
         buttons: _decide(r.id, date),
+        question: null,
       ));
     }
   }
-  for (final (date, asking) in _interest(store, today)) {
+  for (final (date, asking) in _interest(
+    store,
+    today,
+  ).followedBy(_matured(store, today))) {
     (byDate[date] ??= []).add(asking);
   }
   final notices = <Map<String, Object?>>[];
@@ -252,6 +299,7 @@ Iterable<Map<String, Object?>> _waiting(AppStore store, DateTime today) {
     final together = all.length > _mostApart;
     for (final some in together ? [open] : open.map((a) => [a])) {
       final items = [for (final a in some) a.item];
+      final question = some.length == 1 ? some.single.question : null;
       notices.add(
         _notice(
           store,
@@ -259,14 +307,16 @@ Iterable<Map<String, Object?>> _waiting(AppStore store, DateTime today) {
           together ? 'waiting-${_date(date)}' : some.single.id,
           date,
           label: 'Waiting for approval',
-          link: 'home',
+          link: question?.link ?? 'home',
           words: [
             (
               from: date,
               title: some.length > 1
                   ? '${some.length} records are waiting for approval'
+                  : question != null
+                  ? items.single.name
                   : '${items.single.name} is waiting for approval',
-              text: _text(store, items),
+              text: question?.text ?? _text(store, items),
               more: _more(store, items),
             ),
           ],
@@ -329,14 +379,20 @@ _Item _itemOf(AppStore store, Recurring r, DateTime date) =>
 /// The record itself can have been given another name or amount.
 String _nameOf(AppStore store, Recurring r, DateTime date) {
   final e = store.recordOnDate(r.id, date);
-  if (e == null) return store.nameOf(r);
-  return e.note.isNotEmpty ? e.note : store.category(e.categoryId)?.name ?? '';
+  return e == null ? store.nameOf(r) : store.nameOfEntry(e);
 }
 
 /// `Rs 45,000 from Bank`
 String _amountOf(AppStore store, Recurring r, DateTime date) {
   final e = store.recordOnDate(r.id, date);
   final account = e?.accountId ?? r.accountId;
+  // Of a transfer it is what arrives.
+  final to = e == null ? r.toAccountId : e.toAccountId;
+  if (to != null) {
+    final arrives = e?.toAmount ?? e?.amount ?? r.amount;
+    return '${formatMoney(arrives, store.currencyOf(to))} from '
+        '${store.account(account)?.name ?? ''}';
+  }
   final amount = formatMoney(e?.amount ?? r.amount, store.currencyOf(account));
   final way = (e?.type ?? r.type) == EntryType.income ? 'to' : 'from';
   return '$amount $way ${store.account(account)?.name ?? ''}';

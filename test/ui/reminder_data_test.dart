@@ -452,6 +452,70 @@ void main() {
       },
     );
 
+    _test('asks about a deposit once it has matured', on: [Reminder.waiting], (
+      store,
+    ) async {
+      final id = await savings(store);
+      await store.saveInterest(
+        id,
+        Interest(
+          rate: 7300,
+          since: testNow,
+          term: (start: DateTime(2026, 12, 28), end: DateTime(2027, 1, 28)),
+        ),
+      );
+      final matured = _all(store)
+          .firstWhere((n) => '${n['id']}'.contains('matured'));
+      expect(matured['at'], '2027-01-28T09:00');
+      expect(matured['link'], 'matured:$id');
+      expect(_buttons(matured), ['matured:$id']);
+      expect(_words(matured).single['title'], 'Savings has matured');
+      expect(_words(matured).single['text'], 'Say what happens to the money.');
+      await _at(DateTime(2027, 1, 28, 8), () async {
+        await store.catchUp();
+        _Notice now() =>
+            _all(store).firstWhere((n) => '${n['id']}'.contains('matured'));
+        expect(
+          _words(now()).single['text'],
+          'Say what happens to the Rs 100,620.',
+        );
+        await store.setHideInReminders(true);
+        expect(reminderData(store), isNot(contains('620')));
+        await store.closeDeposit(id);
+        expect(reminderData(store), isNot(contains('matured')));
+        await store.reopenDeposit(id);
+        await store.archiveAccount(id);
+        expect(reminderData(store), isNot(contains('matured')));
+      });
+    });
+
+    _test('names what arrives of a transfer', on: [Reminder.waiting], (
+      store,
+    ) async {
+      final usd = await dollars(store, rate: null);
+      await store.saveRecurring(
+        Recurring(
+          id: 'move',
+          type: EntryType.transfer,
+          amount: 50000,
+          accountId: cash,
+          toAccountId: usd,
+          categoryId: food,
+          start: DateTime(2026, 12, 29),
+        ),
+      );
+      final first = _all(store).first;
+      expect(first['at'], '2026-12-29T09:00');
+      expect(
+        _words(first).last['title'],
+        'Transfer to USD savings is waiting for approval',
+      );
+      expect(_words(first).last['text'], r'$50 from Cash');
+      await store.setOwnRate('USD', 330);
+      // It adds itself now.
+      expect(_all(store), isEmpty);
+    });
+
     _test('shares a day with other records', on: [Reminder.waiting], (
       store,
     ) async {

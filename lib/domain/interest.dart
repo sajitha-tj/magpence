@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'currencies.dart';
 import 'money.dart';
 import 'period.dart';
@@ -10,6 +12,12 @@ const maxInterestTax = 100 * percentScale - 1;
 /// What each choice of [Interest.months] is called.
 const interestMonths = {1: 'Month', 3: '3 months', 12: 'Year'};
 
+/// The same for a fixed deposit, where 0 is once, on the day it matures.
+const depositMonths = {...interestMonths, 0: 'At the end'};
+
+/// The longest a deposit can run, which is 50 years.
+const maxDepositMonths = 600;
+
 /// More missed periods than this are never asked about, as when the clock of
 /// the phone was set far ahead.
 const mostMissedPeriods = 36;
@@ -17,7 +25,42 @@ const mostMissedPeriods = 36;
 /// Days have no time here. Both ends of a period are part of it.
 typedef InterestPeriod = ({DateTime from, DateTime to});
 
+/// When a fixed deposit starts, and the day on which it matures. That day isn't
+/// a part of it any more.
+typedef Term = ({DateTime start, DateTime end});
+
+/// Whole months, and the days on top of them.
+typedef TermLength = ({int months, int days});
+
+bool isTerm(DateTime start, DateTime end) =>
+    end.isAfter(start) && !end.isAfter(monthsAfter(start, maxDepositMonths));
+
+TermLength lengthOf(Term term) {
+  final (:start, :end) = term;
+  var months = (end.year - start.year) * 12 + end.month - start.month;
+  if (monthsAfter(start, months).isAfter(end)) months--;
+  return (months: months, days: _daysBetween(monthsAfter(start, months), end));
+}
+
+DateTime endOf(DateTime start, TermLength length) {
+  final end = monthsAfter(start, length.months);
+  return DateTime(end.year, end.month, end.day + length.days);
+}
+
+/// `12 months, 5 days`
+String describeLength(TermLength length) {
+  String counted(int n, String what) => '$n $what${n == 1 ? '' : 's'}';
+  return [
+    if (length.months > 0) counted(length.months, 'month'),
+    if (length.days > 0) counted(length.days, 'day'),
+  ].join(', ');
+}
+
 /// How the interest of an account is worked out, and when it is added.
+///
+/// That of savings is added at the end of the last day of a period. A fixed
+/// deposit has a [term], and its interest is added on the day after, so that
+/// money that arrives on that day is a part of the next period.
 class Interest {
   const Interest({
     required this.rate,
@@ -28,12 +71,14 @@ class Interest {
     this.lowest = false,
     required this.since,
     this.doneUntil,
+    this.term,
   });
 
   /// A year, and what the bank keeps of it. See [percentScale].
   final int rate, tax;
 
-  /// Added every 1, 3 or 12 months.
+  /// Added every 1, 3 or 12 months. See [depositMonths] for a deposit, where it
+  /// is counted from the start, and [day] and [month] mean nothing.
   final int months;
 
   /// The day of the month, up to the 28th, or null for the last one.
@@ -53,21 +98,65 @@ class Interest {
   /// first period has ended.
   final DateTime? doneUntil;
 
+  /// Set for a fixed deposit.
+  final Term? term;
+
+  /// Whether a deposit is over, and earns nothing until the person says what
+  /// happened to it.
+  bool hasMatured(DateTime today) => !(term?.end.isAfter(today) ?? true);
+
+  /// The last day of each period of a deposit is the day before one of these.
+  DateTime _termDate(Term term, int n) {
+    final date = months == 0 ? term.end : monthsAfter(term.start, n * months);
+    return n == 0
+        ? term.start
+        : date.isAfter(term.end)
+        ? term.end
+        : date;
+  }
+
+  /// How many of those dates there have been, at most one too many.
+  int _termDatesBy(Term term, DateTime day) => months == 0
+      ? 1
+      : max(
+          0,
+          ((day.year - term.start.year) * 12 + day.month - term.start.month) ~/
+                  months +
+              1,
+        );
+
   DateTime _dateIn(int year, int month) =>
       day == null ? DateTime(year, month + 1, 0) : DateTime(year, month, day!);
 
   bool _isIn(int month) => (month - this.month) % months == 0;
 
-  /// The first date on which it is added, from [from] on.
+  /// The first last day of a period, from [from] on. A deposit has none from the
+  /// day it matures. The days before it starts are a period too, for what is
+  /// left of the savings that it was.
   DateTime nextOn(DateTime from) {
+    if (term case final term?) {
+      if (from.isBefore(term.start)) return _dayBefore(term.start);
+      for (var n = max(1, _termDatesBy(term, from) - 1); ; n++) {
+        final date = _termDate(term, n);
+        if (date.isAfter(from) || date == term.end) return _dayBefore(date);
+      }
+    }
     for (var m = from.month; ; m++) {
       final date = _dateIn(from.year, m);
       if (_isIn(m) && !date.isBefore(from)) return date;
     }
   }
 
-  /// The last date on which it is added before [before].
+  /// The last day of the last period that ends before [before]. For a deposit
+  /// that isn't one yet, it is the day before it starts.
   DateTime lastBefore(DateTime before) {
+    if (term case final term?) {
+      if (!before.isBefore(term.end)) return _dayBefore(term.end);
+      for (var n = _termDatesBy(term, before); ; n--) {
+        final date = _termDate(term, n);
+        if (n == 0 || !date.isAfter(before)) return _dayBefore(date);
+      }
+    }
     for (var m = before.month; ; m--) {
       final date = _dateIn(before.year, m);
       if (_isIn(m) && date.isBefore(before)) return date;
@@ -93,8 +182,10 @@ class Interest {
     for (var i = 0; i <= mostMissedPeriods; i++) {
       earliest = lastBefore(earliest);
     }
-    if (!from.isAfter(earliest)) from = _dayAfter(earliest);
-    while (!from.isAfter(until)) {
+    final isFromStart =
+        term != null && !_dayAfter(earliest).isAfter(term!.start);
+    if (!isFromStart && !from.isAfter(earliest)) from = _dayAfter(earliest);
+    while (!from.isAfter(until) && (term?.end.isAfter(from) ?? true)) {
       final to = nextOn(from);
       yield (from: from, to: to);
       from = _dayAfter(to);
@@ -105,7 +196,12 @@ class Interest {
   /// be put right. Before [since] nobody can tell which of the two is wrong, and
   /// [periods] copes with both.
   bool isAhead(DateTime today) =>
-      !since.isAfter(today) && !(doneUntil?.isBefore(today) ?? true);
+      !since.isAfter(today) &&
+      !(doneUntil?.isBefore(today) ?? true) &&
+      // A deposit can start later, and nothing before that is its own.
+      doneUntil != _beforeStart;
+
+  DateTime? get _beforeStart => term == null ? null : _dayBefore(term!.start);
 
   /// The day to go back to after that. [first] is the first period that was
   /// asked about too early. It tells how interest was added back then, as that
@@ -115,6 +211,7 @@ class Interest {
     final (:from, :to) = first;
     final before = _dayBefore(from);
     if (before.isBefore(today)) return before;
+    if (term != null && nextOn(from) == to) return lastBefore(today);
     final isLastDay = from.day == 1 && _dayAfter(to).day == 1;
     final then = Interest(
       rate: rate,
@@ -138,6 +235,7 @@ class Interest {
     lowest: lowest,
     since: since,
     doneUntil: day,
+    term: term,
   );
 
   /// The ones whose last day is over.
@@ -145,17 +243,39 @@ class Interest {
       periods(today, until: today).where((p) => p.to.isBefore(today));
 
   /// The one that goes on now.
-  InterestPeriod current(DateTime today) =>
-      // It can be turned on again on a day that was dealt with already.
-      periods(today, until: today).lastOrNull ??
-      periods(today, until: _dayAfter(today)).last;
+  InterestPeriod current(DateTime today) => currentOrNull(today)!;
+
+  /// Null for a deposit that hasn't started, or has matured.
+  InterestPeriod? currentOrNull(DateTime today) {
+    if (hasMatured(today)) return null;
+    final now = periods(today, until: today).lastOrNull;
+    // It can be turned on again on a day that was dealt with already.
+    return now ??
+        (term == null
+            ? periods(today, until: _dayAfter(today)).lastOrNull
+            : null);
+  }
 
   /// These choices for an account that had [old] ones, which were [wereOn] or
   /// not. The days that were dealt with are never asked about twice, and those
   /// before the period of today only when interest was on.
   Interest following(Interest? old, DateTime today, {required bool wereOn}) {
     final before = lastBefore(today);
-    final done = old?.doneUntil;
+    var done = old?.doneUntil;
+    if (term case final term? when wereOn) {
+      final last = _beforeStart!;
+      if (old!.term case final was?) {
+        // Between two deposits nothing is earned.
+        if (done != null && !done.isBefore(_dayBefore(was.end))) {
+          done = done.isBefore(last) ? last : done;
+        }
+      } else if (done == null && old.since.isBefore(term.start)) {
+        // It was savings until the deposit started, which nobody was asked
+        // about yet.
+        final from = old.periods(today, until: today).firstOrNull?.from;
+        if (from != null && from.isBefore(term.start)) done = _dayBefore(from);
+      }
+    }
     return Interest(
       rate: rate,
       tax: tax,
@@ -165,13 +285,22 @@ class Interest {
       lowest: lowest,
       since: wereOn ? old!.since : today,
       doneUntil: wereOn || done == null || done.isAfter(before) ? done : before,
+      term: term,
     );
   }
 
-  /// `7%, every month`
-  String get summary =>
-      '${percentText(rate)}, every '
-      '${interestMonths[months]?.toLowerCase() ?? '$months months'}';
+  /// `7%, every month`, or `5%, every month until 15 Sep 2027`.
+  String get summary {
+    final often = months == 0
+        ? 'at the end'
+        : 'every ${interestMonths[months]?.toLowerCase() ?? '$months months'}';
+    final until = switch (term?.end) {
+      null => '',
+      final end when months == 0 => ', on ${dayText(end)}',
+      final end => ' until ${dayText(end)}',
+    };
+    return '${percentText(rate)}, $often$until';
+  }
 }
 
 /// The parts of [p] that are in none of [others].
@@ -191,6 +320,10 @@ Iterable<InterestPeriod> without(
   if (!from.isAfter(p.to)) yield (from: from, to: p.to);
 }
 
+/// `15 Sep 2027`
+String dayText(DateTime d) =>
+    '${d.day} ${monthNames[d.month - 1].substring(0, 3)} ${d.year}';
+
 DateTime _dayAfter(DateTime d) => DateTime(d.year, d.month, d.day + 1);
 
 DateTime _dayBefore(DateTime d) => DateTime(d.year, d.month, d.day - 1);
@@ -201,6 +334,8 @@ int _daysBetween(DateTime a, DateTime b) => DateTime.utc(
   b.month,
   b.day,
 ).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
+
+int daysIn(InterestPeriod p) => _daysBetween(p.from, p.to) + 1;
 
 /// What an account earned in a period, and how that came about.
 class InterestWork {

@@ -8,6 +8,7 @@ import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/interest.dart';
 import '../domain/money.dart';
+import '../domain/period.dart';
 import 'currency_screen.dart';
 import 'file_widgets.dart';
 import 'home_screen.dart';
@@ -263,10 +264,17 @@ InlineSpan? _interestLine(BuildContext context, AppStore store, AccountRow a) {
   final interest = store.interestOf(a.id);
   if (interest == null) return null;
   final amount = store.earnedSoFar(a.id);
+  final end = interest.term?.end;
+  if (end != null && store.hasMatured(a.id)) {
+    return TextSpan(
+      text: 'Matured ${dayText(end)}',
+      style: TextStyle(color: context.colors.goldText),
+    );
+  }
   final isMonth = interest.months == 1 && interest.day == null;
   return TextSpan(
     children: [
-      if (a.separate) const TextSpan(text: 'Kept separate, '),
+      if (a.separate && end == null) const TextSpan(text: 'Kept separate, '),
       if (amount == 0)
         TextSpan(text: '${percentText(interest.rate)} a year')
       else ...[
@@ -279,8 +287,15 @@ InlineSpan? _interestLine(BuildContext context, AppStore store, AccountRow a) {
           ),
           style: TextStyle(color: context.colors.income),
         ),
-        if (!a.separate) TextSpan(text: isMonth ? ' this month' : ' so far'),
+        if (!a.separate && end == null)
+          TextSpan(text: isMonth ? ' this month' : ' so far'),
       ],
+      if (end != null)
+        TextSpan(
+          text:
+              ', matures ${monthNames[end.month - 1].substring(0, 3)} '
+              '${end.year}',
+        ),
     ],
   );
 }
@@ -448,10 +463,20 @@ class _AccountFormState extends State<_AccountForm>
         if (moveTo == null) return;
       }
     }
+    final stays = moveTo == null
+        ? 0
+        : store.transfersBetween(account.id, moveTo);
     // It could offer to undo a change to a record that is locked now.
     messenger.hideCurrentSnackBar();
     await store.archiveAccount(account.id, moveTo: moveTo);
     navigator.pop();
+    if (stays > 0) {
+      say(
+        messenger,
+        '${counted(stays, 'transfer', 'transfers')} between ${account.name} '
+        'and ${store.account(moveTo)?.name} stopped',
+      );
+    }
   }
 
   Future<void> _remove() async {

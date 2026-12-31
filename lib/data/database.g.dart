@@ -221,6 +221,28 @@ class $AccountsTable extends Accounts
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _depositStartMeta = const VerificationMeta(
+    'depositStart',
+  );
+  @override
+  late final GeneratedColumn<String> depositStart = GeneratedColumn<String>(
+    'deposit_start',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _depositEndMeta = const VerificationMeta(
+    'depositEnd',
+  );
+  @override
+  late final GeneratedColumn<String> depositEnd = GeneratedColumn<String>(
+    'deposit_end',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -241,6 +263,8 @@ class $AccountsTable extends Accounts
     interestLowest,
     interestSince,
     interestUntil,
+    depositStart,
+    depositEnd,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -399,6 +423,21 @@ class $AccountsTable extends Accounts
         ),
       );
     }
+    if (data.containsKey('deposit_start')) {
+      context.handle(
+        _depositStartMeta,
+        depositStart.isAcceptableOrUnknown(
+          data['deposit_start']!,
+          _depositStartMeta,
+        ),
+      );
+    }
+    if (data.containsKey('deposit_end')) {
+      context.handle(
+        _depositEndMeta,
+        depositEnd.isAcceptableOrUnknown(data['deposit_end']!, _depositEndMeta),
+      );
+    }
     return context;
   }
 
@@ -480,6 +519,14 @@ class $AccountsTable extends Accounts
         DriftSqlType.string,
         data['${effectivePrefix}interest_until'],
       ),
+      depositStart: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}deposit_start'],
+      ),
+      depositEnd: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}deposit_end'],
+      ),
     );
   }
 
@@ -519,6 +566,11 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
   /// Days, as `2026-12-28`.
   final String? interestSince;
   final String? interestUntil;
+
+  /// The days on which a fixed deposit starts and matures, both or neither. See
+  /// [Interest.term]. Added in version 8.
+  final String? depositStart;
+  final String? depositEnd;
   const AccountRow({
     required this.id,
     required this.name,
@@ -538,6 +590,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     required this.interestLowest,
     this.interestSince,
     this.interestUntil,
+    this.depositStart,
+    this.depositEnd,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -569,6 +623,12 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     }
     if (!nullToAbsent || interestUntil != null) {
       map['interest_until'] = Variable<String>(interestUntil);
+    }
+    if (!nullToAbsent || depositStart != null) {
+      map['deposit_start'] = Variable<String>(depositStart);
+    }
+    if (!nullToAbsent || depositEnd != null) {
+      map['deposit_end'] = Variable<String>(depositEnd);
     }
     return map;
   }
@@ -603,6 +663,12 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       interestUntil: interestUntil == null && nullToAbsent
           ? const Value.absent()
           : Value(interestUntil),
+      depositStart: depositStart == null && nullToAbsent
+          ? const Value.absent()
+          : Value(depositStart),
+      depositEnd: depositEnd == null && nullToAbsent
+          ? const Value.absent()
+          : Value(depositEnd),
     );
   }
 
@@ -630,6 +696,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       interestLowest: serializer.fromJson<bool>(json['interestLowest']),
       interestSince: serializer.fromJson<String?>(json['interestSince']),
       interestUntil: serializer.fromJson<String?>(json['interestUntil']),
+      depositStart: serializer.fromJson<String?>(json['depositStart']),
+      depositEnd: serializer.fromJson<String?>(json['depositEnd']),
     );
   }
   @override
@@ -654,6 +722,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       'interestLowest': serializer.toJson<bool>(interestLowest),
       'interestSince': serializer.toJson<String?>(interestSince),
       'interestUntil': serializer.toJson<String?>(interestUntil),
+      'depositStart': serializer.toJson<String?>(depositStart),
+      'depositEnd': serializer.toJson<String?>(depositEnd),
     };
   }
 
@@ -676,6 +746,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     bool? interestLowest,
     Value<String?> interestSince = const Value.absent(),
     Value<String?> interestUntil = const Value.absent(),
+    Value<String?> depositStart = const Value.absent(),
+    Value<String?> depositEnd = const Value.absent(),
   }) => AccountRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -699,6 +771,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     interestUntil: interestUntil.present
         ? interestUntil.value
         : this.interestUntil,
+    depositStart: depositStart.present ? depositStart.value : this.depositStart,
+    depositEnd: depositEnd.present ? depositEnd.value : this.depositEnd,
   );
   AccountRow copyWithCompanion(AccountsCompanion data) {
     return AccountRow(
@@ -740,6 +814,12 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
       interestUntil: data.interestUntil.present
           ? data.interestUntil.value
           : this.interestUntil,
+      depositStart: data.depositStart.present
+          ? data.depositStart.value
+          : this.depositStart,
+      depositEnd: data.depositEnd.present
+          ? data.depositEnd.value
+          : this.depositEnd,
     );
   }
 
@@ -763,7 +843,9 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
           ..write('interestMonth: $interestMonth, ')
           ..write('interestLowest: $interestLowest, ')
           ..write('interestSince: $interestSince, ')
-          ..write('interestUntil: $interestUntil')
+          ..write('interestUntil: $interestUntil, ')
+          ..write('depositStart: $depositStart, ')
+          ..write('depositEnd: $depositEnd')
           ..write(')'))
         .toString();
   }
@@ -788,6 +870,8 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
     interestLowest,
     interestSince,
     interestUntil,
+    depositStart,
+    depositEnd,
   );
   @override
   bool operator ==(Object other) =>
@@ -810,7 +894,9 @@ class AccountRow extends DataClass implements Insertable<AccountRow> {
           other.interestMonth == this.interestMonth &&
           other.interestLowest == this.interestLowest &&
           other.interestSince == this.interestSince &&
-          other.interestUntil == this.interestUntil);
+          other.interestUntil == this.interestUntil &&
+          other.depositStart == this.depositStart &&
+          other.depositEnd == this.depositEnd);
 }
 
 class AccountsCompanion extends UpdateCompanion<AccountRow> {
@@ -832,6 +918,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
   final Value<bool> interestLowest;
   final Value<String?> interestSince;
   final Value<String?> interestUntil;
+  final Value<String?> depositStart;
+  final Value<String?> depositEnd;
   final Value<int> rowid;
   const AccountsCompanion({
     this.id = const Value.absent(),
@@ -852,6 +940,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     this.interestLowest = const Value.absent(),
     this.interestSince = const Value.absent(),
     this.interestUntil = const Value.absent(),
+    this.depositStart = const Value.absent(),
+    this.depositEnd = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   AccountsCompanion.insert({
@@ -873,6 +963,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     this.interestLowest = const Value.absent(),
     this.interestSince = const Value.absent(),
     this.interestUntil = const Value.absent(),
+    this.depositStart = const Value.absent(),
+    this.depositEnd = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -898,6 +990,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     Expression<bool>? interestLowest,
     Expression<String>? interestSince,
     Expression<String>? interestUntil,
+    Expression<String>? depositStart,
+    Expression<String>? depositEnd,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -919,6 +1013,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
       if (interestLowest != null) 'interest_lowest': interestLowest,
       if (interestSince != null) 'interest_since': interestSince,
       if (interestUntil != null) 'interest_until': interestUntil,
+      if (depositStart != null) 'deposit_start': depositStart,
+      if (depositEnd != null) 'deposit_end': depositEnd,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -942,6 +1038,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     Value<bool>? interestLowest,
     Value<String?>? interestSince,
     Value<String?>? interestUntil,
+    Value<String?>? depositStart,
+    Value<String?>? depositEnd,
     Value<int>? rowid,
   }) {
     return AccountsCompanion(
@@ -963,6 +1061,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
       interestLowest: interestLowest ?? this.interestLowest,
       interestSince: interestSince ?? this.interestSince,
       interestUntil: interestUntil ?? this.interestUntil,
+      depositStart: depositStart ?? this.depositStart,
+      depositEnd: depositEnd ?? this.depositEnd,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1024,6 +1124,12 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
     if (interestUntil.present) {
       map['interest_until'] = Variable<String>(interestUntil.value);
     }
+    if (depositStart.present) {
+      map['deposit_start'] = Variable<String>(depositStart.value);
+    }
+    if (depositEnd.present) {
+      map['deposit_end'] = Variable<String>(depositEnd.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1051,6 +1157,8 @@ class AccountsCompanion extends UpdateCompanion<AccountRow> {
           ..write('interestLowest: $interestLowest, ')
           ..write('interestSince: $interestSince, ')
           ..write('interestUntil: $interestUntil, ')
+          ..write('depositStart: $depositStart, ')
+          ..write('depositEnd: $depositEnd, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3676,6 +3784,20 @@ class $RecurringItemsTable extends RecurringItems
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _toAccountIdMeta = const VerificationMeta(
+    'toAccountId',
+  );
+  @override
+  late final GeneratedColumn<String> toAccountId = GeneratedColumn<String>(
+    'to_account_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES accounts (id)',
+    ),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3693,6 +3815,7 @@ class $RecurringItemsTable extends RecurringItems
     addedUntil,
     updatedAt,
     remind,
+    toAccountId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3793,6 +3916,15 @@ class $RecurringItemsTable extends RecurringItems
         remind.isAcceptableOrUnknown(data['remind']!, _remindMeta),
       );
     }
+    if (data.containsKey('to_account_id')) {
+      context.handle(
+        _toAccountIdMeta,
+        toAccountId.isAcceptableOrUnknown(
+          data['to_account_id']!,
+          _toAccountIdMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -3866,6 +3998,10 @@ class $RecurringItemsTable extends RecurringItems
         DriftSqlType.bool,
         data['${effectivePrefix}remind'],
       )!,
+      toAccountId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}to_account_id'],
+      ),
     );
   }
 
@@ -3885,6 +4021,8 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
   final EntryType type;
   final int amount;
   final String accountId;
+
+  /// See [Recurring.categoryId], as a transfer has to have one here too.
   final String categoryId;
   final String note;
   final String startDate;
@@ -3898,6 +4036,9 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
 
   /// Whether a bill is in the reminders of bills. Added in version 6.
   final bool remind;
+
+  /// Set for transfers only. Added in version 8.
+  final String? toAccountId;
   const RecurringRow({
     required this.id,
     required this.type,
@@ -3914,6 +4055,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
     this.addedUntil,
     required this.updatedAt,
     required this.remind,
+    this.toAccountId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3945,6 +4087,9 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
     }
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['remind'] = Variable<bool>(remind);
+    if (!nullToAbsent || toAccountId != null) {
+      map['to_account_id'] = Variable<String>(toAccountId);
+    }
     return map;
   }
 
@@ -3969,6 +4114,9 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
           : Value(addedUntil),
       updatedAt: Value(updatedAt),
       remind: Value(remind),
+      toAccountId: toAccountId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(toAccountId),
     );
   }
 
@@ -3997,6 +4145,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
       addedUntil: serializer.fromJson<String?>(json['addedUntil']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       remind: serializer.fromJson<bool>(json['remind']),
+      toAccountId: serializer.fromJson<String?>(json['toAccountId']),
     );
   }
   @override
@@ -4022,6 +4171,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
       'addedUntil': serializer.toJson<String?>(addedUntil),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'remind': serializer.toJson<bool>(remind),
+      'toAccountId': serializer.toJson<String?>(toAccountId),
     };
   }
 
@@ -4041,6 +4191,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
     Value<String?> addedUntil = const Value.absent(),
     DateTime? updatedAt,
     bool? remind,
+    Value<String?> toAccountId = const Value.absent(),
   }) => RecurringRow(
     id: id ?? this.id,
     type: type ?? this.type,
@@ -4057,6 +4208,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
     addedUntil: addedUntil.present ? addedUntil.value : this.addedUntil,
     updatedAt: updatedAt ?? this.updatedAt,
     remind: remind ?? this.remind,
+    toAccountId: toAccountId.present ? toAccountId.value : this.toAccountId,
   );
   RecurringRow copyWithCompanion(RecurringItemsCompanion data) {
     return RecurringRow(
@@ -4079,6 +4231,9 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
           : this.addedUntil,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       remind: data.remind.present ? data.remind.value : this.remind,
+      toAccountId: data.toAccountId.present
+          ? data.toAccountId.value
+          : this.toAccountId,
     );
   }
 
@@ -4099,7 +4254,8 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
           ..write('paused: $paused, ')
           ..write('addedUntil: $addedUntil, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('remind: $remind')
+          ..write('remind: $remind, ')
+          ..write('toAccountId: $toAccountId')
           ..write(')'))
         .toString();
   }
@@ -4121,6 +4277,7 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
     addedUntil,
     updatedAt,
     remind,
+    toAccountId,
   );
   @override
   bool operator ==(Object other) =>
@@ -4140,7 +4297,8 @@ class RecurringRow extends DataClass implements Insertable<RecurringRow> {
           other.paused == this.paused &&
           other.addedUntil == this.addedUntil &&
           other.updatedAt == this.updatedAt &&
-          other.remind == this.remind);
+          other.remind == this.remind &&
+          other.toAccountId == this.toAccountId);
 }
 
 class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
@@ -4159,6 +4317,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
   final Value<String?> addedUntil;
   final Value<DateTime> updatedAt;
   final Value<bool> remind;
+  final Value<String?> toAccountId;
   final Value<int> rowid;
   const RecurringItemsCompanion({
     this.id = const Value.absent(),
@@ -4176,6 +4335,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
     this.addedUntil = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.remind = const Value.absent(),
+    this.toAccountId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RecurringItemsCompanion.insert({
@@ -4194,6 +4354,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
     this.addedUntil = const Value.absent(),
     required DateTime updatedAt,
     this.remind = const Value.absent(),
+    this.toAccountId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        type = Value(type),
@@ -4219,6 +4380,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
     Expression<String>? addedUntil,
     Expression<DateTime>? updatedAt,
     Expression<bool>? remind,
+    Expression<String>? toAccountId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -4237,6 +4399,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
       if (addedUntil != null) 'added_until': addedUntil,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (remind != null) 'remind': remind,
+      if (toAccountId != null) 'to_account_id': toAccountId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4257,6 +4420,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
     Value<String?>? addedUntil,
     Value<DateTime>? updatedAt,
     Value<bool>? remind,
+    Value<String?>? toAccountId,
     Value<int>? rowid,
   }) {
     return RecurringItemsCompanion(
@@ -4275,6 +4439,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
       addedUntil: addedUntil ?? this.addedUntil,
       updatedAt: updatedAt ?? this.updatedAt,
       remind: remind ?? this.remind,
+      toAccountId: toAccountId ?? this.toAccountId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4331,6 +4496,9 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
     if (remind.present) {
       map['remind'] = Variable<bool>(remind.value);
     }
+    if (toAccountId.present) {
+      map['to_account_id'] = Variable<String>(toAccountId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4355,6 +4523,7 @@ class RecurringItemsCompanion extends UpdateCompanion<RecurringRow> {
           ..write('addedUntil: $addedUntil, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('remind: $remind, ')
+          ..write('toAccountId: $toAccountId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();

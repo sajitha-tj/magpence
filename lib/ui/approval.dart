@@ -6,12 +6,15 @@ import '../domain/entry.dart';
 import 'budget_status.dart';
 import 'entry_screen.dart';
 import 'interest_screen.dart';
+import 'matured.dart';
 import 'scope.dart';
 import 'widgets.dart';
 
-/// Counts a record that waited, and says so with Undo.
+/// Counts a record that waited, and says so with Undo. One without all of its
+/// amounts is opened instead.
 Future<void> approveEntry(BuildContext context, Entry e) async {
   final store = context.readStore;
+  if (store.needsAmounts(e)) return openEntryScreen(context, entry: e);
   final messenger = ScaffoldMessenger.of(context);
   final before = store.budgetStatus(e.when);
   await store.approve(e.id);
@@ -40,6 +43,14 @@ Future<void> skipEntry(BuildContext context, Entry e) async {
 /// record may have been dealt with since, and then nothing changes.
 Future<void> decideFromReminder(BuildContext context, WidgetTap tap) async {
   final store = context.readStore;
+  if (tap.account case final id?) {
+    if (store.hasMatured(id)) return openMatured(context, id);
+    return say(
+      ScaffoldMessenger.of(context),
+      'That deposit isn’t waiting any more',
+      above: roomForSave,
+    );
+  }
   final (id, date) = tap.record ?? ('', DateTime(0));
   final e = store.recordOnDate(id, date);
   if (e != null && e.pending && e.deletedAt == null && !store.isLocked(e)) {
@@ -54,9 +65,7 @@ Future<void> decideFromReminder(BuildContext context, WidgetTap tap) async {
 
 String _whyNot(AppStore store, Entry? e) {
   if (e == null) return 'That record isn’t waiting any more';
-  final name = e.note.isNotEmpty
-      ? e.note
-      : store.category(e.categoryId)?.name ?? '';
+  final name = store.nameOfEntry(e);
   return e.deletedAt != null
       ? '$name was skipped already'
       : e.pending

@@ -5,13 +5,15 @@ import 'period.dart';
 
 enum Repeat { day, week, month, year }
 
-/// A bill or income that comes back, such as rent on the 1st of each month.
+/// A bill, income or a transfer that comes back, such as rent on the 1st of each
+/// month.
 class Recurring {
   const Recurring({
     required this.id,
     required this.type,
     required this.amount,
     required this.accountId,
+    this.toAccountId,
     required this.categoryId,
     required this.start,
     this.note = '',
@@ -27,10 +29,17 @@ class Recurring {
 
   final String id;
 
-  /// Income or an expense, never a transfer.
   final EntryType type;
+
+  /// For a transfer it is what arrives, in the currency of [toAccountId].
   final int amount;
   final String accountId;
+
+  /// Set for transfers only.
+  final String? toAccountId;
+
+  /// A transfer has one too, but uses it only while it counts as income or
+  /// spending.
   final String categoryId;
   final String note;
   final List<String> tagIds;
@@ -90,9 +99,7 @@ class Recurring {
       case Repeat.week:
         return DateTime(start.year, start.month, start.day + 7 * by);
       case Repeat.month || Repeat.year:
-        final month = start.month + (repeat == Repeat.year ? 12 * by : by);
-        final lastDay = DateTime(start.year, month + 1, 0).day;
-        return DateTime(start.year, month, min(start.day, lastDay));
+        return monthsAfter(start, repeat == Repeat.year ? 12 * by : by);
     }
   }
 
@@ -121,6 +128,7 @@ class Recurring {
 
   Recurring copyWith({
     String? accountId,
+    String? toAccountId,
     String? categoryId,
     bool? paused,
     DateTime? addedUntil,
@@ -129,6 +137,7 @@ class Recurring {
     type: type,
     amount: amount,
     accountId: accountId ?? this.accountId,
+    toAccountId: toAccountId ?? this.toAccountId,
     categoryId: categoryId ?? this.categoryId,
     note: note,
     tagIds: tagIds,

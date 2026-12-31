@@ -80,6 +80,29 @@ class Panel extends StatelessWidget {
   );
 }
 
+/// Two fields next to each other, or below each other in large text.
+class SideBySide extends StatelessWidget {
+  const SideBySide(this.first, this.second, {super.key});
+
+  final Widget first, second;
+
+  @override
+  Widget build(BuildContext context) => context.isLargeText
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12,
+          children: [first, second],
+        )
+      : Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8,
+          children: [
+            Expanded(child: first),
+            Expanded(child: second),
+          ],
+        );
+}
+
 /// Shrinks an amount that would push the text beside it off the screen.
 class FitAmount extends StatelessWidget {
   const FitAmount(this.child, {super.key});
@@ -162,14 +185,17 @@ class Segmented<T> extends StatelessWidget {
                     child: Container(
                       constraints: const BoxConstraints(minHeight: 44),
                       alignment: Alignment.center,
-                      child: Text(
-                        value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: key == selected ? c.ink : c.mute,
+                      // A longer one in large text stays whole.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          value,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: key == selected ? c.ink : c.mute,
+                          ),
                         ),
                       ),
                     ),
@@ -333,6 +359,8 @@ class EntryTile extends StatelessWidget {
     final left = transfer && seenFrom == e.accountId;
     final arrived = transfer && seenFrom != null && !left;
     final other = left ? to : account;
+    // While a transfer waits, only what arrives may be known.
+    final showsTo = arrived || transfer && e.amount <= 0;
     final amount = signedAmount(
       context,
       left
@@ -340,8 +368,8 @@ class EntryTile extends StatelessWidget {
           : arrived
           ? EntryType.income
           : e.type,
-      arrived ? e.toAmount ?? e.amount : e.amount,
-      store.currencyOf(arrived ? e.toAccountId : e.accountId),
+      showsTo ? e.toAmount ?? e.amount : e.amount,
+      store.currencyOf(showsTo ? e.toAccountId : e.accountId),
     );
     final original = e.original;
     final title = left || arrived

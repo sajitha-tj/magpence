@@ -20,6 +20,7 @@ import 'budget_screen.dart';
 import 'entry_screen.dart';
 import 'entry_view.dart';
 import 'icons.dart';
+import 'matured.dart';
 import 'interest_screen.dart';
 import 'recurring_screen.dart';
 import 'scope.dart';
@@ -123,11 +124,15 @@ class HomeScreen extends StatelessWidget {
   void _open(BuildContext context, Widget screen) =>
       Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
 
-  /// Records that wait for a yes, and the yearly check of the balances.
+  /// Records that wait for a yes, deposits that are over, and the yearly check
+  /// of the balances.
   List<Widget> _waiting(BuildContext context) {
     final store = context.store;
     final year = store.yearToCheck;
-    if (store.pending.isEmpty && year == null) return const [];
+    final matured = store.maturedDeposits;
+    if (store.pending.isEmpty && matured.isEmpty && year == null) {
+      return const [];
+    }
     final now = clock.now();
     return [
       Panel(
@@ -157,6 +162,7 @@ class HomeScreen extends StatelessWidget {
                 ],
               ),
             ),
+          for (final a in matured) MaturedRow(a),
           if (year != null) BalanceCheckRow(year),
         ],
       ),
@@ -171,7 +177,9 @@ class HomeScreen extends StatelessWidget {
     final until = DateTime(now.year, now.month, now.day + 7);
     final coming = [
       for (final r in store.recurring)
-        if (!store.hasStopped(r) && !store.isSeparate(r.accountId))
+        if (!store.hasStopped(r) &&
+            (!store.isSeparate(r.accountId) ||
+                r.toAccountId != null && !store.isSeparate(r.toAccountId)))
           for (final date in r.dates(after: today, until: until)) (date, r),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     if (coming.isEmpty) return const [];
@@ -183,11 +191,11 @@ class HomeScreen extends StatelessWidget {
           Text('Next 7 days', style: context.title),
           for (final (date, r) in coming)
             LinkRow(
-              leading: CategoryBadge(r.categoryId),
+              leading: RecurringBadge(r),
               title: store.nameOf(r),
               subtitle: shortDate(date, now),
               amount: Text(
-                signedAmount(context, r.type, r.amount),
+                recurringAmount(context, r),
                 style: context.amount.copyWith(
                   color: colorOfType(context, r.type),
                 ),

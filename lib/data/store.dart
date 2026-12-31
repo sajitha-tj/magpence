@@ -210,7 +210,12 @@ class AppStore extends ChangeNotifier {
     await _workOutWaiting(all);
     waiting =
         all
-            .where((e) => e.deletedAt == null && e.pending && e.amount > 0)
+            .where(
+              (e) =>
+                  e.deletedAt == null &&
+                  e.pending &&
+                  (e.amount > 0 || !e.isInterest),
+            )
             .toList()
           ..sort((a, b) => a.when.compareTo(b.when));
     trash = all.where((e) => e.deletedAt != null).toList()
@@ -233,6 +238,7 @@ class AppStore extends ChangeNotifier {
               type: r.type,
               amount: r.amount,
               accountId: r.accountId,
+              toAccountId: r.toAccountId,
               categoryId: r.categoryId,
               note: r.note,
               tagIds: tagIds[r.id] ?? const [],
@@ -310,15 +316,28 @@ class AppStore extends ChangeNotifier {
     month: month.month,
     now: clock.now(),
     entries: entries,
-    pending: pending.where((e) => !isSeparate(e.accountId)),
-    recurring: recurring.where(
-      (r) => !isSeparate(r.accountId) && !hasStopped(r),
-    ),
+    pending: pendingCounted,
+    recurring: recurringCounted,
   );
 
-  /// What a recurring record is called: its note, or else its category.
+  /// How the records that wait will count, without the ones that won't.
+  Iterable<Entry> get pendingCounted => pending.map(_counted).nonNulls;
+
+  /// What a recurring record is called: its note, or else its category or where
+  /// it goes.
   String nameOf(Recurring r) =>
-      r.note.isNotEmpty ? r.note : category(r.categoryId)?.name ?? '';
+      _nameOf(r.note, r.type, r.categoryId, r.toAccountId);
+
+  /// The same for a record.
+  String nameOfEntry(Entry e) =>
+      _nameOf(e.note, e.type, e.categoryId, e.toAccountId);
+
+  String _nameOf(String note, EntryType type, String? categoryId, String? to) =>
+      note.isNotEmpty
+      ? note
+      : type == EntryType.transfer
+      ? 'Transfer to ${account(to)?.name ?? ''}'
+      : category(categoryId)?.name ?? '';
 
   int balanceOf(String accountId) => _balances[accountId] ?? 0;
 
@@ -366,16 +385,25 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  Future<bool> _isArchived(String accountId) async =>
+  Future<bool> _isArchived(String? accountId) async =>
       (await (_db.select(
-        _db.accounts,
-      )..where((a) => a.id.equals(accountId))).getSingleOrNull())?.archived ??
+            _db.accounts,
+          )..where((a) => a.id.equalsNullable(accountId))).getSingleOrNull())
+          ?.archived ??
       false;
 
-  /// Whether a recurring record adds nothing now: it is paused, or its account
-  /// is archived.
-  bool hasStopped(Recurring r) =>
-      r.paused || (account(r.accountId)?.archived ?? false);
+  /// Whether a recurring record adds nothing now: it is paused, or an account
+  /// of it is archived.
+  bool hasStopped(Recurring r) => r.paused || stoppedBy(r) != null;
+
+  /// The archived account that a recurring record is in, on either side.
+  AccountRow? stoppedBy(Recurring r) => [
+    account(r.accountId),
+    account(r.toAccountId),
+  ].nonNulls.where((a) => a.archived).firstOrNull;
+
+  static bool _isIn(Recurring r, String accountId) =>
+      r.accountId == accountId || r.toAccountId == accountId;
 
   bool isSeparate(String? id) => account(id)?.separate ?? false;
 
@@ -393,14 +421,81 @@ class AppStore extends ChangeNotifier {
       ? EntryType.income
       : EntryType.expense;
 
+  /// The category of a recurring record, or null for a transfer that counts as
+  /// neither income nor spending.
+  String? categoryOf(Recurring r) {
+    if (r.type != EntryType.transfer) return r.categoryId;
+    final counts = countsAs(r.accountId, r.toAccountId);
+    return counts == null ? null : _fitting(r.categoryId, counts);
+  }
+
+  /// The category [id] if it is one for [type]. An account can become separate
+  /// after it was picked.
+  String _fitting(String? id, EntryType type) =>
+      category(id)?.type == type ? id! : otherCategory(type);
+
+  /// What repeats and adds records now, as the income and the spending that it
+  /// counts as. A transfer whose amount nobody knows is left out.
+  Iterable<Recurring> get recurringCounted sync* {
+    for (final r in recurring) {
+      if (hasStopped(r)) continue;
+      if (r.type != EntryType.transfer) {
+        if (!isSeparate(r.accountId)) yield r;
+        continue;
+      }
+      final type = countsAs(r.accountId, r.toAccountId);
+      if (type == null) continue;
+      final isIncome = type == EntryType.income;
+      final amount = isIncome ? r.amount : sentFor(r);
+      if (amount == null) continue;
+      yield Recurring(
+        id: r.id,
+        type: type,
+        amount: amount,
+        accountId: isIncome ? r.toAccountId! : r.accountId,
+        categoryId: categoryOf(r)!,
+        note: r.note,
+        tagIds: r.tagIds,
+        start: r.start,
+        repeat: r.repeat,
+        every: r.every,
+        end: r.end,
+        asks: asksFirst(r),
+        remind: false,
+        addedUntil: r.addedUntil,
+      );
+    }
+  }
+
+  /// What has to be sent for the amount of a recurring transfer to arrive, with
+  /// the rates of now. Null when one is missing.
+  int? sentFor(Recurring r) =>
+      converted(r.amount, currencyOf(r.toAccountId), currencyOf(r.accountId));
+
+  /// Whether the records of [r] wait. They always do when nobody knows how much
+  /// has to be sent.
+  bool asksFirst(Recurring r) =>
+      r.asks || r.type == EntryType.transfer && sentFor(r) == null;
+
+  /// Whether the amounts of a transfer that waits have to be filled in first.
+  /// The currency of the app can have changed since it was added.
+  bool needsAmounts(Entry e) =>
+      e.type == EntryType.transfer &&
+      (e.amount <= 0 ||
+          e.toAmount == null &&
+              currencyOf(e.accountId).code != currencyOf(e.toAccountId).code);
+
+  /// Whether [e] is in an account that counts, on either side.
+  bool isInOrdinary(Entry e) =>
+      !isSeparate(e.accountId) ||
+      e.type == EntryType.transfer && !isSeparate(e.toAccountId);
+
   /// How a record counts, or null when it doesn't.
   Entry? _counted(Entry e) {
     if (e.type != EntryType.transfer) return isSeparate(e.accountId) ? null : e;
     final type = countsAs(e.accountId, e.toAccountId);
     if (type == null) return isSeparate(e.accountId) ? null : e;
-    // An account can become separate after money was moved.
-    final fits = category(e.categoryId)?.type == type;
-    return e.asCounted(type, fits ? e.categoryId! : otherCategory(type));
+    return e.asCounted(type, _fitting(e.categoryId, type));
   }
 
   /// The category for a record without one: Other, or else the last one.
@@ -428,9 +523,12 @@ class AppStore extends ChangeNotifier {
 
   // Records
 
-  Future<void> saveEntry(Entry e) async {
+  /// Saves a record. [closes] is a deposit that has matured, whose question is
+  /// answered with it.
+  Future<void> saveEntry(Entry e, {String? closes}) async {
     await _db.transaction(() async {
       await _putEntry(e);
+      if (closes != null) await _setEarning(closes, false);
       if (!isSeparate(e.accountId)) await _put('lastAccount', e.accountId);
       final counts = e.type == EntryType.transfer
           ? countsAs(e.accountId, e.toAccountId)
@@ -489,6 +587,9 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> _setPending(String entryId, bool pending) async {
+    if (!pending && (_byId[entryId]?.amount ?? 1) <= 0) {
+      throw StateError('This record has no amount yet');
+    }
     await _db.transaction(() async {
       await _checkOpen(entryId);
       await (_db.update(_db.entries)..where((e) => e.id.equals(entryId))).write(
@@ -517,12 +618,14 @@ class AppStore extends ChangeNotifier {
   }
 
   /// Deletes a record for good. One in the trash counts nowhere, so that is
-  /// possible in an archived account too.
-  Future<void> deleteForever(String entryId) async {
+  /// possible in an archived account too. [reopens] is a deposit whose question
+  /// was answered with it.
+  Future<void> deleteForever(String entryId, {String? reopens}) async {
     final e = _byId[entryId];
     await _db.transaction(() async {
       if (e?.deletedAt == null) await _checkOpen(entryId);
       await (_db.delete(_db.entries)..where((e) => e.id.equals(entryId))).go();
+      if (reopens != null) await _setEarning(reopens, true);
     });
     await _refresh();
   }
@@ -670,21 +773,53 @@ class AppStore extends ChangeNotifier {
 
   /// Archives an account, which locks its records. What repeats in it stops,
   /// or goes on in the account [moveTo] together with what waits for approval.
-  /// Interest that waits stays, as the bank paid it into this one.
+  /// Interest that waits stays, as the bank paid it into this one, and so does a
+  /// transfer from or to [moveTo] itself.
   Future<void> archiveAccount(String id, {String? moveTo}) async {
     await _db.transaction(() async {
       if (moveTo != null) {
         for (final e in waiting) {
-          if (e.accountId != id || e.isInterest) continue;
-          await _putEntry(e.copyWith(accountId: moveTo));
+          final from = e.accountId, to = e.toAccountId;
+          if (e.isInterest || !_canMove(id, moveTo, from, to)) continue;
+          // One that is in another archived account as well is locked.
+          if (isLocked(e)) continue;
+          await _putEntry(
+            e.copyWith(
+              accountId: from == id ? moveTo : null,
+              toAccountId: to == id ? moveTo : null,
+            ),
+          );
         }
-        for (final r in recurring.where((r) => r.accountId == id)) {
-          await _putRecurring(r.copyWith(accountId: moveTo));
+        for (final r in recurring) {
+          final from = r.accountId, to = r.toAccountId;
+          if (!_canMove(id, moveTo, from, to)) continue;
+          await _putRecurring(
+            r.copyWith(
+              accountId: from == id ? moveTo : null,
+              toAccountId: to == id ? moveTo : null,
+            ),
+          );
         }
       }
       await _writeAccount(id, const AccountsCompanion(archived: Value(true)));
     });
     await _refresh();
+  }
+
+  /// Whether what is between [from] and [to] can go from the account [id] to
+  /// [moveTo], which would else be on both sides.
+  static bool _canMove(String id, String moveTo, String from, String? to) =>
+      from == id && to != moveTo || to == id && from != moveTo;
+
+  /// How many transfers stay in the account [id] when what repeats and waits in
+  /// it moves to [moveTo], as they are between the two.
+  int transfersBetween(String id, String moveTo) {
+    bool isBetween(String from, String? to) =>
+        from == id && to == moveTo || to == id && from == moveTo;
+    return recurring
+            .where((r) => isBetween(r.accountId, r.toAccountId))
+            .length +
+        waiting.where((e) => isBetween(e.accountId, e.toAccountId)).length;
   }
 
   /// Takes accounts out of the archive. What repeats in them goes on from
@@ -694,7 +829,7 @@ class AppStore extends ChangeNotifier {
     final yesterday = DateTime(now.year, now.month, now.day - 1);
     await _db.transaction(() async {
       for (final id in ids) {
-        for (final r in recurring.where((r) => r.accountId == id)) {
+        for (final r in recurring.where((r) => _isIn(r, id))) {
           if (!r.paused && (r.addedUntil?.isBefore(yesterday) ?? true)) {
             await _putRecurring(r.copyWith(addedUntil: yesterday));
           }
@@ -703,12 +838,17 @@ class AppStore extends ChangeNotifier {
         final done = _dateOf(a?.interestUntil);
         final isDone =
             done != null && !done.isBefore(yesterday) && done.isBefore(_today);
+        // Nothing is missed of a deposit that starts later.
+        final start = _interestIn(a)?.term?.start;
+        final from = start != null && start.isAfter(_today)
+            ? DateTime(start.year, start.month, start.day - 1)
+            : yesterday;
         await _writeAccount(
           id,
           AccountsCompanion(
             archived: const Value(false),
             interestUntil: a != null && a.earnsInterest && !isDone
-                ? Value(_localDate(yesterday))
+                ? Value(_localDate(from))
                 : const Value.absent(),
           ),
         );
@@ -721,14 +861,18 @@ class AppStore extends ChangeNotifier {
   /// How many recurring records there are in an account, and how many records
   /// that wait for approval, other than interest.
   (int, int) repeatsIn(String id) => (
-    recurring.where((r) => r.accountId == id).length,
-    waiting.where((e) => e.accountId == id && !e.isInterest).length,
+    recurring.where((r) => _isIn(r, id)).length,
+    waiting
+        .where(
+          (e) => (e.accountId == id || e.toAccountId == id) && !e.isInterest,
+        )
+        .length,
   );
 
   /// Whether any record uses this account, deleted and recurring ones too.
   bool accountInUse(String id) =>
       _all.any((e) => e.accountId == id || e.toAccountId == id) ||
-      recurring.any((r) => r.accountId == id);
+      recurring.any((r) => _isIn(r, id));
 
   /// Every record there is: the ones that count, wait or are in the trash.
   Iterable<Entry> get _all => _byId.values;
@@ -748,6 +892,8 @@ class AppStore extends ChangeNotifier {
   static Interest? _interestIn(AccountRow? a) {
     final rate = a?.interestRate;
     final since = _dateOf(a?.interestSince);
+    final start = _dateOf(a?.depositStart), end = _dateOf(a?.depositEnd);
+    final isDeposit = start != null || end != null;
     // Anything can be in a backup that someone changed.
     if (a == null ||
         rate == null ||
@@ -756,7 +902,10 @@ class AppStore extends ChangeNotifier {
         rate > maxInterestRate ||
         a.interestTax < 0 ||
         a.interestTax > maxInterestTax ||
-        !interestMonths.containsKey(a.interestMonths) ||
+        isDeposit && (start == null || end == null || !isTerm(start, end)) ||
+        !(isDeposit ? depositMonths : interestMonths).containsKey(
+          a.interestMonths,
+        ) ||
         (a.interestDay ?? 1) < 1 ||
         (a.interestDay ?? 1) > 28) {
       return null;
@@ -770,6 +919,7 @@ class AppStore extends ChangeNotifier {
       lowest: a.interestLowest,
       since: since,
       doneUntil: _dateOf(a.interestUntil),
+      term: isDeposit ? (start: start!, end: end!) : null,
     );
   }
 
@@ -818,6 +968,12 @@ class AppStore extends ChangeNotifier {
                 interestUntil: Value(
                   i.doneUntil == null ? null : _localDate(i.doneUntil!),
                 ),
+                depositStart: Value(
+                  i.term == null ? null : _localDate(i.term!.start),
+                ),
+                depositEnd: Value(
+                  i.term == null ? null : _localDate(i.term!.end),
+                ),
               ),
       );
     });
@@ -825,6 +981,43 @@ class AppStore extends ChangeNotifier {
     await _seeTime();
     await _addInterest();
   }
+
+  /// The deposits that are over, until the person says what happened to them.
+  List<AccountRow> get maturedDeposits => [
+    for (final a in activeAccounts)
+      if (hasMatured(a.id)) a,
+  ];
+
+  bool hasMatured(String id) => interestOf(id)?.hasMatured(_today) ?? false;
+
+  /// What a deposit that has matured holds once everything that waits is
+  /// approved.
+  int amountMatured(String id) {
+    final i = interestOf(id);
+    return balanceNow(id) +
+        pending
+            .where((e) => !isToCome(e) && !e.isInterest)
+            .fold<int>(0, (sum, e) => sum + e.effectOn(id)) +
+        // The one that waits can grow with the others.
+        (i?.term == null ? 0 : atMaturity(id, i!).interest);
+  }
+
+  /// Ends a deposit that has matured, which earns nothing more.
+  Future<void> closeDeposit(String id) async {
+    // The last interest can be due since a moment ago.
+    await _addInterest();
+    await _setEarning(id, false);
+    await _refresh();
+  }
+
+  /// Asks about it again.
+  Future<void> reopenDeposit(String id) async {
+    await _setEarning(id, true);
+    await _refresh();
+  }
+
+  Future<void> _setEarning(String id, bool on) =>
+      _writeAccount(id, AccountsCompanion(earnsInterest: Value(on)));
 
   Future<AccountRow?> _readAccount(String id) => (_db.select(
     _db.accounts,
@@ -947,7 +1140,8 @@ class AppStore extends ChangeNotifier {
 
   Future<void> _putInterest(String id, Interest i, InterestPeriod p) async {
     final amount = _workOut(id, i, p).net;
-    if (amount <= 0) return;
+    // It stays out of sight at zero until what waits is approved.
+    if (amount <= 0 && !await _hasWaiting(id, p)) return;
     final hasNone = !categories.any((c) => c.type == EntryType.income);
     if (hasNone) await _addInterestCategory();
     final own = category(_interestCategory);
@@ -962,11 +1156,31 @@ class AppStore extends ChangeNotifier {
             ? _interestCategory
             : otherCategory(EntryType.income),
         note: hasOwn ? '' : 'Interest',
-        when: DateTime(p.to.year, p.to.month, p.to.day, 23, 59),
+        // That of a deposit comes on the day after.
+        when: i.term == null
+            ? DateTime(p.to.year, p.to.month, p.to.day, 23, 59)
+            : DateTime(p.to.year, p.to.month, p.to.day + 1),
         source: interestSource,
         pending: true,
       ),
     );
+  }
+
+  /// Whether money that waits could still earn something in [p].
+  Future<bool> _hasWaiting(String id, InterestPeriod p) async {
+    final rows =
+        await (_db.select(_db.entries)..where(
+              (e) =>
+                  e.pending.equals(true) &
+                  e.deletedAt.isNull() &
+                  e.source.equals(interestSource).not() &
+                  (e.accountId.equals(id) | e.toAccountId.equals(id)),
+            ))
+            .get();
+    final end = DateTime(p.to.year, p.to.month, p.to.day + 1);
+    return rows
+        .map(_entryOf)
+        .any((e) => e.when.isBefore(end) && e.effectOn(id) > 0);
   }
 
   static const _interestCategory = 'income-interest';
@@ -1050,8 +1264,8 @@ class AppStore extends ChangeNotifier {
   int earnedSoFar(String id) {
     final today = _today;
     final i = interestOf(id);
-    final from = i?.current(today).from;
-    if (i == null || !from!.isBefore(today)) return 0;
+    final from = i?.currentOrNull(today)?.from;
+    if (i == null || from == null || !from.isBefore(today)) return 0;
     final yesterday = DateTime(today.year, today.month, today.day - 1);
     final asked = [for (final (_, p) in _askedOf(id, _byId.values)) p];
     return without((
@@ -1066,6 +1280,72 @@ class AppStore extends ChangeNotifier {
     final period = i.current(_today);
     return (period.to, _workOut(id, i, period));
   }
+
+  /// What a deposit comes to on the day it matures with the choices in [i], and
+  /// how much of that is interest that is still to come. It counts on what waits
+  /// and on what repeats.
+  ({int total, int interest}) atMaturity(String id, Interest i) {
+    final end = i.term!.end;
+    final before = DateTime(end.year, end.month, end.day - 1);
+    final changes = <({DateTime when, int effect})>[
+      for (final e in records.followedBy(waiting))
+        if ((e.accountId == id || e.toAccountId == id) &&
+            !(e.pending && (e.isInterest || isLocked(e))) &&
+            (e.isInterest ? !e.when.isAfter(end) : e.when.isBefore(end)))
+          (when: e.when, effect: e.effectOn(id)),
+      for (final r in recurring)
+        if (_isIn(r, id) && !hasStopped(r))
+          if (_effectOf(r, id) case final effect?)
+            for (final date in r.dates(after: r.addedUntil, until: before))
+              (when: date, effect: effect),
+    ]..sort((a, b) => a.when.compareTo(b.when));
+
+    final asked = _askedOf(id, _byId.values);
+    final periods = [
+      for (final (e, p) in asked)
+        if (e.pending && e.deletedAt == null) p,
+      ..._notAsked(i, asked, before),
+    ]..sort((a, b) => a.from.compareTo(b.from));
+
+    var balance = account(id)?.openingBalance ?? 0;
+    var interest = 0, next = 0;
+    for (final p in periods) {
+      // Only what is new since the last period is gone through.
+      while (next < changes.length && changes[next].when.isBefore(p.from)) {
+        balance += changes[next++].effect;
+      }
+      final net = InterestWork(
+        i,
+        p,
+        currencyOf(id),
+        opening: balance,
+        changes: changes.skip(next),
+      ).net;
+      interest += net;
+      // It is there from the next period on.
+      balance += net;
+    }
+    for (final c in changes.skip(next)) {
+      balance += c.effect;
+    }
+    return (total: balance, interest: interest);
+  }
+
+  /// How a record of [r] changes the balance of an account, or null when nobody
+  /// knows.
+  int? _effectOf(Recurring r, String id) {
+    if (r.toAccountId == id) return r.amount;
+    if (r.type == EntryType.income) return r.amount;
+    final sent = r.type == EntryType.transfer ? sentFor(r) : r.amount;
+    return sent == null ? null : -sent;
+  }
+
+  /// The active recurring transfers into an account that are still to come.
+  List<Recurring> transfersInto(String id) => [
+    for (final r in recurring)
+      if (r.toAccountId == id && !hasStopped(r) && r.nextAfter(_today) != null)
+        r,
+  ];
 
   /// The periods of interest that end up to [until] and have no record yet, but
   /// will need an approval, each with the ID that [recordOnDate] takes.
@@ -1191,7 +1471,7 @@ class AppStore extends ChangeNotifier {
 
   /// How many recurring records use this category.
   int categoryRepeats(String id) =>
-      recurring.where((r) => r.categoryId == id).length;
+      recurring.where((r) => categoryOf(r) == id).length;
 
   /// Removes a category. Its records go to [moveTo], which must be given when
   /// there are some, and budgets that covered it cover that one from then on.
@@ -1206,9 +1486,17 @@ class AppStore extends ChangeNotifier {
             updatedAt: Value(clock.now()),
           ),
         );
-        for (final r in recurring.where((r) => r.categoryId == id)) {
-          await _putRecurring(r.copyWith(categoryId: moveTo));
-        }
+      }
+      for (final r in recurring) {
+        final uses = categoryOf(r) == id;
+        if (!uses && r.categoryId != id) continue;
+        // A transfer that doesn't count has one that nobody sees.
+        final next = uses ? moveTo : null;
+        await _putRecurring(
+          r.copyWith(
+            categoryId: next ?? categories.firstWhere((c) => c.id != id).id,
+          ),
+        );
       }
       for (final b in [..._budgets.values, ...templates]) {
         if (!b.categories.containsKey(id)) continue;
@@ -1307,8 +1595,16 @@ class AppStore extends ChangeNotifier {
 
   /// Adds a record for each date up to [today] that has none.
   Future<void> _addDue(Recurring r, DateTime today) async {
-    // Its account can have been archived a moment ago.
-    if (await _isArchived(r.accountId)) return;
+    // An account of it can have been archived a moment ago.
+    if (await _isArchived(r.accountId) || await _isArchived(r.toAccountId)) {
+      return;
+    }
+    final isTransfer = r.type == EntryType.transfer;
+    if (isTransfer && (r.toAccountId ?? r.accountId) == r.accountId) return;
+    final sent = isTransfer ? sentFor(r) : r.amount;
+    final isTwo =
+        isTransfer &&
+        currencyOf(r.accountId).code != currencyOf(r.toAccountId).code;
     for (final date in r.dates(after: r.addedUntil, until: today)) {
       final id = _idOnDate(r.id, date);
       final added = await (_db.select(
@@ -1319,14 +1615,16 @@ class AppStore extends ChangeNotifier {
         Entry(
           id: id,
           type: r.type,
-          amount: r.amount,
+          amount: sent ?? 0,
           accountId: r.accountId,
-          categoryId: r.categoryId,
+          toAccountId: r.toAccountId,
+          toAmount: isTwo ? r.amount : null,
+          categoryId: categoryOf(r),
           when: date,
           note: r.note,
           tagIds: r.tagIds,
           source: 'recurring',
-          pending: r.asks,
+          pending: asksFirst(r),
         ),
       );
     }
@@ -1350,7 +1648,7 @@ class AppStore extends ChangeNotifier {
   Entry? recordOnDate(String recurringId, DateTime date) {
     final e = _byId[_idOnDate(recurringId, date)];
     // Interest that has come to nothing.
-    return e == null || e.amount == 0 ? null : e;
+    return e == null || e.amount == 0 && e.isInterest ? null : e;
   }
 
   Future<void> _putRecurring(Recurring r) async {
@@ -1374,6 +1672,7 @@ class AppStore extends ChangeNotifier {
             addedUntil: Value(
               r.addedUntil == null ? null : _localDate(r.addedUntil!),
             ),
+            toAccountId: Value(r.toAccountId),
             updatedAt: clock.now(),
           ),
         );
@@ -1887,6 +2186,20 @@ class AppStore extends ChangeNotifier {
     return rate == null
         ? null
         : amountFrom(balanceOf(accountId) / unitScale * rate.value, currency);
+  }
+
+  /// An amount in another currency, with the rates that there are. Null without
+  /// them, or when it is no amount for a record.
+  int? converted(int amount, Currency from, Currency to) {
+    if (from.code == to.code) return amount;
+    double? worth(Currency c) =>
+        c.code == currency.code ? 1 : rateOf(c.code)?.value;
+    final a = worth(from), b = worth(to);
+    if (a == null || b == null) return null;
+    final value = amount / unitScale * a / b;
+    if (value > maxAmount / unitScale) return null;
+    final result = amountFrom(value, to);
+    return result > 0 ? result : null;
   }
 
   // Settings

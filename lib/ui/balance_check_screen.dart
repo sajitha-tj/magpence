@@ -112,7 +112,7 @@ class _BalanceCheckScreenState extends State<BalanceCheckScreen>
     final store = context.store;
     final accounts = store.ordinaryAccounts;
     final waiting = store.pending
-        .where((e) => !store.isSeparate(e.accountId) && !store.isToCome(e))
+        .where((e) => store.isInOrdinary(e) && !store.isToCome(e))
         .length;
     final texts = accounts.map(_textOf).where((t) => t.isNotEmpty);
     final ready =

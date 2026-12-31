@@ -26,18 +26,21 @@ typedef MoveStart = ({
 });
 
 /// Opens the screen that moves money in or out of a separate account, or edits
-/// [entry] when it is given.
+/// [entry] when it is given. [closes] is a deposit that has matured, and is over
+/// once its money is moved.
 Future<void> openMoveScreen(
   BuildContext context, {
   Entry? entry,
   String? from,
   MoveStart? start,
   bool replace = false,
+  String? closes,
 }) {
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
   final route = MaterialPageRoute<void>(
     fullscreenDialog: true,
-    builder: (_) => MoveScreen(entry: entry, from: from, start: start),
+    builder: (_) =>
+        MoveScreen(entry: entry, from: from, start: start, closes: closes),
   );
   return replace
       ? Navigator.pushReplacement(context, route)
@@ -45,11 +48,12 @@ Future<void> openMoveScreen(
 }
 
 class MoveScreen extends StatefulWidget {
-  const MoveScreen({super.key, this.entry, this.from, this.start});
+  const MoveScreen({super.key, this.entry, this.from, this.start, this.closes});
 
   final Entry? entry;
   final String? from;
   final MoveStart? start;
+  final String? closes;
 
   @override
   State<MoveScreen> createState() => _MoveScreenState();
@@ -107,7 +111,9 @@ class _MoveScreenState extends State<MoveScreen> with OneAtATime {
     _tags = e?.tagIds ?? start?.tags ?? const [];
     _note.text = e?.note ?? start?.note ?? '';
     final amount = e?.amount ?? start?.amount;
-    if (amount != null) _sent.text = editableNumber(amount, _fromCurrency);
+    if (amount != null && amount > 0) {
+      _sent.text = editableNumber(amount, _fromCurrency);
+    }
     if (e != null) {
       _oldSent = _sent.text;
       if (e.toAmount case final arrived?) {
@@ -120,6 +126,17 @@ class _MoveScreenState extends State<MoveScreen> with OneAtATime {
       }
     }
     if (!_typedReceived) _workOut();
+    // One that waits without it, as there was no rate back then.
+    if (e != null && e.amount <= 0) {
+      final sent = _store.converted(
+        e.toAmount ?? 0,
+        _toCurrency,
+        _fromCurrency,
+      );
+      if (sent != null && sent > 0) {
+        _sent.text = editableNumber(sent, _fromCurrency);
+      }
+    }
   }
 
   @override
@@ -154,13 +171,10 @@ class _MoveScreenState extends State<MoveScreen> with OneAtATime {
     // A rate can come from the records, which nobody may see while it's locked.
     if (context.addsApart != null) return _received.clear();
     final sent = _sentAmount;
-    double? worth(Currency c) =>
-        c.code == _store.currency.code ? 1 : _store.rateOf(c.code)?.value;
-    final from = worth(_fromCurrency), to = worth(_toCurrency);
-    final arrives = !_twoAmounts || sent == null || from == null || to == null
+    final arrives = !_twoAmounts || sent == null || sent <= 0
         ? null
-        : amountFrom(sent / unitScale * from / to, _toCurrency);
-    _received.text = arrives == null || arrives <= 0 || arrives > maxAmount
+        : _store.converted(sent, _fromCurrency, _toCurrency);
+    _received.text = arrives == null
         ? ''
         : editableNumber(arrives, _toCurrency);
   }
@@ -258,8 +272,10 @@ class _MoveScreenState extends State<MoveScreen> with OneAtATime {
       source: old?.source ?? 'manual',
     );
     final before = _store.budgetStatus(entry.when);
+    // Money from another account says nothing about the deposit.
+    final closes = widget.closes == _from ? widget.closes : null;
     try {
-      await _store.saveEntry(entry);
+      await _store.saveEntry(entry, closes: closes);
     } catch (_) {
       return say(messenger, 'It could not be saved. Please try again.');
     }
@@ -268,10 +284,15 @@ class _MoveScreenState extends State<MoveScreen> with OneAtATime {
     if (apart != null) return;
     say(
       messenger,
-      '${old == null ? 'Moved ${formatMoney(sent, _fromCurrency)}' : 'Changes saved'}'
+      '${old == null
+          ? 'Moved ${formatMoney(sent, _fromCurrency)}'
+          : old.pending
+          ? 'Approved'
+          : 'Changes saved'}'
       '${budgetAlert(_store, entry.when, before)}',
-      onUndo: () =>
-          old == null ? _store.deleteForever(entry.id) : _store.saveEntry(old),
+      onUndo: () => old == null
+          ? _store.deleteForever(entry.id, reopens: closes)
+          : _store.saveEntry(old),
     );
   }
 
@@ -354,14 +375,18 @@ class _MoveScreenState extends State<MoveScreen> with OneAtATime {
         leading: IconTap('close', 'Close', () => Navigator.maybePop(context)),
         titleSpacing: 0,
         title: Text(
-          _old == null ? 'Move money' : 'Edit move',
+          _old == null
+              ? 'Move money'
+              : _old!.pending
+              ? 'Check move'
+              : 'Edit move',
           style: context.title.copyWith(fontSize: 18),
         ),
         actions: [
           if (_old != null)
             IconTap(
               'trash',
-              'Delete transaction',
+              _old!.pending ? 'Skip transaction' : 'Delete transaction',
               () => once(() => deleteEntry(context, _old!)),
               color: context.colors.expense,
             ),
@@ -469,7 +494,13 @@ class _MoveScreenState extends State<MoveScreen> with OneAtATime {
             const SizedBox(height: 8),
             FilledButton(
               onPressed: () => once(_save),
-              child: Text(_old == null ? 'Save' : 'Save changes'),
+              child: Text(
+                _old == null
+                    ? 'Save'
+                    : _old!.pending
+                    ? 'Approve'
+                    : 'Save changes',
+              ),
             ),
           ],
         ),

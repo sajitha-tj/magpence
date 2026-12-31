@@ -609,7 +609,7 @@ void main() {
       final i = other.interestOf(bank)!;
       expect((i.rate, i.tax, i.months), (7000, 10000, 3));
       expect((i.day, i.lowest), (5, true));
-      expect((await other.makeBackup()).schema, 7);
+      expect((await other.makeBackup()).schema, 8);
     });
 
     test('from before has none', () async {

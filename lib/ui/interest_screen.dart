@@ -12,14 +12,19 @@ import 'budget_status.dart';
 import 'entry_screen.dart';
 import 'file_widgets.dart';
 import 'pickers.dart';
+import 'recurring_screen.dart';
 import 'scope.dart';
+import 'theme.dart';
 import 'widgets.dart';
 
 /// Sets how an account earns interest.
 class InterestScreen extends StatefulWidget {
-  const InterestScreen(this.accountId, {super.key});
+  const InterestScreen(this.accountId, {super.key, this.startsAgain = false});
 
   final String accountId;
+
+  /// Whether it begins with the deposit that has matured, for as long again.
+  final bool startsAgain;
 
   @override
   State<InterestScreen> createState() => _InterestScreenState();
@@ -36,7 +41,19 @@ class _InterestScreenState extends State<InterestScreen>
   late final _tax = TextEditingController(
     text: _old == null || _old.tax == 0 ? '' : percentNumber(_old.tax),
   );
-  late int _months = _old?.months ?? 1;
+  late bool _isDeposit = _old?.term != null;
+  late int _months = _old?.term == null ? _old?.months ?? 1 : 1;
+
+  // The choices for a deposit, which starts today unless told otherwise.
+  late int _depositMonths = _old?.term == null ? 1 : _old!.months;
+  late DateTime _start = switch (_old?.term) {
+    null => _today,
+    final term => widget.startsAgain ? term.end : term.start,
+  };
+  late TermLength _length = switch (_old?.term) {
+    null => (months: 12, days: 0),
+    final term => lengthOf(term),
+  };
   late int? _day = _old?.day;
   late int _month = _old?.month ?? DateTime.december;
   late bool _lowest = _old?.lowest ?? false;
@@ -52,6 +69,13 @@ class _InterestScreenState extends State<InterestScreen>
     super.dispose();
   }
 
+  static DateTime get _today {
+    final now = clock.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  Term get _term => (start: _start, end: endOf(_start, _length));
+
   int? get _typedRate {
     final rate = parsePercent(_rate.text);
     return rate == null || rate == 0 || rate > maxInterestRate ? null : rate;
@@ -63,15 +87,23 @@ class _InterestScreenState extends State<InterestScreen>
     return tax == null || tax > maxInterestTax ? null : tax;
   }
 
-  Interest _read(int rate, int tax) => Interest(
-    rate: rate,
-    tax: tax,
-    months: _months,
-    day: _day,
-    month: _month,
-    lowest: _lowest,
-    since: clock.now(),
-  );
+  Interest _read(int rate, int tax) => _isDeposit
+      ? Interest(
+          rate: rate,
+          tax: tax,
+          months: _depositMonths,
+          since: _today,
+          term: _term,
+        )
+      : Interest(
+          rate: rate,
+          tax: tax,
+          months: _months,
+          day: _day,
+          month: _month,
+          lowest: _lowest,
+          since: _today,
+        );
 
   Future<void> _save() async {
     final rate = _typedRate, tax = _typedTax;
@@ -118,6 +150,83 @@ class _InterestScreenState extends State<InterestScreen>
       for (final d in _nextMonths) d: _monthText(d),
     }, current);
     if (picked != null) setState(() => _month = picked.month);
+  }
+
+  Future<void> _pickStart() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _start,
+      firstDate: DateTime(1970),
+      lastDate: DateTime(2100, 12, 31),
+    );
+    if (d != null) setState(() => _start = d);
+  }
+
+  static const _commonMonths = [1, 3, 6, 12, 18, 24, 36, 60];
+
+  Future<void> _pickLength() async {
+    final months = _length.days == 0 ? _length.months : 0;
+    final picked = await pickOne(context, 'Period', {
+      for (final m in {
+        ..._commonMonths,
+        if (months > 0) months,
+      }.toList()..sort())
+        m: describeLength((months: m, days: 0)),
+      0: 'Another number',
+    }, months > 0 ? months : null);
+    if (picked == null || !mounted) return;
+    final typed = picked > 0
+        ? picked
+        : await showPanel<int>(
+            context,
+            title: 'How many months?',
+            builder: (_) => _MonthsPanel(months),
+          );
+    if (typed != null) setState(() => _length = (months: typed, days: 0));
+  }
+
+  Future<void> _pickEnd() async {
+    final last = monthsAfter(_start, maxDepositMonths);
+    final d = await showDatePicker(
+      context: context,
+      helpText: 'Matures',
+      initialDate: _term.end,
+      firstDate: DateTime(_start.year, _start.month, _start.day + 1),
+      lastDate: last,
+    );
+    if (d != null) setState(() => _length = lengthOf((start: _start, end: d)));
+  }
+
+  /// When a new monthly transfer would start and end: on each monthly date of
+  /// the deposit that is still to come, up to a month before it matures. Null
+  /// when there is none left.
+  ({DateTime start, DateTime end})? get _transferDates {
+    final (start: _, :end) = _term;
+    final last = _length.days == 0
+        ? monthsAfter(_start, _length.months - 1)
+        : monthsAfter(end, -1);
+    for (var n = 0; ; n++) {
+      final date = monthsAfter(_start, n);
+      if (date.isAfter(last)) return null;
+      if (date.isAfter(_today)) return (start: date, end: last);
+    }
+  }
+
+  /// What the deposit comes to with everything that is known.
+  String? _atMaturity(AppStore store) {
+    final rate = _typedRate, tax = _typedTax;
+    if (rate == null || tax == null) return null;
+    final (start: _, :end) = _term;
+    final i = store.nextInterest(widget.accountId, _read(rate, tax));
+    if (i.hasMatured(_today)) {
+      return 'It matured on ${fullDate(end)}. Home asks what happened to it '
+          'once this is saved.';
+    }
+    final currency = store.currencyOf(widget.accountId);
+    final (:total, :interest) = store.atMaturity(widget.accountId, i);
+    return 'About ${formatMoney(total, currency)} on ${fullDate(end)}. That '
+        'includes ${formatMoney(interest, currency)} interest still to come'
+        '${tax == 0 ? '' : ', after tax'}.';
   }
 
   /// What comes next, if everything stays as it is.
@@ -194,12 +303,15 @@ class _InterestScreenState extends State<InterestScreen>
   }
 
   List<Widget> _choices(BuildContext context, AppStore store) {
-    final next = _nextMonths.firstWhere(
-      (d) => (d.month - _month) % _months == 0,
-    );
     return [
       const SizedBox(height: 12),
-      _SideBySide(
+      Segmented(
+        options: const {false: 'Savings', true: 'Fixed deposit'},
+        selected: _isDeposit,
+        onPick: (isDeposit) => setState(() => _isDeposit = isDeposit),
+      ),
+      const SizedBox(height: 12),
+      SideBySide(
         _percentField(
           'Rate a year',
           _rate,
@@ -214,6 +326,104 @@ class _InterestScreenState extends State<InterestScreen>
         ),
       ),
       const SizedBox(height: 12),
+      if (_isDeposit) ..._deposit(context, store) else ..._savings(context),
+    ];
+  }
+
+  List<Widget> _deposit(BuildContext context, AppStore store) => [
+    Panel(
+      children: [
+        Text('The deposit', style: context.title),
+        SideBySide(
+          FieldBox(label: 'Started', text: dayText(_start), onTap: _pickStart),
+          FieldBox(
+            label: 'Period',
+            text: describeLength(_length),
+            onTap: _pickLength,
+          ),
+        ),
+        FieldBox(label: 'Matures', text: fullDate(_term.end), onTap: _pickEnd),
+        ?_transferRow(context, store),
+      ],
+    ),
+    const SizedBox(height: 12),
+    Panel(
+      children: [
+        Text('Interest added every', style: context.title),
+        Segmented(
+          options: depositMonths,
+          selected: _depositMonths,
+          onPick: (months) => setState(() => _depositMonths = months),
+        ),
+      ],
+    ),
+    if (_atMaturity(store) case final text?) ...[
+      const SizedBox(height: 8),
+      Caution(text),
+    ],
+  ];
+
+  /// The recurring transfers that go into the deposit, or a way to add one.
+  Widget? _transferRow(BuildContext context, AppStore store) {
+    final all = store.transfersInto(widget.accountId);
+    final currency = store.currencyOf(widget.accountId);
+    final leading = IconBadge('swap', context.colors.link);
+    if (all.isEmpty) {
+      final dates = _transferDates;
+      return dates == null
+          ? null
+          : LinkRow(
+              leading: leading,
+              title: 'Add a monthly transfer',
+              subtitle: 'Money that you add from another account',
+              onTap: () => openRecurring(
+                context,
+                transfer: (
+                  to: widget.accountId,
+                  start: dates.start,
+                  end: dates.end,
+                ),
+              ),
+            );
+    }
+    String often(Recurring r) => r.every == 1
+        ? 'every ${r.repeat.name}'
+        : 'every ${r.every} ${r.repeat.name}s';
+    if (all case [final r]) {
+      return LinkRow(
+        leading: leading,
+        title: 'Added ${often(r)}, from Recurring',
+        subtitle:
+            '${formatMoney(r.amount, currency)} from '
+            '${store.account(r.accountId)?.name}',
+        onTap: () => openRecurring(context, old: r),
+      );
+    }
+    // Those that come as often are one amount.
+    final sums = <String, int>{};
+    for (final r in all) {
+      sums[often(r)] = (sums[often(r)] ?? 0) + r.amount;
+    }
+    return LinkRow(
+      leading: leading,
+      title: '${all.length} transfers, from Recurring',
+      subtitle: [
+        for (final MapEntry(key: often, value: amount) in sums.entries)
+          '${formatMoney(amount, currency)} $often',
+      ].join(', '),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => const RecurringScreen()),
+      ),
+    );
+  }
+
+  List<Widget> _savings(BuildContext context) {
+    final store = context.store;
+    final next = _nextMonths.firstWhere(
+      (d) => (d.month - _month) % _months == 0,
+    );
+    return [
       Panel(
         children: [
           Text('Added every', style: context.title),
@@ -290,23 +500,55 @@ class _InterestScreenState extends State<InterestScreen>
   );
 }
 
-/// Two fields next to each other, or below each other in large text.
-class _SideBySide extends StatelessWidget {
-  const _SideBySide(this.first, this.second);
+/// Asks for a number of months that isn't in the list.
+class _MonthsPanel extends StatefulWidget {
+  const _MonthsPanel(this.months);
 
-  final Widget first, second;
+  final int months;
 
   @override
-  Widget build(BuildContext context) => context.isLargeText
-      ? Column(spacing: 12, children: [first, second])
-      : Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
-          children: [
-            Expanded(child: first),
-            Expanded(child: second),
-          ],
-        );
+  State<_MonthsPanel> createState() => _MonthsPanelState();
+}
+
+class _MonthsPanelState extends State<_MonthsPanel> {
+  late final _text = TextEditingController(
+    text: widget.months > 0 ? '${widget.months}' : '',
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _use() {
+    final months = int.tryParse(_text.text.trim());
+    if (months == null || months < 1 || months > maxDepositMonths) {
+      return setState(() => _error = 'Enter 1 to $maxDepositMonths months');
+    }
+    if (ModalRoute.of(context)!.isCurrent) Navigator.pop(context, months);
+  }
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.only(top: 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        TextField(
+          controller: _text,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(labelText: 'Months', errorText: _error),
+          onChanged: (_) => setState(() => _error = null),
+          onSubmitted: (_) => _use(),
+        ),
+        FilledButton(onPressed: _use, child: const Text('Use this')),
+      ],
+    ),
+  );
 }
 
 /// The interest whose panel is open.
@@ -445,7 +687,12 @@ class _InterestPanelState extends State<_InterestPanel>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 6,
             children: [
-              if (period != null) FactLine('For', describePeriod(period, now)),
+              if (period != null)
+                FactLine(
+                  'For',
+                  '${describePeriod(period, now)}'
+                      '${interest?.term == null ? '' : ', ${counted(daysIn(period), 'day', 'days')}'}',
+                ),
               if (work != null && interest != null) ...[
                 FactLine(
                   interest.lowest ? 'Lowest balance' : 'Average balance',
@@ -463,7 +710,7 @@ class _InterestPanelState extends State<_InterestPanel>
               ],
             ],
           ),
-          _SideBySide(
+          SideBySide(
             FieldBox(
               label: 'Date',
               text: sameDay(_when, now) ? 'Today' : recentDate(_when, now),

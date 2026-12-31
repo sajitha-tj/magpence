@@ -27,7 +27,8 @@ class Entry {
   final EntryType type;
 
   /// In thousandths, see `money.dart`. Always above zero, but for interest that
-  /// waits and has come to nothing, which isn't shown.
+  /// waits and has come to nothing, which isn't shown, and for a transfer that
+  /// waits because nobody knows yet what has to be sent.
   final int amount;
   final String accountId;
 
@@ -81,6 +82,7 @@ class Entry {
 
   Entry copyWith({
     String? accountId,
+    String? toAccountId,
     int? amount,
     String? categoryId,
     DateTime? when,
@@ -90,7 +92,7 @@ class Entry {
     type: type,
     amount: amount ?? this.amount,
     accountId: accountId ?? this.accountId,
-    toAccountId: toAccountId,
+    toAccountId: toAccountId ?? this.toAccountId,
     toAmount: toAmount,
     categoryId: categoryId ?? this.categoryId,
     when: when ?? this.when,
