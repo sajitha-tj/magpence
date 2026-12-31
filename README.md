@@ -18,8 +18,11 @@ needs no sign-up, and keeps your data on your phone.
 - Sets a budget for a month, for the categories you pick, and shows how much you
   can spend per day for the rest of it
 - Saves budgets as templates to use again, or in every new month
-- Adds recurring expenses and income on their dates, or asks you first
+- Adds recurring expenses, income and transfers between your accounts on their
+  dates, or asks you first
 - Works out the interest that an account earns, and adds it once you approve
+- Follows a fixed deposit until it matures, estimates what it will come to, and
+  then asks you what happened to the money
 - Asks once a year whether your balances match, and adds what's missing
 - Shows where your money goes in a month or a year, by category, day, month and
   tag, and how that compares with the one before
@@ -37,8 +40,8 @@ needs no sign-up, and keeps your data on your phone.
 - Reminds you to record your day, pay upcoming bills, approve waiting records and
   make a backup, each only if you turn it on
 - Lets you choose the cards on Home and drag them into your own order
-- Has widgets for your home screen, to see your budget and your month, and to add
-  a record quickly
+- Has widgets for your home screen, to see your budget, your month, your
+  spending this year and your money over time, and to add a record quickly
 - Has five colour themes, each in light and dark
 
 ## Planned
@@ -94,7 +97,7 @@ code, so their tests run in `android`:
 
 | Folder | What it checks |
 | --- | --- |
-| `test/domain` | The calculator, money, periods, totals, filters, budgets, repeating dates and interest |
+| `test/domain` | The calculator, money, periods, totals, filters, budgets, repeating dates, interest and fixed deposits |
 | `test/data` | Saving, the trash, accounts, exchange rates, categories, tags, budgets, recurring records, interest, backups, and exported and imported files, and that databases from earlier versions still open |
 | `test/ui` | That every theme is easy to read, and what widgets and reminders say |
 | `test/platform` | That the app ID stays the same, that git ignores the release key, that the app asks only for the permissions it needs, that only one file can use the internet, and that Android keeps records out of cloud backups |
