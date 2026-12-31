@@ -660,7 +660,11 @@ class _InterestPanelState extends State<_InterestPanel>
     final now = clock.now();
     final e = _now(store) ?? widget.entry;
     final period = store.periodOfInterest(e);
-    final interest = store.savedInterest(e.accountId);
+    // The choices that held back then.
+    final interest = switch ((store.savedInterest(e.accountId), period)) {
+      (final i?, final p?) => i.at(p.from),
+      _ => null,
+    };
     // With interest switched off, a record from then can't be explained any
     // more once a balance has changed.
     final work = switch (store.workOfInterest(e)) {

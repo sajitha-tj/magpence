@@ -5,7 +5,9 @@ import '../data/database.dart';
 import '../data/store.dart';
 import '../domain/interest.dart';
 import '../domain/money.dart';
+import 'approval.dart';
 import 'entry_screen.dart';
+import 'icons.dart';
 import 'interest_screen.dart';
 import 'move_screen.dart';
 import 'scope.dart';
@@ -85,6 +87,9 @@ Future<void> openMatured(BuildContext context, String id) async {
   _open = id;
   final _Answer? answer;
   try {
+    // The app can have been open since the day before.
+    await store.catchUp();
+    if (!context.mounted || !store.hasMatured(id)) return;
     answer = await showPanel<_Answer>(
       context,
       title: maturedTitle(store.account(id)!),
@@ -136,6 +141,7 @@ class _MaturedPanel extends StatelessWidget {
     final term = store.savedInterest(id)?.term;
     // Just removed, or answered elsewhere.
     if (term == null) return const SizedBox.shrink();
+    final records = store.waitingIn(id);
     final interest = store.pending
         .where((e) => e.isInterest && e.accountId == id)
         .toList();
@@ -157,6 +163,23 @@ class _MaturedPanel extends StatelessWidget {
             gap: 0,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             children: [
+              if (records.isNotEmpty) ...[
+                LinkRow(
+                  leading: IconBadge('swap', c.link),
+                  title: switch (records) {
+                    [final e] =>
+                      '${formatMoney(e.effectOn(id).abs(), store.currencyOf(id))} '
+                          'still waits',
+                    _ => '${records.length} records still wait',
+                  },
+                  subtitle:
+                      'Approve ${records.length == 1 ? 'it' : 'all of them'} first, '
+                      'as interest counts on ${records.length == 1 ? 'it' : 'them'}',
+                  trailing: MagIcon('check', color: c.income),
+                  onTap: () => approveEntries(context, records),
+                ),
+                const Divider(height: 1),
+              ],
               if (interest.firstOrNull case final e?) ...[
                 LinkRow(
                   leading: IconBadge('percent', c.link),

@@ -202,6 +202,7 @@ void main() {
     final i = store.interestOf('fixed')!;
     expect(i.term, (start: DateTime(2026, 9, 15), end: DateTime(2027, 9, 15)));
     expect((i.rate, i.doneUntil), (5000, DateTime(2026, 12, 14)));
+    expect(i.at(DateTime(2026, 9, 14)).rate, 4000);
     final r = store.recurring.firstWhere((r) => r.id == 'monthly');
     expect((r.type, r.amount), (EntryType.transfer, 50000));
     expect((r.accountId, r.toAccountId), (cash, 'fixed'));
@@ -425,6 +426,7 @@ void main() {
         for (final part in [
           if (i < 6) 'interest_months',
           'deposit_end',
+          'interest_before',
           if (i > 0) 'to_account_id',
         ]) {
           final broken = _Phone(folder, failAt: part);

@@ -26,6 +26,30 @@ Future<void> approveEntry(BuildContext context, Entry e) async {
   );
 }
 
+/// Counts several records that waited, and says so with one Undo. The first
+/// without all of its amounts is opened when only such ones are left.
+Future<void> approveEntries(BuildContext context, List<Entry> all) async {
+  final store = context.readStore;
+  final ready = [
+    for (final e in all)
+      if (!store.needsAmounts(e)) e.id,
+  ];
+  if (ready.length < 2) {
+    return approveEntry(
+      context,
+      all.firstWhere((e) => !store.needsAmounts(e), orElse: () => all.first),
+    );
+  }
+  final messenger = ScaffoldMessenger.of(context);
+  await store.setAllPending(ready, false);
+  say(
+    messenger,
+    'Approved ${ready.length} records',
+    onUndo: () => store.setAllPending(ready, true),
+    above: roomForSave,
+  );
+}
+
 /// Moves a record that waited to the trash, and says so with Undo.
 Future<void> skipEntry(BuildContext context, Entry e) async {
   final store = context.readStore;

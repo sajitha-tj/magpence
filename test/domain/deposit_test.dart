@@ -152,7 +152,8 @@ void main() {
         DateTime(2027, 8, 10),
       ).following(savings, today, wereOn: true);
       expect(ended(now, DateTime(2027, 3, 10)), [
-        '1 Jan 2027 to 9 Feb 2027, 40',
+        '1 Jan 2027 to 31 Jan 2027, 31',
+        '1 Feb 2027 to 9 Feb 2027, 9',
         '10 Feb 2027 to 9 Mar 2027, 28',
       ]);
     });
@@ -181,6 +182,109 @@ void main() {
       ).following(null, today, wereOn: false);
       expect(ended(now, today), isEmpty);
       expect(now.currentOrNull(today)!.from, DateTime(2027, 1, 15));
+    });
+  });
+
+  group('Earlier choices', () {
+    final start = DateTime(2027, 9, 15);
+    final again = Interest(
+      rate: 3000,
+      tax: 10000,
+      since: start,
+      term: (start: start, end: DateTime(2028, 9, 15)),
+    ).following(year.withDone(DateTime(2027, 9, 14)), start, wereOn: true);
+
+    test('hold for the days before the new ones', () {
+      expect(again.at(DateTime(2027, 9, 14)).rate, 5000);
+      expect(again.at(start).rate, 3000);
+      final third = Interest(rate: 1000, since: start).following(
+        again.withDone(DateTime(2028, 9, 14)),
+        DateTime(2028, 9, 20),
+        wereOn: true,
+      );
+      expect(
+        [
+          for (final d in [DateTime(2027), start, DateTime(2028, 9, 15)])
+            third.at(d).rate,
+        ],
+        [5000, 3000, 1000],
+      );
+    });
+
+    test('stay through a correction, and through text', () {
+      final fixed = Interest(
+        rate: 3500,
+        since: start,
+        term: again.term,
+      ).following(again, start, wereOn: true);
+      expect(fixed.at(start).rate, 3500);
+      expect(fixed.at(DateTime(2027, 9)).rate, 5000);
+      final read = parseEarlier(fixed.earlierText!)!;
+      expect(read.until, start);
+      expect(read.terms.term, year.term);
+      expect(year.earlierText, isNull);
+    });
+
+    test('are set up ahead without losing the end of the old ones', () {
+      final ahead = Interest(rate: 3000, since: start, term: again.term)
+          .following(
+            year.withDone(DateTime(2027, 8, 14)),
+            DateTime(2027, 8, 20),
+            wereOn: true,
+          );
+      expect(ended(ahead, DateTime(2027, 10, 15)), [
+        '15 Aug 2027 to 14 Sep 2027, 31',
+        '15 Sep 2027 to 14 Oct 2027, 30',
+      ]);
+      // A clock that is put right goes on with the old ones.
+      expect(ahead.lastBefore(DateTime(2027, 7, 20)), DateTime(2027, 7, 14));
+      expect(ahead.lastBefore(start), DateTime(2027, 9, 14));
+    });
+
+    test('go on until a start that is corrected', () {
+      for (final (day, first) in [(17, '17'), (16, '16')]) {
+        final later = Interest(
+          rate: 3000,
+          since: start,
+          term: (start: DateTime(2027, 9, day), end: DateTime(2028, 9, day)),
+        ).following(again, start, wereOn: true);
+        // Between the two nothing is earned.
+        expect(
+          ended(later, DateTime(2027, 10, day)).single,
+          startsWith('$first Sep 2027 to'),
+        );
+        expect(later.at(DateTime(2027, 9, 14)).rate, 5000);
+      }
+    });
+
+    test('never grow without end', () {
+      var i = year;
+      for (var n = 0; n < 200; n++) {
+        final day = DateTime(2030, 1, 1 + n);
+        i = Interest(
+          rate: 1000 + n,
+          since: day,
+        ).following(i.withDone(DateTime(2029, 12, 31 + n)), day, wereOn: false);
+      }
+      expect(parseEarlier(i.earlierText!), isNotNull);
+    });
+
+    test('that make no sense are nothing', () {
+      final text = again.earlierText!;
+      for (final odd in [
+        '',
+        'x',
+        '{}',
+        '[]',
+        '[1]',
+        text.replaceFirst('5000', '-1'),
+        text.replaceFirst('"tax":0', '"tax":null'),
+        text.replaceFirst('2026-09-15', 'soon'),
+        text.replaceFirst('"end":"2027-09-15"', '"end":null'),
+        '[${List.filled(51, text.substring(1, text.length - 1)).join(',')}]',
+      ]) {
+        expect(parseEarlier(odd), isNull, reason: odd);
+      }
     });
   });
 

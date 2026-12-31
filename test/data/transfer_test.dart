@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:clock/clock.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -240,6 +242,90 @@ void main() {
       await separate(false);
       expect(store.recurringCounted, isEmpty);
     });
+  });
+
+  test('opens from a backup without categories for its kind', () async {
+    late Map<String, dynamic> f;
+    await today(() async {
+      final usd = await dollars(store);
+      await store.saveRecurring(
+        transfer(10, from: usd, to: cash, start: DateTime(2026, 12, 30)),
+      );
+      f = jsonDecode(
+        (await store.makeBackup()).toText(),
+      ) as Map<String, dynamic>;
+    });
+    for (final type in ['income', 'expense']) {
+      final tables = f['tables'] as Map;
+      final all = [...tables['categories'] as List];
+      (tables['categories'] as List).removeWhere(
+        (c) => (c as Map)['type'] == type,
+      );
+      for (final r in tables['recurring_items'] as List) {
+        (r as Map)['category_id'] = type == 'income' ? food : salary;
+      }
+      await today(
+        () => store.restoreBackup(
+          store.readBackup(jsonEncode(f)),
+          fromFile: true,
+        ),
+      );
+      expect(store.recurringCounted, hasLength(1));
+      await openOn(DateTime(2027, 1, 5));
+      expect(store.entries.single.type, EntryType.income);
+      expect(store.category(store.entries.single.categoryId), isNotNull);
+      expect(
+        store.categories.where((c) => c.type.name == type).map((c) => c.name),
+        type == 'income' ? ['Interest', 'Other'] : ['Other'],
+      );
+      tables['categories'] = all;
+    }
+  });
+
+  test('brings a category back when the other kind has its id', () async {
+    await today(() async {
+      final f = jsonDecode((await store.makeBackup()).toText()) as Map;
+      final tables = f['tables'] as Map;
+      final one = (tables['categories'] as List).cast<Map>().firstWhere(
+        (c) => c['id'] == 'income-other',
+      );
+      one['type'] = 'expense';
+      tables['categories'] = [one];
+      for (final name in ['entries', 'recurring_items']) {
+        (tables[name] as List).clear();
+      }
+      await store.restoreBackup(
+        store.readBackup(jsonEncode(f)),
+        fromFile: true,
+      );
+      for (final type in [EntryType.income, EntryType.expense]) {
+        expect(store.category(store.otherCategory(type))!.type, type);
+      }
+    });
+  });
+
+  test('one that fails neither stops the others nor the app', () async {
+    await today(() async {
+      await store.saveRecurring(
+        transfer(100, to: bank, start: DateTime(2027, 1, 5)),
+      );
+      await store.saveRecurring(
+        bill(5, id: 'gym', start: DateTime(2027, 1, 5)),
+      );
+    });
+    await db.customStatement(
+      "CREATE TRIGGER broken BEFORE INSERT ON entries "
+      "WHEN NEW.id = 'move-2027-02-05' BEGIN SELECT RAISE(ABORT, 'no'); END",
+    );
+    await openOn(DateTime(2027, 2, 10));
+    expect(store.records.map((e) => e.id), [
+      'gym-2027-02-05',
+      'gym-2027-01-05',
+    ]);
+    await db.customStatement('DROP TRIGGER broken');
+    await openOn(DateTime(2027, 2, 10));
+    expect(store.records, hasLength(4));
+    expect(store.balanceOf(bank), 200000);
   });
 
   test('waits when the currency of the app changes', () async {

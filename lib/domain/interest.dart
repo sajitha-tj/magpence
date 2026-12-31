@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'currencies.dart';
@@ -56,6 +57,58 @@ String describeLength(TermLength length) {
   ].join(', ');
 }
 
+/// Choices that held on the days before [until].
+typedef EarlierInterest = ({Interest terms, DateTime until});
+
+/// How many of them are kept.
+const _mostEarlier = 50;
+
+/// Reads what [Interest.earlierText] made. Null when it isn't that.
+EarlierInterest? parseEarlier(String text) {
+  try {
+    final all = jsonDecode(text) as List;
+    if (all.isEmpty || all.length > _mostEarlier) return null;
+    EarlierInterest? earlier;
+    for (final row in all.reversed) {
+      DateTime? date(String name) => switch ((row as Map)[name]) {
+        null => null,
+        final String day when _day.hasMatch(day) => DateTime.parse(day),
+        _ => throw const FormatException(),
+      };
+      final {
+        'rate': int rate,
+        'tax': int tax,
+        'months': int months,
+        'day': int? day,
+        'month': int month,
+        'lowest': bool lowest,
+      } = row as Map;
+      final terms = Interest.orNull(
+        rate: rate,
+        tax: tax,
+        months: months,
+        day: day,
+        month: month,
+        lowest: lowest,
+        since: date('since'),
+        start: date('start'),
+        end: date('end'),
+        earlier: earlier,
+      );
+      final until = date('until');
+      if (terms == null || until == null) return null;
+      earlier = (terms: terms, until: until);
+    }
+    return earlier;
+  } catch (_) {
+    return null;
+  }
+}
+
+final _day = RegExp(r'^\d{4}-\d\d-\d\d$');
+
+String _isoDate(DateTime d) => d.toIso8601String().substring(0, 10);
+
 /// How the interest of an account is worked out, and when it is added.
 ///
 /// That of savings is added at the end of the last day of a period. A fixed
@@ -72,7 +125,52 @@ class Interest {
     required this.since,
     this.doneUntil,
     this.term,
+    this.earlier,
   });
+
+  /// Null when the choices make no sense together. Anything can be in a backup
+  /// that someone changed.
+  static Interest? orNull({
+    required int? rate,
+    required int tax,
+    required int months,
+    required int? day,
+    required int month,
+    required bool lowest,
+    required DateTime? since,
+    DateTime? doneUntil,
+    DateTime? start,
+    DateTime? end,
+    EarlierInterest? earlier,
+  }) {
+    final isDeposit = start != null || end != null;
+    if (rate == null ||
+        since == null ||
+        rate < 1 ||
+        rate > maxInterestRate ||
+        tax < 0 ||
+        tax > maxInterestTax ||
+        isDeposit && (start == null || end == null || !isTerm(start, end)) ||
+        !(isDeposit ? depositMonths : interestMonths).containsKey(months) ||
+        (day ?? 1) < 1 ||
+        (day ?? 1) > 28 ||
+        month < 1 ||
+        month > 12) {
+      return null;
+    }
+    return Interest(
+      rate: rate,
+      tax: tax,
+      months: months,
+      day: day,
+      month: month,
+      lowest: lowest,
+      since: since,
+      doneUntil: doneUntil,
+      term: isDeposit ? (start: start!, end: end!) : null,
+      earlier: earlier,
+    );
+  }
 
   /// A year, and what the bank keeps of it. See [percentScale].
   final int rate, tax;
@@ -100,6 +198,23 @@ class Interest {
 
   /// Set for a fixed deposit.
   final Term? term;
+
+  /// The choices before these. The days until then keep them, whatever is
+  /// changed later.
+  final EarlierInterest? earlier;
+
+  /// The choices that hold on [day].
+  Interest at(DateTime day) => _on(day).$1;
+
+  /// The same, with the day from which on others hold.
+  (Interest, DateTime?) _on(DateTime day, [DateTime? until]) =>
+      switch (earlier) {
+        final e? when day.isBefore(e.until) => e.terms._on(
+          day,
+          until == null || e.until.isBefore(until) ? e.until : until,
+        ),
+        _ => (this, until),
+      };
 
   /// Whether a deposit is over, and earns nothing until the person says what
   /// happened to it.
@@ -131,9 +246,14 @@ class Interest {
   bool _isIn(int month) => (month - this.month) % months == 0;
 
   /// The first last day of a period, from [from] on. A deposit has none from the
-  /// day it matures. The days before it starts are a period too, for what is
-  /// left of the savings that it was.
+  /// day it matures.
   DateTime nextOn(DateTime from) {
+    final (terms, until) = _on(from);
+    final date = terms._ownNextOn(from);
+    return until == null || date.isBefore(until) ? date : _dayBefore(until);
+  }
+
+  DateTime _ownNextOn(DateTime from) {
     if (term case final term?) {
       if (from.isBefore(term.start)) return _dayBefore(term.start);
       for (var n = max(1, _termDatesBy(term, from) - 1); ; n++) {
@@ -150,6 +270,15 @@ class Interest {
   /// The last day of the last period that ends before [before]. For a deposit
   /// that isn't one yet, it is the day before it starts.
   DateTime lastBefore(DateTime before) {
+    if (earlier case (:final terms, :final until)) {
+      if (before.isBefore(until)) return terms.lastBefore(before);
+      final date = _ownLastBefore(before);
+      return date.isBefore(until) ? _dayBefore(until) : date;
+    }
+    return _ownLastBefore(before);
+  }
+
+  DateTime _ownLastBefore(DateTime before) {
     if (term case final term?) {
       if (!before.isBefore(term.end)) return _dayBefore(term.end);
       for (var n = _termDatesBy(term, before); ; n--) {
@@ -182,10 +311,15 @@ class Interest {
     for (var i = 0; i <= mostMissedPeriods; i++) {
       earliest = lastBefore(earliest);
     }
-    final isFromStart =
-        term != null && !_dayAfter(earliest).isAfter(term!.start);
-    if (!isFromStart && !from.isAfter(earliest)) from = _dayAfter(earliest);
-    while (!from.isAfter(until) && (term?.end.isAfter(from) ?? true)) {
+    if (!from.isAfter(earliest)) from = _dayAfter(earliest);
+    while (!from.isAfter(until)) {
+      final (terms, end) = _on(from);
+      if (!(terms.term?.end.isAfter(from) ?? true)) {
+        // Between two deposits nothing is earned.
+        if (end == null) return;
+        from = end;
+        continue;
+      }
       final to = nextOn(from);
       yield (from: from, to: to);
       from = _dayAfter(to);
@@ -211,7 +345,9 @@ class Interest {
     final (:from, :to) = first;
     final before = _dayBefore(from);
     if (before.isBefore(today)) return before;
-    if (term != null && nextOn(from) == to) return lastBefore(today);
+    if ((term != null || earlier != null) && nextOn(from) == to) {
+      return lastBefore(today);
+    }
     final isLastDay = from.day == 1 && _dayAfter(to).day == 1;
     final then = Interest(
       rate: rate,
@@ -236,6 +372,7 @@ class Interest {
     since: since,
     doneUntil: day,
     term: term,
+    earlier: earlier,
   );
 
   /// The ones whose last day is over.
@@ -249,11 +386,11 @@ class Interest {
   InterestPeriod? currentOrNull(DateTime today) {
     if (hasMatured(today)) return null;
     final now = periods(today, until: today).lastOrNull;
+    if (now != null) return now.to.isBefore(today) ? null : now;
     // It can be turned on again on a day that was dealt with already.
-    return now ??
-        (term == null
-            ? periods(today, until: _dayAfter(today)).lastOrNull
-            : null);
+    return term == null
+        ? periods(today, until: _dayAfter(today)).lastOrNull
+        : null;
   }
 
   /// These choices for an account that had [old] ones, which were [wereOn] or
@@ -261,21 +398,7 @@ class Interest {
   /// before the period of today only when interest was on.
   Interest following(Interest? old, DateTime today, {required bool wereOn}) {
     final before = lastBefore(today);
-    var done = old?.doneUntil;
-    if (term case final term? when wereOn) {
-      final last = _beforeStart!;
-      if (old!.term case final was?) {
-        // Between two deposits nothing is earned.
-        if (done != null && !done.isBefore(_dayBefore(was.end))) {
-          done = done.isBefore(last) ? last : done;
-        }
-      } else if (done == null && old.since.isBefore(term.start)) {
-        // It was savings until the deposit started, which nobody was asked
-        // about yet.
-        final from = old.periods(today, until: today).firstOrNull?.from;
-        if (from != null && from.isBefore(term.start)) done = _dayBefore(from);
-      }
-    }
+    final done = old?.doneUntil;
     return Interest(
       rate: rate,
       tax: tax,
@@ -286,7 +409,80 @@ class Interest {
       since: wereOn ? old!.since : today,
       doneUntil: wereOn || done == null || done.isAfter(before) ? done : before,
       term: term,
+      earlier: old == null ? null : _earlierOf(old, before, wereOn: wereOn),
     );
+  }
+
+  /// What stays as it was when these choices follow [old] ones. A correction of
+  /// the ones that hold now is not a new start.
+  EarlierInterest? _earlierOf(
+    Interest old,
+    DateTime before, {
+    required bool wereOn,
+  }) {
+    final was = old.term, done = old.doneUntil;
+    final DateTime until;
+    if (term case final term?) {
+      final hasBegun = was == null
+          ? done != null || wereOn && old.since.isBefore(term.start)
+          : was.start.isBefore(term.start) &&
+                (done != null && !done.isBefore(was.start) ||
+                    wereOn && !term.start.isBefore(was.end));
+      if (!hasBegun) {
+        // The ones before go on until the corrected start.
+        final e = old.earlier;
+        return e == null || done != null && !done.isBefore(term.start)
+            ? e
+            : (terms: e.terms, until: term.start);
+      }
+      until = term.start;
+    } else {
+      // Savings have no start, so it is the first day that is still open.
+      if (done == null || was == null && wereOn) return old.earlier;
+      until = _dayAfter(wereOn || done.isAfter(before) ? done : before);
+      if (was != null && !was.start.isBefore(until)) return old.earlier;
+    }
+    return (terms: old._withoutOldest(), until: until);
+  }
+
+  /// Leaves room for one more. Nothing that old waits any more.
+  Interest _withoutOldest([int left = _mostEarlier - 1]) => Interest(
+    rate: rate,
+    tax: tax,
+    months: months,
+    day: day,
+    month: month,
+    lowest: lowest,
+    since: since,
+    term: term,
+    earlier: switch (earlier) {
+      final e? when left > 0 => (
+        terms: e.terms._withoutOldest(left - 1),
+        until: e.until,
+      ),
+      _ => null,
+    },
+  );
+
+  /// The [earlier] choices as text, the last ones first, or null without any.
+  String? get earlierText {
+    final all = <Map<String, Object?>>[];
+    for (var e = earlier; e != null; e = e.terms.earlier) {
+      final i = e.terms;
+      all.add({
+        'until': _isoDate(e.until),
+        'rate': i.rate,
+        'tax': i.tax,
+        'months': i.months,
+        'day': i.day,
+        'month': i.month,
+        'lowest': i.lowest,
+        'since': _isoDate(i.since),
+        'start': i.term == null ? null : _isoDate(i.term!.start),
+        'end': i.term == null ? null : _isoDate(i.term!.end),
+      });
+    }
+    return all.isEmpty ? null : jsonEncode(all);
   }
 
   /// `7%, every month`, or `5%, every month until 15 Sep 2027`.
@@ -361,13 +557,16 @@ class InterestWork {
   ///
   /// It goes from change to change and not from day to day, so that no period
   /// is too long, and is exact until it is rounded.
+  ///
+  /// Every period keeps the choices that held when it began.
   factory InterestWork(
-    Interest interest,
+    Interest choices,
     InterestPeriod period,
     Currency currency, {
     required int opening,
     required Iterable<({DateTime when, int effect})> changes,
   }) {
+    final interest = choices.at(period.from);
     var balance = opening;
     var from = period.from;
     var sum = BigInt.zero;

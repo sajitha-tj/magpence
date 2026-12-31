@@ -289,6 +289,192 @@ void main() {
     });
   });
 
+  group('The interest of a deposit that is over', () {
+    final next = (start: end, end: DateTime(2028, 9, 15));
+    Interest again({int rate = 3000, int tax = 0, int months = 0}) =>
+        Interest(rate: rate, tax: tax, months: months, since: end, term: next);
+
+    /// $1,000 for a year at 5%, which comes at the end.
+    Future<void> one({int months = 0}) async {
+      await begin(interest: year(months: months));
+      await on(start, () async {
+        await store.removeRecurring('monthly');
+        for (final e in store.records.toList()) {
+          await store.deleteForever(e.id);
+        }
+        await store.saveAccount(
+          id: fixed,
+          name: 'Fixed',
+          icon: 'coins',
+          openingBalance: 1000000,
+          separate: true,
+        );
+      });
+    }
+
+    List<int> amounts() => [
+      for (final e in store.waiting)
+        if (e.isInterest) e.amount,
+    ];
+
+    test('keeps its rate when it starts again at another', () async {
+      await one();
+      await openOn(end);
+      expect(amounts(), [50000]);
+      await on(end, () => store.saveInterest(fixed, again(tax: 10000)));
+      expect(amounts(), [50000]);
+      await openOn(end);
+      expect(amounts(), [50000]);
+      // A correction of the new one says nothing about the old one.
+      await on(end, () => store.saveInterest(fixed, again(rate: 4000)));
+      expect(amounts(), [50000]);
+
+      final id = store.pending.single.id;
+      await on(end, () async {
+        await store.approve(id);
+        await store.unapprove(id);
+        await store.moveToTrash(id);
+        await store.restore(id);
+      });
+      expect(amounts(), [50000]);
+
+      final text = (await store.makeBackup()).toText();
+      final other = await on(end, newStore);
+      await on(
+        end,
+        () => other.restoreBackup(other.readBackup(text), fromFile: true),
+      );
+      expect(other.pending.single.amount, 50000);
+
+      // And a second time, a year later.
+      final later = next.end;
+      await openOn(later);
+      expect(amounts(), [50000, 40000 + 110]);
+      await on(
+        later,
+        () => store.saveInterest(
+          fixed,
+          Interest(
+            rate: 1000,
+            since: later,
+            term: (start: later, end: DateTime(2029, 9, 15)),
+          ),
+        ),
+      );
+      await openOn(later);
+      expect(amounts(), [50000, 40110]);
+      // Its days are explained with what held then.
+      expect(store.workOfInterest(store.pending.first)!.gross, 50000);
+    });
+
+    test('keeps its rate when it becomes savings', () async {
+      await one();
+      await openOn(end);
+      await on(
+        end,
+        () => store.saveInterest(fixed, Interest(rate: 1000, since: end)),
+      );
+      expect(amounts(), [50000]);
+    });
+
+    test('is asked about when the app was open past midnight', () async {
+      for (final months in [0, 1]) {
+        for (final how in ['again', 'moved', 'stays', 'off', 'archived']) {
+          await one(months: months);
+          await openOn(DateTime(2027, 9, 14, 23, 59));
+          final before = amounts().length;
+          await on(end, () async {
+            switch (how) {
+              case 'again':
+                await store.saveInterest(fixed, again());
+              case 'moved':
+                await store.saveEntry(
+                  record(
+                    1000,
+                    type: EntryType.transfer,
+                    account: fixed,
+                    to: cash,
+                    when: end,
+                  ),
+                  closes: fixed,
+                );
+              case 'stays':
+                await store.closeDeposit(fixed);
+              case 'off':
+                await store.saveInterest(fixed, null);
+              case 'archived':
+                await store.archiveAccount(fixed);
+            }
+          });
+          await openOn(DateTime(2027, 9, 20));
+          expect(amounts(), hasLength(before + 1), reason: '$how $months');
+          if (months == 0) expect(amounts(), [50000], reason: how);
+        }
+      }
+    });
+
+    test('of savings is asked about past midnight too', () async {
+      final savings = Interest(rate: 5000, since: start);
+      for (final off in [true, false]) {
+        await begin(interest: savings);
+        await openOn(DateTime(2026, 9, 30, 23, 59));
+        expect(amounts(), isEmpty);
+        await on(DateTime(2026, 10, 1), () async {
+          if (off) await store.saveInterest(fixed, null);
+          if (!off) await store.archiveAccount(fixed);
+        });
+        expect(amounts(), hasLength(1));
+      }
+    });
+
+    test('grows when transfers are approved after the answer', () async {
+      for (final how in ['again', 'moved', 'stays']) {
+        await begin(asks: true);
+        await openOn(end);
+        await on(end, () async {
+          expect(store.amountMatured(fixed), 616530);
+          expect(store.waitingIn(fixed), hasLength(12));
+          switch (how) {
+            case 'again':
+              await store.saveInterest(fixed, again(months: 1));
+            case 'moved':
+              await store.saveEntry(
+                record(
+                  1,
+                  type: EntryType.transfer,
+                  account: fixed,
+                  to: cash,
+                  when: end,
+                ),
+                closes: fixed,
+              );
+            case 'stays':
+              await store.closeDeposit(fixed);
+          }
+        });
+        await openOn(end);
+        await approveAll(end);
+        final moved = how == 'moved' ? 1000 : 0;
+        expect(store.balanceOf(fixed), 616530 - moved, reason: how);
+        await openOn(DateTime(2027, 9, 16));
+        expect(store.waiting, isEmpty);
+        expect(store.records.where((e) => e.isInterest), hasLength(12));
+      }
+    });
+
+    test('all of what waits is approved and taken back at once', () async {
+      await begin(asks: true);
+      await openOn(end);
+      await on(end, () async {
+        final ids = [for (final e in store.waitingIn(fixed)) e.id];
+        await store.setAllPending(ids, false);
+        expect(store.balanceOf(fixed), 600000);
+        await store.setAllPending(ids, true);
+        expect(store.balanceOf(fixed), 0);
+      });
+    });
+  });
+
   test('the archived time of a deposit is not filled in', () async {
     await begin();
     await on(DateTime(2026, 10, 1), () => store.archiveAccount(fixed));
@@ -350,6 +536,20 @@ void main() {
         ('accounts', {'deposit_end': '2026-01-01'}),
         ('accounts', {'deposit_end': '9026-01-01'}),
         ('accounts', {'deposit_start': 'soon'}),
+        ('accounts', {'interest_before': 'x'}),
+        ('accounts', {'interest_before': '[]'}),
+        ('recurring_items', {'account_id': 'nobody'}),
+        ('recurring_items', {'to_account_id': 'nobody'}),
+        ('recurring_items', {'amount': -1}),
+        ('recurring_items', {'amount': 9007199254740991}),
+        ('entries', {'to_account_id': null}),
+        ('entries', {'to_account_id': cash}),
+        ('entries', {'to_account_id': 'nobody'}),
+        ('entries', {'account_id': 'nobody'}),
+        ('entries', {'amount': 0}),
+        ('entries', {'amount': 9007199254740991}),
+        ('entries', {'to_amount': -1}),
+        ('entries', {'to_amount': 9007199254740991}),
         (
           'accounts',
           {'deposit_start': null, 'deposit_end': null, 'interest_months': 0},
@@ -366,15 +566,27 @@ void main() {
           reason: '$changes',
         );
       }
+    });
+
+    test('without what arrives in another currency is told apart', () async {
       final f = await file();
-      last(f, 'recurring_items')['to_account_id'] = 'nobody';
-      await expectLater(() async {
-        await store.restoreBackup(
-          store.readBackup(jsonEncode(f)),
-          fromFile: true,
-        );
-      }(), throwsA(anything));
-      expect(store.recurring.single.toAccountId, fixed);
+      for (final (n, a)
+          in ((f['tables'] as Map)['accounts'] as List).cast<Map>().indexed) {
+        a['currency'] = ['EUR', 'JPY'][n];
+        a['separate'] = 1;
+      }
+      ((f['tables'] as Map)['accounts'] as List).add(
+        {...((f['tables'] as Map)['accounts'] as List).first as Map}
+          ..['id'] = 'plain'
+          ..['currency'] = null
+          ..['separate'] = 0,
+      );
+      expect(
+        () => store.readBackup(jsonEncode(f)),
+        throwsA(isA<FileProblem>()),
+      );
+      last(f, 'entries')['to_amount'] = 50000;
+      store.readBackup(jsonEncode(f));
     });
   });
 

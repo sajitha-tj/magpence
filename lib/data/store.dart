@@ -121,28 +121,39 @@ class AppStore extends ChangeNotifier {
   /// month with the automatic budget. The app calls this whenever it is opened.
   Future<void> catchUp() async {
     unawaited(refreshRates());
+    await _addAllDue();
+  }
+
+  /// The app can have been open since the day before, so whatever ends interest
+  /// does this first. It would be too late after that.
+  Future<void> _addAllDue() async {
     await _seeTime();
     final now = clock.now();
     final today = DateTime(now.year, now.month, now.day);
-    final due = recurring.where(
-      (r) => !hasStopped(r) && (r.addedUntil?.isBefore(today) ?? true),
-    );
+    final due = [
+      for (final r in recurring)
+        if (!hasStopped(r) && (r.addedUntil?.isBefore(today) ?? true)) r,
+    ];
+    for (final r in due) {
+      // One that fails is tried again the next time, and never keeps the app
+      // from opening.
+      try {
+        await _db.transaction(() => _addDue(r, today));
+      } catch (e) {
+        _logFailure('Recurring', e);
+      }
+    }
     final month = budgetId(now);
     final template = _settings['budgetMonth'] == month
         ? null
         : templates.where((t) => t.automatic).firstOrNull;
-    if (due.isNotEmpty || template != null) {
+    if (template != null) {
       await _db.transaction(() async {
-        for (final r in due) {
-          await _addDue(r, today);
-        }
-        if (template != null) {
-          if (budget(month) == null) await _putBudget(template.forMonth(month));
-          await _put('budgetMonth', month);
-        }
+        if (budget(month) == null) await _putBudget(template.forMonth(month));
+        await _put('budgetMonth', month);
       });
-      await _refresh();
     }
+    if (due.isNotEmpty || template != null) await _refresh();
     // After the ones above, as they change what the accounts held.
     await _addInterest();
   }
@@ -163,13 +174,41 @@ class AppStore extends ChangeNotifier {
     toAmount: r.toAmount,
   );
 
+  /// All categories. Only a backup that someone changed has none for income or
+  /// for expenses, and then these bring the ones back that nothing works
+  /// without.
+  Future<List<CategoryRow>> _readCategories() async {
+    final read = _db.select(_db.categories)
+      ..orderBy([(t) => OrderingTerm.asc(t.position)]);
+    final all = await read.get();
+    final missing = [
+      for (final MapEntry(key: type, value: list) in starterCategories.entries)
+        if (!all.any((c) => c.type == type))
+          for (final (n, c) in list.indexed)
+            if (c.id == 'other' || '${type.name}-${c.id}' == _interestCategory)
+              CategoriesCompanion.insert(
+                // One of the other kind can have the id.
+                id: all.any((o) => o.id == '${type.name}-${c.id}')
+                    ? newId()
+                    : '${type.name}-${c.id}',
+                type: type,
+                name: c.name,
+                icon: c.icon,
+                color: c.color,
+                position: n,
+                updatedAt: clock.now(),
+              ),
+    ];
+    if (missing.isEmpty) return all;
+    await _db.batch((b) => b.insertAll(_db.categories, missing));
+    return read.get();
+  }
+
   Future<void> _refresh() async {
     accounts = await (_db.select(
       _db.accounts,
     )..orderBy([(t) => OrderingTerm.asc(t.position)])).get();
-    categories = await (_db.select(
-      _db.categories,
-    )..orderBy([(t) => OrderingTerm.asc(t.position)])).get();
+    categories = await _readCategories();
     tags = await _db.select(_db.tags).get()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     _settings = {
@@ -526,6 +565,7 @@ class AppStore extends ChangeNotifier {
   /// Saves a record. [closes] is a deposit that has matured, whose question is
   /// answered with it.
   Future<void> saveEntry(Entry e, {String? closes}) async {
+    if (closes != null) await _addAllDue();
     await _db.transaction(() async {
       await _putEntry(e);
       if (closes != null) await _setEarning(closes, false);
@@ -579,6 +619,15 @@ class AppStore extends ChangeNotifier {
   /// Takes the approval back.
   Future<void> unapprove(String entryId) => _setPending(entryId, true);
 
+  /// What waits in an account besides interest, and could be approved now.
+  List<Entry> waitingIn(String id) => [
+    for (final e in pending)
+      if (!e.isInterest &&
+          !isToCome(e) &&
+          (e.accountId == id || e.toAccountId == id))
+        e,
+  ];
+
   /// Saves a record that waits or waited, as with [saveEntry]. New records don't
   /// start with its account after that.
   Future<void> saveWaiting(Entry e) async {
@@ -586,18 +635,24 @@ class AppStore extends ChangeNotifier {
     await _refresh();
   }
 
-  Future<void> _setPending(String entryId, bool pending) async {
-    if (!pending && (_byId[entryId]?.amount ?? 1) <= 0) {
+  Future<void> _setPending(String entryId, bool pending) =>
+      setAllPending([entryId], pending);
+
+  /// Approves several records, or takes that back. Either all of them or none.
+  Future<void> setAllPending(Iterable<String> ids, bool pending) async {
+    if (!pending && ids.any((id) => (_byId[id]?.amount ?? 1) <= 0)) {
       throw StateError('This record has no amount yet');
     }
     await _db.transaction(() async {
-      await _checkOpen(entryId);
-      await (_db.update(_db.entries)..where((e) => e.id.equals(entryId))).write(
-        EntriesCompanion(
-          pending: Value(pending),
-          updatedAt: Value(clock.now()),
-        ),
-      );
+      for (final id in ids) {
+        await _checkOpen(id);
+        await (_db.update(_db.entries)..where((e) => e.id.equals(id))).write(
+          EntriesCompanion(
+            pending: Value(pending),
+            updatedAt: Value(clock.now()),
+          ),
+        );
+      }
     });
     await _refresh();
   }
@@ -776,6 +831,10 @@ class AppStore extends ChangeNotifier {
   /// Interest that waits stays, as the bank paid it into this one, and so does a
   /// transfer from or to [moveTo] itself.
   Future<void> archiveAccount(String id, {String? moveTo}) async {
+    // Else this comes before anything that is saved in the same moment.
+    if (account(id) case final a? when _isDue(a, _byId.values, _today)) {
+      await _addAllDue();
+    }
     await _db.transaction(() async {
       if (moveTo != null) {
         for (final e in waiting) {
@@ -839,8 +898,9 @@ class AppStore extends ChangeNotifier {
         final isDone =
             done != null && !done.isBefore(yesterday) && done.isBefore(_today);
         // Nothing is missed of a deposit that starts later.
-        final start = _interestIn(a)?.term?.start;
-        final from = start != null && start.isAfter(_today)
+        final i = _interestIn(a), start = i?.term?.start;
+        final from =
+            start != null && start.isAfter(_today) && i!.earlier == null
             ? DateTime(start.year, start.month, start.day - 1)
             : yesterday;
         await _writeAccount(
@@ -889,39 +949,23 @@ class AppStore extends ChangeNotifier {
   static Interest? _activeInterest(AccountRow? a) =>
       a != null && a.earnsInterest && !a.archived ? _interestIn(a) : null;
 
-  static Interest? _interestIn(AccountRow? a) {
-    final rate = a?.interestRate;
-    final since = _dateOf(a?.interestSince);
-    final start = _dateOf(a?.depositStart), end = _dateOf(a?.depositEnd);
-    final isDeposit = start != null || end != null;
-    // Anything can be in a backup that someone changed.
-    if (a == null ||
-        rate == null ||
-        since == null ||
-        rate < 1 ||
-        rate > maxInterestRate ||
-        a.interestTax < 0 ||
-        a.interestTax > maxInterestTax ||
-        isDeposit && (start == null || end == null || !isTerm(start, end)) ||
-        !(isDeposit ? depositMonths : interestMonths).containsKey(
-          a.interestMonths,
-        ) ||
-        (a.interestDay ?? 1) < 1 ||
-        (a.interestDay ?? 1) > 28) {
-      return null;
-    }
-    return Interest(
-      rate: rate,
-      tax: a.interestTax,
-      months: a.interestMonths,
-      day: a.interestDay,
-      month: a.interestMonth,
-      lowest: a.interestLowest,
-      since: since,
-      doneUntil: _dateOf(a.interestUntil),
-      term: isDeposit ? (start: start!, end: end!) : null,
-    );
-  }
+  static Interest? _interestIn(AccountRow? a) => a == null
+      ? null
+      : Interest.orNull(
+          rate: a.interestRate,
+          tax: a.interestTax,
+          months: a.interestMonths,
+          day: a.interestDay,
+          month: a.interestMonth,
+          lowest: a.interestLowest,
+          since: _dateOf(a.interestSince),
+          doneUntil: _dateOf(a.interestUntil),
+          start: _dateOf(a.depositStart),
+          end: _dateOf(a.depositEnd),
+          earlier: a.interestBefore == null
+              ? null
+              : parseEarlier(a.interestBefore!),
+        );
 
   static DateTime? _dateOf(String? text) {
     final d = DateTime.tryParse(text ?? '');
@@ -942,6 +986,7 @@ class AppStore extends ChangeNotifier {
   /// Turns the interest of an account on, or changes it. Null turns it off, and
   /// what waits for approval stays as it is.
   Future<void> saveInterest(String id, Interest? choices) async {
+    await _addAllDue();
     await _db.transaction(() async {
       final now = await _readAccount(id);
       if (now == null || now.archived) {
@@ -974,6 +1019,7 @@ class AppStore extends ChangeNotifier {
                 depositEnd: Value(
                   i.term == null ? null : _localDate(i.term!.end),
                 ),
+                interestBefore: Value(i.earlierText),
               ),
       );
     });
@@ -995,17 +1041,14 @@ class AppStore extends ChangeNotifier {
   int amountMatured(String id) {
     final i = interestOf(id);
     return balanceNow(id) +
-        pending
-            .where((e) => !isToCome(e) && !e.isInterest)
-            .fold<int>(0, (sum, e) => sum + e.effectOn(id)) +
+        waitingIn(id).fold<int>(0, (sum, e) => sum + e.effectOn(id)) +
         // The one that waits can grow with the others.
         (i?.term == null ? 0 : atMaturity(id, i!).interest);
   }
 
   /// Ends a deposit that has matured, which earns nothing more.
   Future<void> closeDeposit(String id) async {
-    // The last interest can be due since a moment ago.
-    await _addInterest();
+    await _addAllDue();
     await _setEarning(id, false);
     await _refresh();
   }
@@ -1036,15 +1079,15 @@ class AppStore extends ChangeNotifier {
         await _db.transaction(() => _addInterestTo(a.id, today));
         isChanged = true;
       } catch (e) {
-        _logInterest(e);
+        _logFailure('Interest', e);
       }
     }
     if (isChanged) await _refresh();
   }
 
   /// Without its text, which can have names and amounts in it.
-  void _logInterest(Object e) {
-    if (kDebugMode) debugPrint('Interest failed: ${e.runtimeType}');
+  void _logFailure(String what, Object e) {
+    if (kDebugMode) debugPrint('$what failed: ${e.runtimeType}');
   }
 
   /// Whether there is something to add, or to put right after the clock was
@@ -1142,10 +1185,8 @@ class AppStore extends ChangeNotifier {
     final amount = _workOut(id, i, p).net;
     // It stays out of sight at zero until what waits is approved.
     if (amount <= 0 && !await _hasWaiting(id, p)) return;
-    final hasNone = !categories.any((c) => c.type == EntryType.income);
-    if (hasNone) await _addInterestCategory();
     final own = category(_interestCategory);
-    final hasOwn = hasNone || own != null && !own.archived;
+    final hasOwn = own != null && !own.archived;
     await _putEntry(
       Entry(
         id: _idOnDate(_interestKey(id, p), p.to),
@@ -1157,7 +1198,7 @@ class AppStore extends ChangeNotifier {
             : otherCategory(EntryType.income),
         note: hasOwn ? '' : 'Interest',
         // That of a deposit comes on the day after.
-        when: i.term == null
+        when: i.at(p.from).term == null
             ? DateTime(p.to.year, p.to.month, p.to.day, 23, 59)
             : DateTime(p.to.year, p.to.month, p.to.day + 1),
         source: interestSource,
@@ -1185,37 +1226,19 @@ class AppStore extends ChangeNotifier {
 
   static const _interestCategory = 'income-interest';
 
-  /// Brings the category back that a new phone has. Only a backup that someone
-  /// changed has none for income.
-  Future<void> _addInterestCategory() async {
-    final c = starterCategories[EntryType.income]!.firstWhere(
-      (c) => 'income-${c.id}' == _interestCategory,
-    );
-    await _db
-        .into(_db.categories)
-        .insert(
-          CategoriesCompanion.insert(
-            id: _interestCategory,
-            type: EntryType.income,
-            name: c.name,
-            icon: c.icon,
-            color: c.color,
-            position: 0,
-            updatedAt: clock.now(),
-          ),
-          // Another account can have brought it back a moment ago.
-          mode: InsertMode.insertOrIgnore,
-        );
-  }
-
   /// Works out the interest among [all] that waits once more, as a record can
-  /// have been added or changed since.
+  /// have been added or changed since. That of a deposit also when it is over,
+  /// as money that arrived in time can have waited until now.
   Future<void> _workOutWaiting(List<Entry> all) async {
     for (final (n, e) in all.indexed) {
       if (!e.pending || e.deletedAt != null || !e.isInterest) continue;
       try {
-        final work = interestOf(e.accountId) == null ? null : workOfInterest(e);
-        if (work == null || work.net == e.amount) continue;
+        final a = account(e.accountId), p = periodOfInterest(e);
+        final i = _interestIn(a);
+        if (i == null || p == null || a!.archived) continue;
+        if (!a.earnsInterest && i.at(p.from).term == null) continue;
+        final work = _workOut(a.id, i, p);
+        if (work.net == e.amount) continue;
         // One that was approved a moment ago keeps the amount it had then.
         await (_db.update(
           _db.entries,
@@ -1227,7 +1250,7 @@ class AppStore extends ChangeNotifier {
         );
         all[n] = e.copyWith(amount: work.net);
       } catch (error) {
-        _logInterest(error);
+        _logFailure('Interest', error);
       }
     }
   }

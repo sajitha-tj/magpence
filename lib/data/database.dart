@@ -52,6 +52,10 @@ class Accounts extends Table {
   TextColumn get depositStart => text().nullable()();
   TextColumn get depositEnd => text().nullable()();
 
+  /// How interest was before that, see [Interest.earlierText]. Added in version
+  /// 8.
+  TextColumn get interestBefore => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -365,6 +369,7 @@ class AppDatabase extends _$AppDatabase {
       if (from < 8) {
         await m.addColumn(accounts, accounts.depositStart);
         await m.addColumn(accounts, accounts.depositEnd);
+        await m.addColumn(accounts, accounts.interestBefore);
         if (from >= 2) {
           await m.addColumn(recurringItems, recurringItems.toAccountId);
         }

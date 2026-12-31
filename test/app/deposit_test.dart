@@ -438,6 +438,45 @@ void main() {
       },
     );
 
+    appTest(
+      'what waits is offered first, and can be left',
+      before: (store) async {
+        await _deposit(store);
+        for (final n in [7, 8]) {
+          await store.unapprove('monthly-2027-0$n-15');
+        }
+      },
+      now: _maturity,
+      (app) async {
+        await app.tap('Fixed has matured');
+        expect(dialog(r'It should hold about $616.53 now.'), findsOneWidget);
+        await app.tap(dialog('2 records still wait'));
+        expect(dialog('2 records still wait'), findsNothing);
+        expect(app.store.waitingIn(_fixed(app.store)), isEmpty);
+        await app.store.unapprove('monthly-2027-08-15');
+        await app.settle();
+        expect(dialog(r'$50 still waits'), findsOneWidget);
+        await app.tap('It stays where it is');
+        app.sees('No more interest on Fixed');
+        expect(app.store.waitingIn(_fixed(app.store)), hasLength(1));
+      },
+    );
+
+    appTest(
+      'the last interest is there when the app was open past midnight',
+      before: (store) async {
+        await withClock(
+          Clock.fixed(DateTime(2027, 9, 14, 23, 59)),
+          () => _approved(store),
+        );
+      },
+      now: _maturity,
+      (app) async {
+        await tapWidget(app, 'matured:${_fixed(app.store)}');
+        expect(dialog(r'Interest of $2.61 still waits'), findsOneWidget);
+      },
+    );
+
     late FakeLock phone;
     appTest(
       'a tap on its reminder waits for the lock',

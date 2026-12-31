@@ -1,4 +1,4 @@
-CREATE TABLE "accounts" ("id" TEXT NOT NULL, "name" TEXT NOT NULL, "icon" TEXT NOT NULL, "opening_balance" INTEGER NOT NULL DEFAULT 0, "position" INTEGER NOT NULL, "archived" INTEGER NOT NULL DEFAULT 0 CHECK ("archived" IN (0, 1)), "updated_at" INTEGER NOT NULL, "currency" TEXT NULL, "separate" INTEGER NOT NULL DEFAULT 0 CHECK ("separate" IN (0, 1)), "earns_interest" INTEGER NOT NULL DEFAULT 0 CHECK ("earns_interest" IN (0, 1)), "interest_rate" INTEGER NULL, "interest_tax" INTEGER NOT NULL DEFAULT 0, "interest_months" INTEGER NOT NULL DEFAULT 1, "interest_day" INTEGER NULL, "interest_month" INTEGER NOT NULL DEFAULT 12, "interest_lowest" INTEGER NOT NULL DEFAULT 0 CHECK ("interest_lowest" IN (0, 1)), "interest_since" TEXT NULL, "interest_until" TEXT NULL, "deposit_start" TEXT NULL, "deposit_end" TEXT NULL, PRIMARY KEY ("id"));
+CREATE TABLE "accounts" ("id" TEXT NOT NULL, "name" TEXT NOT NULL, "icon" TEXT NOT NULL, "opening_balance" INTEGER NOT NULL DEFAULT 0, "position" INTEGER NOT NULL, "archived" INTEGER NOT NULL DEFAULT 0 CHECK ("archived" IN (0, 1)), "updated_at" INTEGER NOT NULL, "currency" TEXT NULL, "separate" INTEGER NOT NULL DEFAULT 0 CHECK ("separate" IN (0, 1)), "earns_interest" INTEGER NOT NULL DEFAULT 0 CHECK ("earns_interest" IN (0, 1)), "interest_rate" INTEGER NULL, "interest_tax" INTEGER NOT NULL DEFAULT 0, "interest_months" INTEGER NOT NULL DEFAULT 1, "interest_day" INTEGER NULL, "interest_month" INTEGER NOT NULL DEFAULT 12, "interest_lowest" INTEGER NOT NULL DEFAULT 0 CHECK ("interest_lowest" IN (0, 1)), "interest_since" TEXT NULL, "interest_until" TEXT NULL, "deposit_start" TEXT NULL, "deposit_end" TEXT NULL, "interest_before" TEXT NULL, PRIMARY KEY ("id"));
 CREATE TABLE "categories" ("id" TEXT NOT NULL, "type" TEXT NOT NULL, "name" TEXT NOT NULL, "icon" TEXT NOT NULL, "color" INTEGER NOT NULL, "position" INTEGER NOT NULL, "archived" INTEGER NOT NULL DEFAULT 0 CHECK ("archived" IN (0, 1)), "updated_at" INTEGER NOT NULL, PRIMARY KEY ("id"));
 CREATE TABLE "tags" ("id" TEXT NOT NULL, "name" TEXT NOT NULL, "updated_at" INTEGER NOT NULL, PRIMARY KEY ("id"));
 CREATE TABLE "entries" ("id" TEXT NOT NULL, "type" TEXT NOT NULL, "amount" INTEGER NOT NULL, "account_id" TEXT NOT NULL REFERENCES accounts (id), "to_account_id" TEXT NULL REFERENCES accounts (id), "category_id" TEXT NULL REFERENCES categories (id), "local_time" TEXT NOT NULL, "note" TEXT NOT NULL DEFAULT '', "source" TEXT NOT NULL DEFAULT 'manual', "updated_at" INTEGER NOT NULL, "deleted_at" INTEGER NULL, "pending" INTEGER NOT NULL DEFAULT 0 CHECK ("pending" IN (0, 1)), "to_amount" INTEGER NULL, PRIMARY KEY ("id"));
@@ -12,8 +12,8 @@ CREATE TABLE "exchange_rates" ("currency" TEXT NOT NULL, "base" TEXT NOT NULL, "
 CREATE TABLE "kept_copies" ("id" TEXT NOT NULL, "reason" TEXT NOT NULL, "made_at" INTEGER NOT NULL, "records" INTEGER NOT NULL, "content" TEXT NOT NULL, PRIMARY KEY ("id"));
 CREATE INDEX entries_local_time ON entries (local_time);
 CREATE INDEX kept_copies_made_at ON kept_copies (made_at);
-INSERT INTO accounts VALUES ('account-cash', 'Cash', 'wallet', 5000000, 0, 0, 1798440000, NULL, 0, 0, NULL, 0, 1, NULL, 12, 0, NULL, NULL, NULL, NULL);
-INSERT INTO accounts VALUES ('bank', 'Bank', 'bank', 0, 1, 1, 1798440000, NULL, 0, 0, NULL, 0, 1, NULL, 12, 0, NULL, NULL, NULL, NULL);
+INSERT INTO accounts VALUES ('account-cash', 'Cash', 'wallet', 5000000, 0, 0, 1798440000, NULL, 0, 0, NULL, 0, 1, NULL, 12, 0, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO accounts VALUES ('bank', 'Bank', 'bank', 0, 1, 1, 1798440000, NULL, 0, 0, NULL, 0, 1, NULL, 12, 0, NULL, NULL, NULL, NULL, NULL);
 INSERT INTO categories VALUES ('expense-food', 'expense', 'Meals', 'food', 4294202928, 0, 0, 1798440000);
 INSERT INTO categories VALUES ('income-salary', 'income', 'Salary', 'case', 4280647136, 0, 0, 1798440000);
 INSERT INTO tags VALUES ('work', 'work', 1798440000);
@@ -36,8 +36,8 @@ INSERT INTO entries VALUES ('monthly-2026-12-15', 'transfer', 0, 'account-cash',
 INSERT INTO recurring_tags VALUES ('rent', 'work');
 INSERT INTO settings VALUES ('budgetMonth', '2026-12');
 INSERT INTO kept_copies VALUES ('copy', 'import', 1798440000, 4, '{}');
-INSERT INTO accounts VALUES ('usd', 'USD savings', 'coins', 1605000, 2, 0, 1798440000, 'USD', 1, 1, 2500, 5000, 3, 15, 2, 1, '2026-10-20', '2026-11-15', NULL, NULL);
-INSERT INTO accounts VALUES ('fixed', 'Fixed', 'coins', 50000, 3, 0, 1798440000, 'USD', 1, 1, 5000, 0, 1, NULL, 12, 0, '2026-10-01', '2026-12-14', '2026-09-15', '2027-09-15');
+INSERT INTO accounts VALUES ('usd', 'USD savings', 'coins', 1605000, 2, 0, 1798440000, 'USD', 1, 1, 2500, 5000, 3, 15, 2, 1, '2026-10-20', '2026-11-15', NULL, NULL, NULL);
+INSERT INTO accounts VALUES ('fixed', 'Fixed', 'coins', 50000, 3, 0, 1798440000, 'USD', 1, 1, 5000, 0, 1, NULL, 12, 0, '2026-10-01', '2026-12-14', '2026-09-15', '2027-09-15', '[{"until":"2026-09-15","rate":4000,"tax":0,"months":0,"day":null,"month":12,"lowest":false,"since":"2025-09-15","start":"2025-09-15","end":"2026-09-15"}]');
 INSERT INTO entries VALUES ('move', 'transfer', 365000, 'usd', 'account-cash', 'income-salary', '2026-12-28T10:00', '', 'manual', 1798440000, NULL, 0, 120139000);
 INSERT INTO exchange_rates VALUES ('USD', 'LKR', 330.0, 1797800000, 330.25, '2026-12-28', 1798440000, 1798440000, 'https://rates.bank.lk/api', '[{"code":"USD"},"buying"]', 'one', 0);
 INSERT INTO exchange_rates VALUES ('JPY', 'LKR', 2.1, 1797800000, 2.02, '2026-12-28', 1798440000, 1798440000, 'https://rates.bank.lk/api', '[{"code":"JPY"},"buying"]', 'hundred', 1);

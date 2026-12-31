@@ -163,7 +163,7 @@ void main() {
     final file =
         jsonDecode((await store.makeBackup()).toText()) as Map<String, dynamic>;
     final entries = (file['tables'] as Map)['entries'] as List;
-    (entries.first as Map)['account_id'] = 'gone';
+    (entries.first as Map)['category_id'] = 'gone';
     final backup = store.readBackup(jsonEncode(file));
     await expectLater(
       store.restoreBackup(backup, fromFile: true),

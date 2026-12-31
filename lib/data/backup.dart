@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import '../domain/currencies.dart';
 import '../domain/entry.dart';
 import '../domain/interest.dart';
+import '../domain/money.dart';
 import '../domain/rate.dart';
 import '../domain/rate_text.dart';
 import '../domain/recurring.dart';
@@ -114,6 +115,14 @@ class Backup {
         ) ||
         backup._tables['categories']!.isEmpty) {
       throw _damaged;
+    }
+    final currencyOf = {
+      for (final a in backup._tables['accounts']!) a['id']: a['currency'],
+    };
+    for (final table in ['entries', 'recurring_items']) {
+      if (!backup._tables[table]!.every((r) => _hasGoodSides(r, currencyOf))) {
+        throw _damaged;
+      }
     }
     return backup;
   }
@@ -226,6 +235,11 @@ Map<String, Object?> _checkedRow(
         throw _damaged;
       }
     }
+    if (name == 'interest_before' &&
+        value is String &&
+        parseEarlier(value) == null) {
+      throw _damaged;
+    }
     if ((name == 'currency' || name == 'base') &&
         value != null &&
         !currencies.any((c) => c.code == value)) {
@@ -268,8 +282,7 @@ Map<String, Object?> _checkedRow(
       throw _damaged;
     }
   }
-  if (columns.containsKey('deposit_start') && !_hasGoodTerm(row) ||
-      columns.containsKey('start_date') && !_hasGoodSides(row)) {
+  if (columns.containsKey('deposit_start') && !_hasGoodTerm(row)) {
     throw _damaged;
   }
   return row;
@@ -284,10 +297,25 @@ bool _hasGoodTerm(Map<String, Object?> account) {
       isTerm(DateTime.parse(start), DateTime.parse(end));
 }
 
-/// Whether a recurring transfer, and nothing else, goes to another account.
-bool _hasGoodSides(Map<String, Object?> recurring) {
-  final to = recurring['to_account_id'];
-  return recurring['type'] == EntryType.transfer.name
-      ? to != null && to != recurring['account_id']
-      : to == null;
+/// Whether the accounts of a record or a recurring one exist, and a transfer has
+/// all that it needs. [currencyOf] has the currency of every account.
+bool _hasGoodSides(Map<String, Object?> row, Map<Object?, Object?> currencyOf) {
+  final from = row['account_id'], to = row['to_account_id'];
+  if (!currencyOf.containsKey(from) ||
+      to != null && !currencyOf.containsKey(to)) {
+    return false;
+  }
+  final isRecurring = row.containsKey('start_date');
+  if (row['type'] != EntryType.transfer.name) return !isRecurring || to == null;
+  final arrives = row['to_amount'];
+  if (to == null ||
+      to == from ||
+      row['amount']! as int > maxAmount ||
+      arrives is int && arrives > maxAmount) {
+    return false;
+  }
+  // An account without a currency has that of the app, which can have been
+  // another one back then.
+  final (a, b) = (currencyOf[from], currencyOf[to]);
+  return isRecurring || arrives != null || a == null || b == null || a == b;
 }
