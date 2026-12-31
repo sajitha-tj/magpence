@@ -10,6 +10,8 @@ enum PhoneWidget {
   days('Day by day', 'Safe to spend, with a bar for each day', 368, 176),
   bar('Budget left', 'Safe to spend, and how much is used', 368, 176),
   month('This month', 'Income, expenses and what you saved', 368, 176),
+  spending('Spending this year', 'Each month, and your average', 368, 176),
+  money('Money over time', 'The change since you started', 368, 176),
   add('Quick add button', 'Opens the Add screen', 80, 80),
   categories(
     'Quick add with categories',

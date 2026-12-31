@@ -5,6 +5,8 @@ import 'package:clock/clock.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/store.dart';
+import '../domain/all_time.dart';
+import '../domain/analytics.dart';
 import '../domain/budget.dart';
 import '../domain/entry.dart';
 import '../domain/money.dart';
@@ -28,6 +30,15 @@ String widgetData(AppStore store, {bool sample = false}) {
   final now = clock.now();
   final made = sampleBudget(now);
   final (light, dark) = palettes[store.theme] ?? palettes['magpie']!;
+  final charts = _Charts();
+  final days = sample
+      ? [
+          {
+            ..._day(store, now, made, Totals(95000000, made.spent)),
+            ..._sampleCharts(store, now, charts),
+          },
+        ]
+      : _days(store, now, charts);
   return jsonEncode({
     'brightness': store.brightness,
     'light': _colors(light),
@@ -36,13 +47,25 @@ String widgetData(AppStore store, {bool sample = false}) {
       for (final c in store.quickCategories)
         {'id': c.id, 'name': c.name, 'path': iconLines(c.icon)},
     ],
-    'days': sample
-        ? [_day(store, now, made, Totals(95000000, made.spent))]
-        : _days(store, now),
+    'days': days,
+    'charts': charts.all,
   });
 }
 
-List<Map<String, Object?>> _days(AppStore store, DateTime now) {
+/// The charts of all the days. Each is there once, as most days have the same
+/// ones, and a day only has its place in the list.
+class _Charts {
+  final List<Map<String, Object?>> all = [];
+  final _places = <String, int>{};
+
+  int add(Map<String, Object?> chart) =>
+      _places.putIfAbsent(jsonEncode(chart), () {
+        all.add(chart);
+        return all.length - 1;
+      });
+}
+
+List<Map<String, Object?>> _days(AppStore store, DateTime now, _Charts charts) {
   final today = DateTime(now.year, now.month, now.day);
   DateTime after(int days) => DateTime(now.year, now.month, now.day + days);
   final last = after(widgetDays - 1);
@@ -67,33 +90,171 @@ List<Map<String, Object?>> _days(AppStore store, DateTime now) {
       for (final date in r.dates(after: r.addedUntil ?? today, until: last))
         if (date.isAfter(today)) _recordOf(r, date),
   ];
+  final past = _summed(store.entries, today);
+  final have = store.ordinaryAccounts.fold(
+    0,
+    (sum, a) => sum + store.balanceOf(a.id),
+  );
   return [
     for (var i = 0; i < widgetDays; i++)
       if (after(i) case final day)
         () {
           final added = coming.where((e) => !e.when.isAfter(day));
-          final counted = [...entries, ...added.where((e) => !e.pending)];
+          final sure = added.where((e) => !e.pending).toList();
+          final counted = [...entries, ...sure];
           final month = Period.monthOf(day);
           final budget = _budgetOf(store, day, now);
-          return _day(
-            store,
-            day,
-            budget == null
-                ? null
-                : BudgetStatus(
-                    budget,
-                    year: day.year,
-                    month: day.month,
-                    now: day,
-                    entries: counted,
-                    pending: [...pending, ...added.where((e) => e.pending)],
-                    recurring: recurring,
-                  ),
-            Totals.of(counted.where((e) => month.contains(e.when))),
-          );
+          final all = [...past, ...sure];
+          return {
+            ..._day(
+              store,
+              day,
+              budget == null
+                  ? null
+                  : BudgetStatus(
+                      budget,
+                      year: day.year,
+                      month: day.month,
+                      now: day,
+                      entries: counted,
+                      pending: [...pending, ...added.where((e) => e.pending)],
+                      recurring: recurring,
+                    ),
+              Totals.of(counted.where((e) => month.contains(e.when))),
+            ),
+            'spending': charts.add(_spending(store, day, all)),
+            'money': charts.add(
+              _money(store, day, all, have + Totals.of(sure).net),
+            ),
+          };
         }(),
   ];
 }
+
+/// [entries] with those of the same month and type as one, so that years of
+/// them are only gone through once and not for each day. Money over time is
+/// drawn by day at first, and until then those of the same day are one.
+List<Entry> _summed(List<Entry> entries, DateTime today) {
+  int month(DateTime d) => d.year * 12 + d.month;
+  final byDay = month(today) - month(firstDay(entries, today)) < 2;
+  final sums = <(int, EntryType), (int, DateTime)>{};
+  for (final e in entries) {
+    final when = e.when;
+    final key = (month(when) * 32 + (byDay ? when.day : 0), e.type);
+    final (sum, first) = sums[key] ?? (0, when);
+    // The first day stays right this way.
+    sums[key] = (sum + e.amount, when.isBefore(first) ? when : first);
+  }
+  return [
+    for (final MapEntry(key: (_, type), value: (amount, first)) in sums.entries)
+      Entry(id: '', type: type, amount: amount, accountId: '', when: first),
+  ];
+}
+
+/// The card of Analytics with the spending of each month of a year. Heights
+/// are in thousandths of the chart, as no amount is written down while they
+/// are hidden.
+Map<String, Object?> _spending(
+  AppStore store,
+  DateTime day,
+  Iterable<Entry> entries,
+) {
+  final t = Trend(
+    Period(PeriodMode.year, day.year, day.month),
+    null,
+    now: day,
+    entries: entries,
+  );
+  int height(int amount) => (amount / t.highest * 1000).round();
+  final months = [for (var i = t.from; i < t.until; i++) t.amounts[i]];
+  final spent = months.any((amount) => amount > 0);
+  // An average, and a highest month, need two.
+  final compares = spent && months.length > 1;
+  final average = '${_shown(store, roundAverage(t.average))} a month';
+  final title = 'Spending in ${day.year}';
+  final short = !spent
+      ? 'Nothing spent yet'
+      : compares
+      ? average
+      : '${_shown(store, months.single)} so far';
+  return {
+    'title': title,
+    'shortTitle': title,
+    'line': compares ? 'Average $average' : short,
+    'shortLine': short,
+    'month': day.month - 1,
+    'from': t.from,
+    'points': months.map(height).toList(),
+    if (compares) ...{
+      'average': height(t.average),
+      'peak': t.peak - t.from,
+      if (!store.hideOnWidgets)
+        'peakAmount': formatNumber(t.amounts[t.peak], store.currency),
+    },
+  };
+}
+
+/// The card of Analytics with all the money there was. [have] is what there is
+/// on [day].
+Map<String, Object?> _money(
+  AppStore store,
+  DateTime day,
+  Iterable<Entry> entries,
+  int have,
+) {
+  final m = MoneyOverTime(entries, have: have, now: day);
+  int height(int amount) =>
+      ((amount - m.low) / (m.high - m.low) * 1000).round();
+  final change =
+      '${_shown(store, m.change.abs())} ${m.change > 0 ? 'more' : 'less'}';
+  return {
+    'title': 'Your money over time',
+    'shortTitle': 'Money over time',
+    'line': m.change == 0
+        ? 'The same as when you started'
+        : '$change than when you started',
+    'shortLine': m.change == 0 ? 'No change' : change,
+    'points': m.amounts.map(height).toList(),
+    'zero': height(0),
+    'marks': [
+      for (final (at, name) in m.marks) {'at': at, 'name': name},
+    ],
+  };
+}
+
+/// Made-up charts, which have a line in January too.
+Map<String, Object?> _sampleCharts(
+  AppStore store,
+  DateTime now,
+  _Charts charts,
+) {
+  final day = DateTime(now.year, max(now.month, 8), now.day);
+  const spent = [48, 53, 42, 57, 51, 78, 46, 54, 50, 45, 71, 44];
+  Entry made(EntryType type, int month, int thousands) => Entry(
+    id: '',
+    type: type,
+    amount: thousands * 1000000,
+    accountId: '',
+    when: DateTime(day.year, month),
+  );
+  final entries = [
+    for (var month = 1; month <= day.month; month++) ...[
+      made(EntryType.income, month, 64),
+      made(EntryType.expense, month, spent[month - 1]),
+    ],
+  ];
+  return {
+    'spending': charts.add(_spending(store, day, entries)),
+    'money': charts.add(
+      _money(store, day, entries, 60000000 + Totals.of(entries).net),
+    ),
+  };
+}
+
+/// An amount, or dots while amounts are hidden.
+String _shown(AppStore store, int amount) => store.hideOnWidgets
+    ? formatMoney(0, store.currency).replaceFirst('0', '••••')
+    : formatMoney(amount, store.currency);
 
 /// The budget of the month of [day]. One that hasn't started yet gets the
 /// automatic template, as the app will do then.
@@ -122,9 +283,7 @@ Map<String, Object?> _day(
   BudgetStatus? status,
   Totals totals,
 ) {
-  String money(int amount) => store.hideOnWidgets
-      ? formatMoney(0, store.currency).replaceFirst('0', '••••')
-      : formatMoney(amount, store.currency);
+  String money(int amount) => _shown(store, amount);
   final all = totals.income + totals.expense;
   return {
     'date': '${budgetId(day)}-${day.day.toString().padLeft(2, '0')}',
@@ -206,6 +365,7 @@ Map<String, int> _colors(Palette p) {
       'ink': p.ink,
       'mute': p.mute,
       'bar': p.bar,
+      'line': p.line,
       'main': p.main,
       'onMain': p.onMain,
       'link': p.link,

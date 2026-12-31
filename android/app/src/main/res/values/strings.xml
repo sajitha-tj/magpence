@@ -11,6 +11,10 @@
     <string name="widget_in">In</string>
     <string name="widget_out">Out</string>
     <string name="widget_month_about">Your income, expenses and what you saved.</string>
+    <string name="widget_spending">Spending this year</string>
+    <string name="widget_spending_about">What you spent in each month, and your average.</string>
+    <string name="widget_money">Money over time</string>
+    <string name="widget_money_about">How much more or less you have than when you started.</string>
     <string name="widget_add_name">Quick add button</string>
     <string name="widget_add_about">Opens the Add screen.</string>
     <string name="widget_categories_name">Quick add with categories</string>

@@ -18,6 +18,8 @@ enum class Kind(val provider: Class<out MagpenceWidget>) {
     DAYS(DaysWidget::class.java),
     BAR(BarWidget::class.java),
     MONTH(MonthWidget::class.java),
+    SPENDING(SpendingWidget::class.java),
+    MONEY(MoneyWidget::class.java),
     ADD(AddWidget::class.java),
     CATEGORIES(CategoriesWidget::class.java),
     ;
@@ -143,6 +145,10 @@ class DaysWidget : MagpenceWidget(Kind.DAYS)
 class BarWidget : MagpenceWidget(Kind.BAR)
 
 class MonthWidget : MagpenceWidget(Kind.MONTH)
+
+class SpendingWidget : MagpenceWidget(Kind.SPENDING)
+
+class MoneyWidget : MagpenceWidget(Kind.MONEY)
 
 class AddWidget : MagpenceWidget(Kind.ADD)
 

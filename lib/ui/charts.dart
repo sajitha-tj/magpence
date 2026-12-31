@@ -536,11 +536,8 @@ class _TrendPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final amounts = trend.amounts;
-    final highest = max(1, amounts.reduce(max));
-    var peak = trend.from;
-    for (var i = trend.from; i < trend.until; i++) {
-      if (amounts[i] > amounts[peak]) peak = i;
-    }
+    final highest = trend.highest;
+    final peak = trend.peak;
     final text = TextPainter(
       text: TextSpan(text: label(amounts[peak]), style: style),
       textDirection: TextDirection.ltr,
@@ -627,9 +624,7 @@ class _MoneyPainter extends CustomPainter {
     const edge = 7.0;
     final bottom = size.height - scaler.scale(20) - 6;
     final amounts = money.amounts;
-    final low = min(0, amounts.reduce(min));
-    // Never zero, and never the same as the lowest.
-    final high = max(max(1, low + 1), amounts.reduce(max));
+    final low = money.low, high = money.high;
     double x(int i) =>
         edge + i / (amounts.length - 1) * (size.width - 2 * edge);
     double y(int amount) =>

@@ -59,6 +59,11 @@ class MoneyOverTime {
 
   int get change => amounts.last - amounts.first;
 
+  /// What the bottom and the top of a chart stand for. Zero is always between
+  /// them, and they are never the same.
+  int get low => min(0, amounts.reduce(min));
+  int get high => max(max(1, low + 1), amounts.reduce(max));
+
   /// What to write below the line: the place in [amounts], and the text.
   List<(int, String)> get marks {
     final januaries = [

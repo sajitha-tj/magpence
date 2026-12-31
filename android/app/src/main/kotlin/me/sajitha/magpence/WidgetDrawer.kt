@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PointF
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -83,6 +84,8 @@ class WidgetDrawer(
             Kind.ADD -> addButton()
             Kind.CATEGORIES -> categories(w)
             Kind.MONTH -> today?.optJSONObject("month")?.let { month(it, w) } ?: note(kind, OPEN_APP)
+            Kind.SPENDING -> chart("spending")?.let { line(it, w, h, ::spendingLine) } ?: note(kind, OPEN_APP)
+            Kind.MONEY -> chart("money")?.let { line(it, w, h, ::moneyLine) } ?: note(kind, OPEN_APP)
             else -> {
                 val day = today ?: return note(kind, OPEN_APP)
                 val budget = day.optJSONObject("budget") ?: return note(kind, R.string.widget_no_budget)
@@ -91,7 +94,11 @@ class WidgetDrawer(
         }
     }
 
-    // The five widgets
+    /** Days have the place of their charts in a list, as most have the same ones. */
+    private fun chart(name: String): JSONObject? =
+        today?.optInt(name, -1)?.let { data?.optJSONArray("charts")?.optJSONObject(it) }
+
+    // The seven widgets
 
     private fun days(b: JSONObject, w: Int, h: Int): RemoteViews {
         val isWide = w >= WIDE
@@ -201,6 +208,37 @@ class WidgetDrawer(
         return v
     }
 
+    /** A card of Analytics with a line, which [draw] draws. */
+    private fun line(
+        c: JSONObject,
+        w: Int,
+        h: Int,
+        draw: (JSONObject, Colors, Sheet, Boolean) -> Unit,
+    ): RemoteViews {
+        val isWide = w >= WIDE
+        val room = w - 32
+        val v = views(R.layout.widget_line)
+        v.tint(R.id.back, "card")
+        val title = c.optString(if (isWide) "title" else "shortTitle")
+        val titleSize = if (isWide) 16 else 14
+        val large = fit(title, titleSize, room, smallest = 10)
+        v.text(R.id.title, title, titleSize, "ink")
+        v.setTextViewTextSize(R.id.title, TypedValue.COMPLEX_UNIT_DIP, large)
+        val all = c.optString("line")
+        val words = if (isWide && fits(all, 12, room)) all else c.optString("shortLine")
+        val size = fit(words, 14, room, smallest = 10)
+        v.text(R.id.after, words, 14, "mute")
+        v.setTextViewTextSize(R.id.after, TypedValue.COMPLEX_UNIT_DIP, size)
+        // The edges, the two lines of text and the space around them.
+        val taken = 32 + 10 + highOf(large) + highOf(size)
+        // Android refuses pictures that are much larger than the screen.
+        val most = metrics.widthPixels * 0.6f * metrics.heightPixels / px(room) / metrics.density
+        val high = (h - taken).toInt().coerceIn(24, max(24, most.toInt()))
+        v.picture(R.id.chart, room, high) { colors, to -> draw(c, colors, to, isWide) }
+        v.opens(R.id.back_all, "analytics")
+        return v
+    }
+
     private fun addButton(): RemoteViews {
         val v = views(R.layout.widget_add)
         v.tint(R.id.back, "main")
@@ -248,7 +286,13 @@ class WidgetDrawer(
         val v = views(R.layout.widget_note)
         val isHero = kind == Kind.DAYS
         v.tint(R.id.back, if (isHero) "hero" else "card")
-        val title = if (kind == Kind.MONTH) R.string.widget_month else R.string.widget_safe
+        val title =
+            when (kind) {
+                Kind.MONTH -> R.string.widget_month
+                Kind.SPENDING -> R.string.widget_spending
+                Kind.MONEY -> R.string.widget_money
+                else -> R.string.widget_safe
+            }
         v.text(R.id.title, context.getString(title), 14, if (isHero) "heroMute" else "mute")
         v.text(R.id.after, context.getString(message), 16, if (isHero) "heroInk" else "ink")
         v.opens(R.id.back_all, if (message == OPEN_APP) "app" else "budget")
@@ -317,6 +361,92 @@ class WidgetDrawer(
         to.canvas.drawPath(Path().apply { moveTo(0f, y); lineTo(to.width, y) }, line)
     }
 
+    /** The same as TrendLine in the app. 1000 is as high as the line goes. */
+    private fun spendingLine(s: JSONObject, c: Colors, to: Sheet, isWide: Boolean) {
+        val heights = s.optJSONArray("points")?.numbers().orEmpty()
+        // Room for the dots of January and December on a narrow one.
+        val side = max(0f, to.dp(6f) - to.width / 24)
+        val cell = (to.width - 2 * side) / 12
+        fun x(month: Int) = side + (month + 0.5f) * cell
+        val name = words(c["mute"], 13f)
+        // No wider than its month, also in bold.
+        name.typeface = Typeface.DEFAULT_BOLD
+        name.textSize *= min(1f, (cell - to.dp(1f)) / name.measureText("M"))
+        val bottom = bottomOf(to, name)
+        for ((i, initial) in "JFMAMJJASOND".withIndex()) {
+            if (!hasNames(to)) break
+            val isNow = i == s.optInt("month")
+            name.typeface = if (isNow) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            name.color = c[if (isNow) "ink" else "mute"]
+            to.canvas.drawText("$initial", x(i) - name.measureText("$initial") / 2, to.height - name.fontMetrics.descent, name)
+        }
+        val label = words(c["ink"], 13f).apply { typeface = Typeface.DEFAULT_BOLD }
+        val isRoomy = isWide && bottom - label.high() > to.dp(32f)
+        val most = if (isRoomy) s.optString("peakAmount") else ""
+        val top = if (most.isEmpty()) to.dp(7f) else label.high() + to.dp(8f)
+        fun y(height: Int) = bottom - height / 1000f * (bottom - top)
+        val from = s.optInt("from")
+        val points = heights.mapIndexed { i, height -> PointF(x(from + i), y(height)) }
+        to.level(bottom, fill(c["line"]).apply { strokeWidth = to.dp(1f) })
+        if (s.has("average")) {
+            val dashes = fill(c["mute"]).apply { strokeWidth = to.dp(1.5f) }
+            dashes.pathEffect = DashPathEffect(floatArrayOf(to.dp(6f), to.dp(4f)), 0f)
+            to.level(y(s.optInt("average")), dashes)
+        }
+        to.through(points, c["link"])
+        points.getOrNull(s.optInt("peak", -1))?.let { at ->
+            to.dot(at, 4f, c["link"], c["card"])
+            val wide = label.measureText(most)
+            val left = max(0f, min(at.x - wide / 2, to.width - wide))
+            to.canvas.drawText(most, left, at.y - top - label.fontMetrics.ascent, label)
+        }
+        points.lastOrNull()?.let { to.dot(it, 5f, c["link"], c["card"]) }
+    }
+
+    /** The same as MoneyLine in the app. Zero is higher up when there was less than that. */
+    private fun moneyLine(m: JSONObject, c: Colors, to: Sheet, isWide: Boolean) {
+        val heights = m.optJSONArray("points")?.numbers().orEmpty()
+        if (heights.size < 2) return
+        val name = words(c["mute"], if (isWide) 13f else 12f)
+        val edge = to.dp(7f)
+        val bottom = bottomOf(to, name)
+        fun x(i: Int) = edge + i * (to.width - 2 * edge) / (heights.size - 1)
+        fun y(height: Int) = bottom - height / 1000f * (bottom - edge)
+        val zero = y(m.optInt("zero"))
+        val points = heights.mapIndexed { i, height -> PointF(x(i), y(height)) }
+        val area = Path().apply { moveTo(points.first().x, zero) }
+        for (p in points) area.lineTo(p.x, p.y)
+        area.lineTo(points.last().x, zero)
+        area.close()
+        to.canvas.drawPath(area, fill(c["link"]).apply { alpha = 31 })
+        to.level(zero, fill(c["line"]).apply { strokeWidth = to.dp(1f) })
+        to.through(points, c["link"])
+        to.dot(points.last(), 5f, c["link"], c["card"])
+        // From the end back, leaving out names that don't fit.
+        if (!hasNames(to)) return
+        var free = to.width
+        for (mark in m.optJSONArray("marks")?.objects().orEmpty().reversed()) {
+            val text = mark.optString("name")
+            val wide = name.measureText(text)
+            val left = max(0f, min(x(mark.optInt("at")) - wide / 2, to.width - wide))
+            if (left + wide > free) continue
+            to.canvas.drawText(text, left, to.height - name.fontMetrics.descent, name)
+            free = left - to.dp(8f)
+        }
+    }
+
+    /** A very low chart is only the line, without the names of the months. */
+    private fun hasNames(to: Sheet) = to.height >= to.dp(44f)
+
+    private fun bottomOf(to: Sheet, name: Paint) =
+        to.height - if (hasNames(to)) name.high() + to.dp(6f) else to.dp(7f)
+
+    /** For text in a picture, [size] dp large before the phone's own setting. */
+    private fun words(color: Int, size: Float) =
+        fill(color).apply { textSize = size * grow * metrics.density }
+
+    private fun Paint.high() = fontMetrics.descent - fontMetrics.ascent
+
     private fun views(layout: Int) = RemoteViews(context.packageName, layout)
 
     private fun RemoteViews.text(
@@ -351,6 +481,9 @@ class WidgetDrawer(
     /** In bold, the widest that any of the text is, and a bit for rounding. */
     private fun widthOf(text: String, size: Float) =
         Paint().apply { typeface = Typeface.DEFAULT_BOLD; textSize = size }.measureText(text) * 1.04f + 1
+
+    /** How high a line of text of this size is. */
+    private fun highOf(size: Float) = Paint().apply { textSize = size }.high()
 
     private fun RemoteViews.tint(id: Int, color: String) = paint(id, "setColorFilter", color)
 
@@ -396,6 +529,35 @@ class WidgetDrawer(
             if (to <= from) return
             val right = max(from * width + height, to * width)
             canvas.drawRoundRect(from * width, 0f, right, height, height / 2, height / 2, fill(color))
+        }
+
+        /** A line from one side to the other. */
+        fun level(y: Float, paint: Paint) =
+            canvas.drawPath(
+                Path().apply { moveTo(0f, y); lineTo(width, y) },
+                paint.apply { style = Paint.Style.STROKE },
+            )
+
+        fun through(points: List<PointF>, color: Int) {
+            // One point is only a dot.
+            if (points.size < 2) return
+            val line = Path().apply { moveTo(points[0].x, points[0].y) }
+            for (p in points.drop(1)) line.lineTo(p.x, p.y)
+            canvas.drawPath(
+                line,
+                fill(color).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = dp(2f)
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
+                },
+            )
+        }
+
+        /** Has a ring in the colour of the card, so that it stands clear of lines. */
+        fun dot(at: PointF, radius: Float, color: Int, ring: Int) {
+            canvas.drawCircle(at.x, at.y, dp(radius + 2), fill(ring))
+            canvas.drawCircle(at.x, at.y, dp(radius), fill(color))
         }
 
         /** Draws lines on a 24 by 24 grid, from the M, L, C and Z that Dart sends. */
@@ -475,5 +637,7 @@ internal fun quickCategories(width: Int, names: List<Float>, more: Float): Int =
         val widest = max(more, names.take(count).max())
         (width - 20) / (count + 1) - 6 >= widest.coerceIn(44f, 84f)
     } ?: 0
+
+private fun JSONArray.numbers() = List(length()) { optInt(it) }
 
 private fun JSONArray.objects() = (0 until length()).mapNotNull { optJSONObject(it) }

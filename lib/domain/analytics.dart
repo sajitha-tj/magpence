@@ -207,6 +207,18 @@ class Trend {
       ? 0
       : amounts.sublist(from, until).fold(0, (a, b) => a + b) ~/ count;
 
+  /// What the top of a chart stands for. Never zero.
+  int get highest => max(1, amounts.reduce(max));
+
+  /// The month with the most, the first one of several.
+  int get peak {
+    var peak = from;
+    for (var i = from; i < until; i++) {
+      if (amounts[i] > amounts[peak]) peak = i;
+    }
+    return peak;
+  }
+
   DateTime month(int i) => DateTime(start.year, start.month + i);
 }
 
