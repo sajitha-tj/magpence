@@ -75,6 +75,41 @@ void main() {
     },
   );
 
+  at('a separate account is checked in its own currency', () async {
+    final store = await withLastYear();
+    final usd = await dollars(store);
+    final before = Totals.of(store.entries);
+    await check(store, {usd: 1600500, cash: 1000000});
+    final added = store.records.singleWhere((e) => e.accountId == usd);
+    expect((added.type, added.amount), (EntryType.expense, 4500));
+    expect(added.when, DateTime(2026, 12, 31, 23, 59));
+    expect(store.balanceOf(usd), 1600500);
+    // It is in no total, budget or part of Analytics, which all use these.
+    final after = Totals.of(store.entries);
+    expect((after.income, after.expense), (before.income, before.expense));
+    expect(store.entries.any((e) => e.id == added.id), isFalse);
+    expect(store.recordsForCheck(2026, {usd: 1600500}), isEmpty);
+  });
+
+  at('the decimals are those of the account', () async {
+    final store = await withLastYear();
+    await store.setCurrency('JPY');
+    final usd = await dollars(store, opening: 10.25, rate: null);
+    expect(store.unrecorded(usd, 10250), 0);
+    expect(store.unrecorded(usd, 10260), 10);
+  });
+
+  at('records in separate accounts alone are asked about too', () async {
+    final store = await newStore();
+    final usd = await dollars(store);
+    await store.saveEntry(record(5, account: usd, when: january));
+    expect(store.yearToCheck, null);
+    await store.saveEntry(
+      record(5, account: usd, when: DateTime(2026, 12, 30)),
+    );
+    expect(store.yearToCheck, 2026);
+  });
+
   at('cents are exact', () async {
     final store = await withLastYear();
     await store.saveEntry(record(0.1));

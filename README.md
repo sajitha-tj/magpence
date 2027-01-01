@@ -7,6 +7,13 @@ A simple, private budget tracker built for Android, with Flutter.
 Track your spending, income and accounts in one place. Magpence works offline,
 needs no sign-up, and keeps your data on your phone.
 
+## Get it
+
+Download the APK from the [latest
+release](https://github.com/sajitha-tj/magpence/releases/latest) and open it on
+your phone. It is for phones with a 64-bit ARM processor, which nearly all
+recent ones have.
+
 ## What it does today
 
 - Records expenses, income and transfers between your own accounts, with a
@@ -23,7 +30,8 @@ needs no sign-up, and keeps your data on your phone.
 - Works out the interest that an account earns, and adds it once you approve
 - Follows a fixed deposit until it matures, estimates what it will come to, and
   then asks you what happened to the money
-- Asks once a year whether your balances match, and adds what's missing
+- Asks once a year whether your balances match, also those of accounts you keep
+  separate, and adds what's missing
 - Shows where your money goes in a month or a year, by category, day, month and
   tag, and how that compares with the one before
 - Adds up everything since your first record, and shows which months usually cost

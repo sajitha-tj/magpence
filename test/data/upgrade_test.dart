@@ -312,16 +312,19 @@ void main() {
       expect(store.category('expense-housing')!.name, 'Rent');
     });
 
-    test('and a backup from before keeps the name it had', () async {
-      final store = await open(phone());
-      final text = (await store.makeBackup()).toText().replaceFirst(
-        '"name":"Rent"',
-        '"name":"Housing"',
-      );
-      await store.restoreBackup(store.readBackup(text), fromFile: true);
-      expect(store.category('expense-housing')!.name, 'Housing');
-      expect(store.entries, hasLength(4));
-    });
+    test(
+      'and a backup from before keeps the name it had',
+      () => withClock(Clock.fixed(testNow), () async {
+        final store = await open(phone());
+        final text = (await store.makeBackup()).toText().replaceFirst(
+          '"name":"Rent"',
+          '"name":"Housing"',
+        );
+        await store.restoreBackup(store.readBackup(text), fromFile: true);
+        expect(store.category('expense-housing')!.name, 'Housing');
+        expect(store.entries, hasLength(4));
+      }),
+    );
   });
 
   for (final (i, sql) in versions.indexed) {

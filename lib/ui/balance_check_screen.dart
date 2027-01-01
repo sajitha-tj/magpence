@@ -76,9 +76,9 @@ class _BalanceCheckScreenState extends State<BalanceCheckScreen>
   Future<void> _continue() async {
     final store = context.readStore;
     final really = {
-      for (final a in store.ordinaryAccounts)
+      for (final a in store.activeAccounts)
         if (_textOf(a).isNotEmpty)
-          a.id: ?parseAmount(_textOf(a), store.currency),
+          a.id: ?parseAmount(_textOf(a), store.currencyOf(a.id)),
     };
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
@@ -107,17 +107,34 @@ class _BalanceCheckScreenState extends State<BalanceCheckScreen>
     navigator.pop();
   }
 
+  Widget _group(List<AccountRow> accounts) => Panel(
+    gap: 0,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    children: [
+      for (final (i, a) in accounts.indexed) ...[
+        if (i > 0) const Divider(),
+        _AccountCheck(
+          a,
+          _textOf(a),
+          key: ValueKey(a.id),
+          onChanged: (t) => setState(() => _typed[a.id] = t),
+        ),
+      ],
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final store = context.store;
-    final accounts = store.ordinaryAccounts;
-    final waiting = store.pending
-        .where((e) => store.isInOrdinary(e) && !store.isToCome(e))
-        .length;
-    final texts = accounts.map(_textOf).where((t) => t.isNotEmpty);
+    final ordinary = store.ordinaryAccounts;
+    final separate = store.separateAccounts;
+    final waiting = store.pending.where((e) => !store.isToCome(e)).length;
+    final typed = store.activeAccounts.where((a) => _textOf(a).isNotEmpty);
     final ready =
-        texts.isNotEmpty &&
-        texts.every((t) => parseAmount(t, store.currency) != null);
+        typed.isNotEmpty &&
+        typed.every(
+          (a) => parseAmount(_textOf(a), store.currencyOf(a.id)) != null,
+        );
     return Scaffold(
       appBar: AppBar(title: const Text('Check balances')),
       body: SafeArea(
@@ -143,24 +160,19 @@ class _BalanceCheckScreenState extends State<BalanceCheckScreen>
                     ),
                     const SizedBox(height: 8),
                   ],
-                  Panel(
-                    gap: 0,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
+                  if (ordinary.isNotEmpty) ...[
+                    _group(ordinary),
+                    const SizedBox(height: 20),
+                  ],
+                  if (separate.isNotEmpty) ...[
+                    Text('Kept separate', style: context.title),
+                    Text(
+                      'What you add here doesn’t count in your totals.',
+                      style: context.muted,
                     ),
-                    children: [
-                      for (final (i, a) in accounts.indexed) ...[
-                        if (i > 0) const Divider(),
-                        _AccountCheck(
-                          a,
-                          _textOf(a),
-                          key: ValueKey(a.id),
-                          onChanged: (t) => setState(() => _typed[a.id] = t),
-                        ),
-                      ],
-                    ],
-                  ),
+                    const SizedBox(height: 8),
+                    _group(separate),
+                  ],
                 ],
               ),
             ),
@@ -231,7 +243,11 @@ class _AccountCheck extends StatelessWidget {
                     ),
                     FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: BalanceText(balance, style: context.muted),
+                      child: BalanceText(
+                        balance,
+                        style: context.muted,
+                        currency: store.currencyOf(account.id),
+                      ),
                     ),
                   ],
                 ),
@@ -262,7 +278,8 @@ class _AccountCheck extends StatelessWidget {
 
   Widget _difference(BuildContext context, AppStore store, int balance) {
     final c = context.colors;
-    final real = parseAmount(text, store.currency);
+    final currency = store.currencyOf(account.id);
+    final real = parseAmount(text, currency);
     if (real == null) {
       return Text(
         'Enter a number, like 1250.50',
@@ -271,7 +288,10 @@ class _AccountCheck extends StatelessWidget {
       );
     }
     final amount = store.unrecorded(account.id, real);
-    final number = formatNumber(amount.abs(), store.currency);
+    // With its symbol when that is another one than usual.
+    final number = currency.code == store.currency.code
+        ? formatNumber(amount.abs(), currency)
+        : formatMoney(amount.abs(), currency);
     // More than 5% of the balance.
     final large = amount.abs() * 20 > balance.abs();
     return Column(

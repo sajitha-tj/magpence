@@ -95,23 +95,26 @@ extension on AppDriver {
 void main() {
   group('A cold start', () {
     // The first frame is drawn by pumpWidget, before the phone has answered.
-    testWidgets('shows the lock in the very first frame', (tester) async {
-      final phone = FakeLock()..answer = null;
-      final store = await newStore();
-      await store.setCurrency('LKR');
-      await store.saveEntry(record(4321));
-      await store.setAppLock(true);
-      await tester.pumpWidget(MagpenceApp(store: store));
-      expect(find.text(_locked), findsOneWidget);
-      expect(find.textContaining('4,321'), findsNothing);
-      expect(find.text('Settings'), findsNothing);
-      await tester.pumpAndSettle();
-      expect(phone.asked, ['Unlock Magpence']);
-      phone.finish('passed');
-      await tester.pumpAndSettle();
-      expect(find.text(_locked), findsNothing);
-      expect(find.textContaining('4,321'), findsWidgets);
-    });
+    testWidgets(
+      'shows the lock in the very first frame',
+      (tester) => withClock(Clock.fixed(testNow), () async {
+        final phone = FakeLock()..answer = null;
+        final store = await newStore();
+        await store.setCurrency('LKR');
+        await store.saveEntry(record(4321));
+        await store.setAppLock(true);
+        await tester.pumpWidget(MagpenceApp(store: store));
+        expect(find.text(_locked), findsOneWidget);
+        expect(find.textContaining('4,321'), findsNothing);
+        expect(find.text('Settings'), findsNothing);
+        await tester.pumpAndSettle();
+        expect(phone.asked, ['Unlock Magpence']);
+        phone.finish('passed');
+        await tester.pumpAndSettle();
+        expect(find.text(_locked), findsNothing);
+        expect(find.textContaining('4,321'), findsWidgets);
+      }),
+    );
 
     lockTest('asks once, and again only with the button', (app) async {
       expect(_phone.asked, hasLength(1));

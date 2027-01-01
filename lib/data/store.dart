@@ -387,6 +387,10 @@ class AppStore extends ChangeNotifier {
   List<AccountRow> get ordinaryAccounts =>
       activeAccounts.where((a) => !a.separate).toList();
 
+  /// The accounts in use that are kept separate.
+  List<AccountRow> get separateAccounts =>
+      activeAccounts.where((a) => a.separate).toList();
+
   /// The archived accounts that [e] is in, on either side. While there is one,
   /// nothing can change the record.
   List<AccountRow> archivedIn(Entry e) => [
@@ -523,11 +527,6 @@ class AppStore extends ChangeNotifier {
       (e.amount <= 0 ||
           e.toAmount == null &&
               currencyOf(e.accountId).code != currencyOf(e.toAccountId).code);
-
-  /// Whether [e] is in an account that counts, on either side.
-  bool isInOrdinary(Entry e) =>
-      !isSeparate(e.accountId) ||
-      e.type == EntryType.transfer && !isSeparate(e.toAccountId);
 
   /// How a record counts, or null when it doesn't.
   Entry? _counted(Entry e) {
@@ -694,7 +693,7 @@ class AppStore extends ChangeNotifier {
     if (now.month != DateTime.january || _checkedYear == '${now.year - 1}') {
       return null;
     }
-    return entries.any((e) => e.when.year < now.year) ? now.year - 1 : null;
+    return records.any((e) => e.when.year < now.year) ? now.year - 1 : null;
   }
 
   String? get _checkedYear => _settings['checkedYear'];
@@ -734,8 +733,10 @@ class AppStore extends ChangeNotifier {
         );
   }
 
-  /// How much more an account really has than its records say.
+  /// How much more an account really has than its records say, in its own
+  /// currency.
   int unrecorded(String accountId, int real) {
+    final currency = currencyOf(accountId);
     // Compared as it is shown, since the currency can have fewer decimals than
     // an amount that was saved before it was picked.
     final shown = parseAmount(

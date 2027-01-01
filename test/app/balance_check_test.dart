@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magpence/domain/entry.dart';
 import 'package:magpence/ui/balance_check_screen.dart';
+import 'package:magpence/ui/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/app.dart';
@@ -27,12 +28,11 @@ void main() {
     final bank = await app.addAccount('Bank', opening: 200);
     final old = await app.addAccount('Old one', opening: 5);
     await app.store.archiveAccount(old);
-    await app.addDollars();
     await app.seesIn('Waiting for approval', title);
     app.sees('Check your balances and add what’s missing');
     await app.tap(title);
     app.doesNotSee('Old one');
-    app.doesNotSee('USD savings');
+    app.doesNotSee('Kept separate');
     expect(ready(app), isFalse);
 
     Future<void> type(String id, String text) async {
@@ -69,6 +69,48 @@ void main() {
     expect(app.store.balanceOf(bank), 130000);
     // January stays as it was.
     await app.seesIn('This month', 'Rs 0 saved');
+  });
+
+  appTest('separate accounts have their own group and currency', now: january, (
+    app,
+  ) async {
+    await app.save([record(1000, type: EntryType.income)]);
+    final usd = await app.addDollars(opening: 1605);
+    final gone = await app.addDollars(opening: 7);
+    await app.store.archiveAccount(gone);
+    await app.settle();
+    await app.tap(title);
+    app.sees('Kept separate');
+    app.sees('USD savings');
+    app.sees(r'$1,605');
+    await app.scrollTo(fieldOf(usd));
+    await app.tester.enterText(fieldOf(usd), '1607.25');
+    await app.settle();
+    app.sees(r'$2.25 not recorded');
+    await app.tap('Continue');
+    app.sees('Add 1 record?');
+    app.sees(r'+$2.25');
+    await app.tap('Add record');
+    expect(app.store.balanceOf(usd), 1607250);
+    // Nothing else moved.
+    expect(app.store.entries, hasLength(1));
+    expect(app.store.balanceOf(cash), 1000000);
+    await app.tab('Analytics');
+    await app.button('Earlier');
+    app.doesNotSee('Other');
+  });
+
+  appTest('with only separate accounts there is no empty group', now: january, (
+    app,
+  ) async {
+    await app.save([record(5)]);
+    final usd = await app.addDollars(opening: 1605);
+    await app.store.archiveAccount(cash);
+    await app.settle();
+    await app.tap(title);
+    app.sees('Kept separate');
+    expect(fieldOf(usd), findsOneWidget);
+    expect(find.byType(Panel), findsOneWidget);
   });
 
   appTest('balances that match end the check', now: january, (app) async {
@@ -124,7 +166,21 @@ void main() {
         opening: -123456789.99,
       );
       await app.save([record(1, account: long)]);
+      await app.store.saveAccount(
+        name: 'Separate, with a name as long',
+        icon: 'coins',
+        openingBalance: 123456789990,
+        currency: 'USD',
+        separate: true,
+      );
+      await app.settle();
+      final apart = app.store.accounts.last.id;
       await app.tap(title);
+      await app.scrollTo(fieldOf(apart));
+      await app.tester.enterText(fieldOf(apart), '-98765432.10');
+      await app.settle();
+      await app.tester.drag(find.byType(ListView).last, const Offset(0, 3000));
+      await app.settle();
       await app.scrollTo(fieldOf(long));
       await app.tester.enterText(fieldOf(long), '98765432.10');
       app.tester.view.viewInsets = FakeViewPadding(bottom: size.height * 0.4);
@@ -132,9 +188,9 @@ void main() {
       app.tester.view.viewInsets = FakeViewPadding.zero;
       await app.settle();
       await app.tap('Continue');
-      app.sees('Add 1 record?');
-      await app.tap('Add record');
-      app.sees('1 record added');
+      app.sees('Add 2 records?');
+      await app.tap('Add records');
+      app.sees('2 records added');
     });
   }
 
